@@ -1,0 +1,344 @@
+<?php
+
+namespace App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages;
+
+use App\Filament\Support\PrototypeRevisions;
+use App\Models\User;
+use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\FunctionalDocuments\Application\DocumentComments;
+use App\Modules\FunctionalDocuments\Application\DraftContent;
+use App\Modules\FunctionalDocuments\Application\DraftLock;
+use App\Modules\FunctionalDocuments\Application\SaveDraft;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentDraft;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentEquipment;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRubric;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Concerns\ComposesDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Repeater;
+use Filament\Notifications\Notification;
+use Filament\Resources\Pages\Concerns\InteractsWithRecord;
+use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
+
+/** Page métier persistante ; le prototype reste un autre point d'entrée. */
+class ComposeFunctionalDocument extends Page
+{
+    use ComposesDocument {
+        form as protected composerForm;
+        prototypeCommentAction as protected baseCommentAction;
+        rubricDefinition as protected catalogueRubricDefinition;
+    }
+    use InteractsWithRecord;
+
+    protected static string $resource = FunctionalDocumentResource::class;
+
+    protected string $view = 'filament.pages.document-composer';
+
+    protected Width|string|null $maxContentWidth = Width::Full;
+
+    #[Locked]
+    public int $draftId;
+
+    #[Locked]
+    public int $savedVersion = 0;
+
+    #[Locked]
+    public string $editToken;
+
+    #[Locked]
+    public bool $canEdit = false;
+
+    #[Locked]
+    public array $frozenTypes = [];
+
+    #[Locked]
+    public array $frozenRubrics = [];
+
+    #[Locked]
+    public string $savedFingerprint = '';
+
+    #[Locked]
+    public array $savedTargets = [];
+
+    #[Locked]
+    public array $catalogueTypeIds = [];
+
+    public function mount(int|string $record): void
+    {
+        $this->record = $this->resolveRecord($record);
+        Gate::authorize('update', $this->record);
+        $draft = $this->record->draft()->firstOrFail();
+        $this->draftId = $draft->id;
+        $this->editToken = (string) Str::uuid();
+        $this->canEdit = app(DraftLock::class)->acquire($draft, auth()->user(), $this->editToken);
+        $this->loadSavedContent();
+    }
+
+    private function draft(): DocumentDraft
+    {
+        return $this->getRecord()->draft()->whereKey($this->draftId)->firstOrFail();
+    }
+
+    private function loadSavedContent(): void
+    {
+        $draft = $this->draft();
+        $content = app(DraftContent::class);
+        $tree = $content->read($draft)->toArray();
+        $this->savedVersion = $draft->version;
+        $this->families = app(GetEquipmentConfigurations::class)->families();
+        $this->configurations = app(GetEquipmentConfigurations::class)->all();
+        $this->catalogueTypeIds = array_keys($this->configurations);
+        $this->savedTargets = array_fill_keys([
+            ...DocumentEquipment::withTrashed()->where('draft_id', $this->draftId)->pluck('id')->all(),
+            ...DocumentRubric::withTrashed()->where('draft_id', $this->draftId)->pluck('id')->all(),
+        ], true);
+        $this->frozenTypes = [];
+        $this->frozenRubrics = [];
+        foreach ($tree['sections'] as $section) {
+            foreach ($section['equipments'] as $equipment) {
+                $this->frozenTypes[$equipment['id']] = $equipment['type'];
+                $this->configurations[$equipment['source_key']] ??= $equipment['type'];
+                foreach ($equipment['rubrics'] as $rubric) {
+                    $this->frozenRubrics[$rubric['id']] = $rubric['definition'];
+                }
+            }
+        }
+        $this->revisionDeleted = [];
+        $this->form->fill($content->formState($tree));
+        $this->revisionReference = PrototypeRevisions::reference($content->formState($draft->reference_content ?? []));
+        $interface = PrototypeRevisions::reference($this->data);
+        foreach ($content->index($tree) as $id => $node) {
+            if (($node['deleted_individually'] ?? false) && isset($interface[$id])) {
+                $this->revisionDeleted[$id] = $interface[$id];
+            }
+        }
+        $this->revisionDeletedLocations = PrototypeRevisions::locations($this->data, 'data', $this->revisionDeleted);
+        $this->revisionModalSnapshots = [];
+        $this->savedFingerprint = $this->fingerprint();
+        $this->refreshComments();
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $this->composerForm($schema)->disabled(! $this->canEdit);
+    }
+
+    protected function requiresCompleteContent(): bool
+    {
+        return false;
+    }
+
+    public function getTitle(): string|Htmlable
+    {
+        return $this->getRecord()->title.' — construction';
+    }
+
+    protected function availableEquipmentTypes(string $family, array $types): array
+    {
+        return array_intersect_key($types, array_flip($this->catalogueTypeIds));
+    }
+
+    protected function configurationForEquipment(string $id, int|string|null $source): ?array
+    {
+        return $this->frozenTypes[$id] ?? $this->configurations[$source] ?? null;
+    }
+
+    public function rubricDefinition(int $id, ?string $trackingId = null): array
+    {
+        return $this->frozenRubrics[$trackingId ?? ''] ?? $this->catalogueRubricDefinition($id, $trackingId);
+    }
+
+    protected function decorateRubric(Component $component): Component
+    {
+        PrototypeRevisions::decorate($component);
+        $this->allowIncomplete($component);
+
+        return $component;
+    }
+
+    private function allowIncomplete(Component $component): void
+    {
+        if ($component instanceof Field) {
+            $component->required(false);
+        }
+        if ($component instanceof Builder || $component instanceof Repeater) {
+            $component->minItems(0);
+        }
+        foreach ($component->getDefaultChildComponents() as $child) {
+            if ($child instanceof Component) {
+                $this->allowIncomplete($child);
+            }
+        }
+    }
+
+    public function saveDocument(): void
+    {
+        abort_unless($this->canEdit, 403);
+        $this->protectRevisionDeletions();
+        app(SaveDraft::class)->handle($this->draft(), auth()->user(), $this->editToken, $this->savedVersion, $this->data, $this->revisionDeleted);
+        $this->loadSavedContent();
+        Notification::make()->title('Brouillon enregistré')->success()->send();
+        $this->dispatch('document-saved');
+    }
+
+    public function validateDocument(): void
+    {
+        app(DraftContent::class)->fromForm($this->draft(), $this->data, $this->revisionDeleted, auth()->user(), complete: true);
+        Notification::make()->title('Contenu complet et valide')->success()->send();
+    }
+
+    public function heartbeat(): void
+    {
+        if ($this->canEdit && ! app(DraftLock::class)->renew($this->draft(), auth()->user(), $this->editToken)) {
+            $this->canEdit = false;
+            Notification::make()->title('Verrou expiré')->body('Votre saisie est conservée. Reprenez le verrou avant de sauvegarder.')->warning()->send();
+        }
+        $this->refreshComments();
+    }
+
+    public function acquireEditing(): void
+    {
+        $draft = $this->draft();
+        if ($draft->version !== $this->savedVersion && $this->fingerprint() !== $this->savedFingerprint) {
+            Notification::make()->title('Une nouvelle version existe')->body('Votre saisie est conservée ; rechargez explicitement le document avant de reprendre.')->warning()->send();
+
+            return;
+        }
+        $this->canEdit = app(DraftLock::class)->acquire($draft, auth()->user(), $this->editToken);
+        if ($this->canEdit && $draft->version !== $this->savedVersion) {
+            $this->loadSavedContent();
+        }
+        if (! $this->canEdit) {
+            Notification::make()->title('Un autre éditeur détient le verrou')->warning()->send();
+        }
+    }
+
+    public function releaseEditing(): void
+    {
+        app(DraftLock::class)->release($this->draft(), auth()->user(), $this->editToken);
+        $this->canEdit = false;
+    }
+
+    private function fingerprint(): string
+    {
+        return hash('sha256', json_encode([$this->data, array_keys($this->revisionDeleted)], JSON_THROW_ON_ERROR));
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('save')->label('Enregistrer')->action('saveDocument')->visible(fn (): bool => $this->canEdit),
+            Action::make('acquire')->label('Prendre l’édition')->action('acquireEditing')->visible(fn (): bool => ! $this->canEdit),
+            Action::make('release')->label('Libérer l’édition')->requiresConfirmation()->action('releaseEditing')->visible(fn (): bool => $this->canEdit),
+            Action::make('metadata')->label('Métadonnées')->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
+        ];
+    }
+
+    private function storedTarget(array $target): array
+    {
+        $equipment = $this->findCommentEquipment($target['equipment']);
+        abort_if($equipment === null, 404);
+        $equipmentId = $equipment['_tracking_id'];
+        $rubricId = $target['rubric'] === null ? null : ($equipment['rubrics'][$target['rubric']]['data']['_tracking_id'] ?? null);
+        $exists = $rubricId !== null
+            ? DocumentRubric::withTrashed()->where('draft_id', $this->draftId)->where('equipment_id', $equipmentId)->whereKey($rubricId)->exists()
+            : DocumentEquipment::withTrashed()->where('draft_id', $this->draftId)->whereKey($equipmentId)->exists();
+        abort_unless($exists, 422, 'Enregistrez ce bloc avant de le commenter.');
+
+        return [$equipmentId, $rubricId];
+    }
+
+    protected function prototypeCommentAction(): Action
+    {
+        return $this->baseCommentAction()->disabled(function (array $arguments, Builder|Repeater $component): bool {
+            $target = $this->commentContext($component, $arguments);
+            if ($target === []) {
+                return true;
+            }
+            $equipment = $this->findCommentEquipment($target['equipment']);
+            $id = $target['rubric'] === null ? $equipment['_tracking_id'] : ($equipment['rubrics'][$target['rubric']]['data']['_tracking_id'] ?? '');
+
+            return ! isset($this->savedTargets[$id]);
+        });
+    }
+
+    public function refreshComments(): void
+    {
+        $equipmentKeys = [];
+        $rubricKeys = [];
+        foreach ($this->data['sections'] ?? [] as $section) {
+            foreach ($section['data']['equipments'] ?? [] as $key => $equipment) {
+                $equipmentKeys[$equipment['_tracking_id']] = $key;
+                foreach ($equipment['rubrics'] ?? [] as $rubricKey => $rubric) {
+                    $rubricKeys[$rubric['data']['_tracking_id']] = [$key, $rubricKey];
+                }
+            }
+        }
+        $this->commentThreads = [];
+        $threads = $this->draft()->threads()->with(['messages.author', 'rubric'])->get();
+        $resolverNames = User::whereIn('id', $threads->pluck('resolved_by')->filter())->pluck('name', 'id');
+        foreach ($threads as $thread) {
+            [$equipment, $rubric] = $thread->rubric_id !== null ? ($rubricKeys[$thread->rubric_id] ?? [null, null]) : [$equipmentKeys[$thread->equipment_id] ?? null, null];
+            if ($equipment === null) {
+                continue;
+            }
+            $state = $this->findCommentEquipment($equipment);
+            $messages = [];
+            foreach ($thread->messages as $message) {
+                $messages[$message->id] = [
+                    'body' => $message->body, 'author' => ['id' => 'user:'.$message->author_id, 'name' => $message->author->name],
+                    'created_at' => $message->created_at->toIso8601String(),
+                    'edited_at' => $message->edited_at?->toIso8601String(),
+                ];
+            }
+            $this->commentThreads[$thread->id] = [
+                'equipment' => $equipment, 'rubric' => $rubric,
+                'title' => ($state['tag'] ?? 'Équipement').($rubric ? ' · '.($thread->rubric->definition_snapshot['label'] ?? 'Rubrique') : ''),
+                'resolved' => $thread->resolved_at !== null, 'resolved_by' => $resolverNames[$thread->resolved_by] ?? null, 'messages' => $messages,
+            ];
+        }
+    }
+
+    public function submitComment(): void
+    {
+        abort_if($this->commentTarget === null, 404);
+        [$equipment, $rubric] = $this->storedTarget($this->commentTarget);
+        if ($this->replyToComment) {
+            $this->selectedCommentThread($this->replyToComment);
+        }
+        if ($this->editingComment) {
+            $this->selectedCommentThread($this->editingComment[0]);
+        }
+        $this->commentDraft['body'] = trim($this->commentDraft['body'] ?? '');
+        $data = $this->commentForm->getState();
+        app(DocumentComments::class)->post($this->draft(), auth()->user(), $equipment, $rubric, $data['body'], $this->replyToComment, $this->editingComment);
+        $this->commentTarget['filter'] = 'all';
+        $this->cancelCommentEdit();
+        $this->refreshComments();
+    }
+
+    public function deletePrototypeComment(string $threadId, string $messageId): void
+    {
+        $this->selectedCommentThread($threadId);
+        app(DocumentComments::class)->deleteMessage($this->draft(), auth()->user(), $threadId, $messageId);
+        $this->cancelCommentEdit();
+        $this->refreshComments();
+    }
+
+    public function toggleCommentResolution(string $id): void
+    {
+        $this->selectedCommentThread($id);
+        app(DocumentComments::class)->toggleResolution($this->draft(), auth()->user(), $id);
+        $this->cancelCommentEdit();
+        $this->refreshComments();
+    }
+}

@@ -47,7 +47,7 @@ class RubricForm extends Component implements HasActions, HasSchemas
     public function submit(): void
     {
         $content = $this->form->getState()['content'] ?? [];
-        $this->dispatch('rubric-content-submitted', code: $this->definition['code'], content: $content);
+        $this->dispatch('rubric-content-submitted', rubricId: $this->definition['id'], content: $content);
     }
 
     public function render(): View

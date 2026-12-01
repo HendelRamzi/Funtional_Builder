@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Modules\ContentConfiguration\Presentation\Filament\Resources\Rubrics\Tables;
+
+use Filament\Actions\EditAction;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+
+class RubricsTable
+{
+    public static function configure(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('label')->label('Libellé')->searchable()->sortable(),
+                TextColumn::make('family_scope')->label('Disponibilité')
+                    ->formatStateUsing(fn ($state): string => $state->value === 'all' ? 'Toutes les familles' : 'Familles sélectionnées'),
+                TextColumn::make('equipments_count')->counts('equipments')->label('Types associés'),
+            ])
+            ->filters([
+                SelectFilter::make('family_scope')->label('Disponibilité')
+                    ->options(['all' => 'Toutes les familles', 'restricted' => 'Familles sélectionnées']),
+            ])
+            ->recordActions([
+                EditAction::make(),
+            ])
+            ->defaultSort('label');
+    }
+}

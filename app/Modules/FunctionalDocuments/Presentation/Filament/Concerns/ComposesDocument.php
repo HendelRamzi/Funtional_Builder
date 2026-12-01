@@ -1,0 +1,310 @@
+<?php
+
+namespace App\Modules\FunctionalDocuments\Presentation\Filament\Concerns;
+
+use App\Filament\Support\CollapseActions;
+use App\Filament\Support\PrototypeRevisions;
+use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
+use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Builder\Block;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
+use Filament\Support\Components\Attributes\Exposed;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
+
+/** Schéma partagé entre démonstration et constructeur persistant. */
+trait ComposesDocument
+{
+    use HasPrototypeComments;
+
+    /** @var array<int, array<string, mixed>> */
+    #[Locked]
+    public array $configurations = [];
+
+    /** @var array<string, string> */
+    #[Locked]
+    public array $families = [];
+
+    public array $data = [];
+
+    /** Référence et suppressions de l'essai, inaccessibles aux mises à jour du navigateur. */
+    #[Locked]
+    public array $revisionReference = [];
+
+    #[Locked]
+    public array $revisionDeleted = [];
+
+    #[Locked]
+    public array $revisionModalSnapshots = [];
+
+    #[Locked]
+    public array $revisionDeletedLocations = [];
+
+    public function mount(GetEquipmentConfigurations $catalogue): void
+    {
+        $this->configurations = $catalogue->all();
+        $this->families = $catalogue->families();
+        $this->loadRevisionExample();
+    }
+
+    private function loadRevisionExample(): void
+    {
+        $this->revisionDeleted = [];
+        $this->revisionModalSnapshots = [];
+        $this->revisionDeletedLocations = [];
+        $this->form->fill(PrototypeRevisions::identify($this->example()));
+        $this->revisionReference = PrototypeRevisions::reference($this->data);
+    }
+
+    /** Empêche la modification directe de valeurs conservées comme supprimées. */
+    public function updatedData(): void
+    {
+        $this->protectRevisionDeletions();
+    }
+
+    public function protectRevisionDeletions(bool $includeDocument = true): void
+    {
+        foreach ($this->revisionDeletedLocations as $id => $locations) {
+            if (! isset($this->revisionDeleted[$id])) {
+                continue;
+            }
+            foreach ($locations as $path) {
+                if ($includeDocument || ! str_starts_with($path, 'data.')) {
+                    data_set($this, $path, $this->revisionDeleted[$id]);
+                }
+            }
+        }
+        if ($includeDocument) {
+            $this->data = PrototypeRevisions::protect($this->data, $this->revisionDeleted);
+        }
+    }
+
+    public function updatedMountedActions(): void
+    {
+        $this->protectRevisionDeletions(includeDocument: false);
+    }
+
+    /** Annuler une modale annule aussi ses suppressions, sans affecter celles déjà validées. */
+    #[Exposed]
+    public function unmountAction(bool|string|null $cancelParentActions = null): void
+    {
+        parent::unmountAction($cancelParentActions);
+        krsort($this->revisionModalSnapshots);
+        foreach ($this->revisionModalSnapshots as $index => $snapshot) {
+            if ($index >= count($this->mountedActions ?? [])) {
+                $this->revisionDeleted = $snapshot;
+                unset($this->revisionModalSnapshots[$index]);
+            }
+        }
+        $this->revisionDeletedLocations = PrototypeRevisions::locations($this->data, 'data', $this->revisionDeleted);
+        foreach ($this->mountedActions ?? [] as $index => $action) {
+            foreach (PrototypeRevisions::locations($action['data'] ?? [], 'mountedActions.'.$index.'.data', $this->revisionDeleted) as $id => $paths) {
+                $this->revisionDeletedLocations[$id] = [...($this->revisionDeletedLocations[$id] ?? []), ...$paths];
+            }
+        }
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        $sections = [];
+        foreach ($this->families as $family => $label) {
+            $types = collect($this->configurations)->where('family', $family)->pluck('label', 'id')->all();
+            $sections[] = Block::make($family)->label(fn (?array $state): HtmlString => $state === null ? new HtmlString(e($label)) : PrototypeRevisions::line($this, $state, $label, deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')))->maxItems(PrototypeRevisions::blockLimit(...))->schema([
+                PrototypeRevisions::identity(),
+                PrototypeRevisions::collection(Repeater::make('equipments')->hiddenLabel()->schema([
+                    PrototypeRevisions::identity(),
+                    PrototypeRevisions::field(TextInput::make('tag')->label('Tag')->required($this->requiresCompleteContent())->live(debounce: 400)),
+                    PrototypeRevisions::field(TextInput::make('description')->label('Description')->required($this->requiresCompleteContent())->live(onBlur: true)),
+                    // Le type est choisi à l'ajout et ne se modifie pas dans la carte.
+                    Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($types))]),
+                    $this->rubrics($family),
+                ])->columns(2)->defaultItems(0)->reorderable(false)
+                    ->extraAttributes(['data-document-equipment-list' => $family, 'data-document-family-label' => $label])
+                    // Métadonnées échappées pour une navigation indépendante des données Livewire.
+                    ->itemLabel(function (array $state, string $key): HtmlString {
+                        $counts = $this->commentCounts($key, aggregate: true);
+
+                        return new HtmlString(
+                            '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'">'.PrototypeRevisions::line($this, $state, $state['tag'] ?? 'Nouvel équipement', $this->revisionReference[$state['_tracking_id'] ?? '']['tag'] ?? null, PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')).'</span>',
+                        );
+                    })
+                    ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
+                    ->addActionLabel('Ajouter un équipement')->collapsible()->live()
+                    ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
+                    ->addAction(fn (Action $action): Action => $action
+                        ->authorize(fn (Repeater $component): bool => ! PrototypeRevisions::deleted($component))
+                        ->modalHeading('Ajouter un équipement — '.$label)
+                        ->modalSubmitActionLabel('Ajouter')
+                        ->schema([
+                            Select::make('equipment_type_id')->label('Type d’équipement')->options($this->availableEquipmentTypes($family, $types))
+                                ->required()->searchable()
+                                ->helperText($types === [] ? 'Aucun type configuré pour cette famille.' : 'Choisissez le type pour charger ses rubriques.'),
+                        ])
+                        ->action(function (array $data, Repeater $component) use ($family): void {
+                            $configuration = $this->configurations[$data['equipment_type_id']] ?? null;
+                            if (! $configuration || $configuration['family'] !== $family) {
+                                throw ValidationException::withMessages(['equipment_type_id' => 'Ce type n’appartient pas à cette famille.']);
+                            }
+                            $item = [
+                                '_tracking_id' => (string) Str::uuid(),
+                                'equipment_type_id' => $configuration['id'],
+                                'rubrics' => [],
+                            ];
+                            $key = (string) Str::uuid();
+                            $items = $component->getRawState() ?? [];
+                            $items[$key] = $item;
+                            $component->rawState($items);
+                            $component->getChildSchema($key)->fill($item);
+                            $component->collapsed(false, shouldMakeComponentCollapsible: false);
+                            $component->callAfterStateUpdated();
+                        })), customAddAction: true),
+            ]);
+        }
+
+        return $schema->statePath('data')->columns(1)->components([
+            Group::make([
+                PrototypeRevisions::collection(Builder::make('sections')->label('Sections')->blocks($sections)->blockNumbers(false)
+                    ->addBetweenAction(fn (Action $action): Action => $action->hidden())
+                    ->collapsible()->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
+                    ->reorderable(false)->minItems(1)->addActionLabel('Ajouter une section')),
+            ])->columnSpanFull(),
+        ]);
+    }
+
+    /** La sélection et les schémas viennent du catalogue, jamais de constantes du document. */
+    private function rubrics(string $family): Builder
+    {
+        return PrototypeRevisions::collection(Builder::make('rubrics')->hiddenLabel()->blocks(function (Get $get) use ($family): array {
+            $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
+            if (! $configuration || $configuration['family'] !== $family) {
+                return [];
+            }
+
+            return array_map(function (array $definition): Block {
+                $compiled = app(CompileRubricDefinition::class)->handle($definition);
+
+                return Block::make('rubric_'.$definition['id'])->label(fn (?array $state): HtmlString => $state === null ? new HtmlString(e($definition['label'])) : PrototypeRevisions::line($this, $state, $definition['label'], deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')))->maxItems(PrototypeRevisions::blockLimit(...))
+                    ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
+                    ->preview('filament.pages.partials.configured-rubric-preview');
+            }, $configuration['rubrics']);
+        })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()
+            ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
+            ->addBetweenAction(fn (Action $action): Action => $action->hidden())
+            ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
+            ->addActionLabel('Ajouter une rubrique')->columnSpanFull()
+            ->afterStateUpdated(function (Builder $component, Get $get): void {
+                $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
+                $order = array_flip(array_map(fn (array $rubric): string => 'rubric_'.$rubric['id'], $configuration['rubrics'] ?? []));
+                $state = $component->getRawState() ?? [];
+                uasort($state, fn (array $left, array $right): int => ($order[$left['type']] ?? PHP_INT_MAX) <=> ($order[$right['type']] ?? PHP_INT_MAX));
+                $component->rawState($state);
+            }));
+    }
+
+    /** Aucune persistance documentaire ; seules les validations techniques existantes sont exécutées. */
+    public function validateDocument(): void
+    {
+        $this->protectRevisionDeletions();
+        $this->form->getState();
+        Notification::make()->title('Formulaire valide')->body('Contenu vérifié en mémoire. Aucun document enregistré.')->success()->send();
+    }
+
+    /** Métadonnées de lecture pour les aperçus, issues uniquement du catalogue verrouillé. */
+    public function rubricDefinition(int $id, ?string $trackingId = null): array
+    {
+        foreach ($this->configurations as $configuration) {
+            foreach ($configuration['rubrics'] as $definition) {
+                if ($definition['id'] === $id) {
+                    return $definition;
+                }
+            }
+        }
+
+        return [];
+    }
+
+    protected function requiresCompleteContent(): bool
+    {
+        return true;
+    }
+
+    protected function availableEquipmentTypes(string $family, array $types): array
+    {
+        return $types;
+    }
+
+    protected function configurationForEquipment(string $id, int|string|null $source): ?array
+    {
+        return $this->configurations[$source] ?? null;
+    }
+
+    protected function decorateRubric(Component $component): Component
+    {
+        return PrototypeRevisions::decorate($component);
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [Action::make('resetDemo')->label('Recharger l’exemple')->requiresConfirmation()
+            ->action(function (): void {
+                $this->commentThreads = [];
+                $this->commentTarget = null;
+                $this->cancelCommentEdit();
+                $this->dispatch('close-modal', id: 'document-comments');
+                $this->loadRevisionExample();
+            })];
+    }
+
+    /** Un état initial par groupe permet de saisir directement le format configuré. */
+    private function initialRubrics(array $definitions, bool $example = false): array
+    {
+        return array_map(function (array $definition) use ($example): array {
+            $content = [];
+            foreach ($definition['groups'] as $group) {
+                $values = [];
+                if ($example) {
+                    $values = match ($group['item_format']) {
+                        'alarms' => ['unit' => '%', 'alarms' => [['code' => 'AH', 'value' => 100, 'delay' => 20], ['code' => 'AL', 'value' => 15, 'delay' => null]]],
+                        'parameters', 'timers' => ['items' => [['value' => '10 s', 'description' => 'Durée de démonstration']]],
+                        default => $group['allowed_blocks'][0] === 'paragraph'
+                            ? ['text' => 'Fonctionnement de la valve XV-101.']
+                            : ['items' => [['text' => match ($group['key']) {
+                                'abrir' => 'Autorisation d’ouverture et mode automatique actif',
+                                'cerrar' => 'Demande de fermeture ou arrêt de sécurité',
+                                default => 'Absence de défaut local et autorisation de sécurité',
+                            }, 'show_bullet' => true, 'children' => []]]],
+                    };
+                }
+                $content[$group['key']] = [['type' => $group['allowed_blocks'][0], 'data' => $values]];
+            }
+
+            return ['type' => 'rubric_'.$definition['id'], 'data' => ['rubric_id' => $definition['id'], 'content' => $content]];
+        }, $definitions);
+    }
+
+    private function example(): array
+    {
+        $configuration = collect($this->configurations)->firstWhere('code', 'VALVE_DEMO');
+        $equipment = $configuration ? [[
+            'tag' => 'XV-101', 'description' => 'Valve simple — arrivée d’eau',
+            'equipment_type_id' => $configuration['id'],
+            'rubrics' => $this->initialRubrics($configuration['rubrics'], true),
+        ]] : [];
+
+        return ['sections' => [['type' => 'valve', 'data' => ['equipments' => $equipment]]]];
+    }
+}

@@ -6,13 +6,13 @@ namespace App\Modules\ContentConfiguration\Domain;
 final readonly class RubricDefinition
 {
     /**
-     * @param  array<array{key: string, label: string, allowed_blocks: array<string>, required: bool, max_depth: int, max_text_length: int}>  $groups
+     * @param  list<array{key: string, label: ?string, allowed_blocks: array{string}, item_format: string, required: bool, max_depth: int, max_text_length: int}>  $groups
      */
-    public function __construct(public string $code, public string $label, public array $groups) {}
+    public function __construct(public string $label, public array $groups, public ?int $id = null) {}
 
-    /** @return array{code: string, label: string, groups: array} */
+    /** @return array{id: ?int, label: string, groups: array} */
     public function toArray(): array
     {
-        return ['code' => $this->code, 'label' => $this->label, 'groups' => $this->groups];
+        return ['id' => $this->id, 'label' => $this->label, 'groups' => $this->groups];
     }
 }

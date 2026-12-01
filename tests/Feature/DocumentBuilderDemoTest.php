@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\DocumentBuilderDemo;
+use App\Filament\Pages\LegacyDocumentBuilderDemo as DocumentBuilderDemo;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -269,8 +269,8 @@ class DocumentBuilderDemoTest extends TestCase
         $this->assertStringContainsString('<strong>Titre entièrement libre</strong>', $html);
         $this->assertStringContainsString('Autre possibilité', $html);
         $this->assertStringContainsString('list-style: none', $html);
-        $this->assertStringContainsString('<strong>Sous-élément 01</strong>', $html);
-        $this->assertStringContainsString('<strong>Sous-élément 02</strong>', $html);
+        $this->assertStringContainsString('<span>Sous-élément 01</span>', $html);
+        $this->assertStringContainsString('<span>Sous-élément 02</span>', $html);
         $this->assertLessThan(strpos($html, 'Conclusion après la liste'), strpos($html, 'Explication avant la liste'));
     }
 
@@ -334,9 +334,9 @@ class DocumentBuilderDemoTest extends TestCase
         $this->assertCount(3, $page->get('data.'.$thirdLevelPath));
         $data = $page->get("data.$rubricsPath.$rubricKey.data");
         $html = view('filament.pages.partials.document-rubric-preview', $data)->render();
-        $this->assertStringContainsString('<strong>Nouvelle possibilité au troisième niveau</strong>', $html);
-        $this->assertStringContainsString('<strong>Mode automatique actif</strong>', $html);
-        $this->assertStringContainsString('<strong>OR</strong>', $html);
+        $this->assertStringContainsString('<span>Nouvelle possibilité au troisième niveau</span>', $html);
+        $this->assertStringContainsString('<span>Mode automatique actif</span>', $html);
+        $this->assertStringContainsString('<span>OR</span>', $html);
     }
 
     /** Exerce les actions à l’intérieur de la vraie modale de rubrique. */
@@ -402,7 +402,7 @@ class DocumentBuilderDemoTest extends TestCase
             ->call('validateDocument')->assertHasNoErrors();
         $html = view('filament.pages.partials.document-rubric-preview', $page->get("data.$rubricsPath.$rubric.data"))->render();
         $this->assertStringContainsString('text-decoration: line-through', $html);
-        $this->assertStringContainsString('<strong>Nouvelle ligne de remplacement</strong>', $html);
+        $this->assertStringContainsString('<span>Nouvelle ligne de remplacement</span>', $html);
     }
 
     public function test_cancelling_a_new_block_keeps_the_insertion_position_and_deleted_blocks_can_be_restored(): void

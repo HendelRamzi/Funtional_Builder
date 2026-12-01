@@ -1,0 +1,56 @@
+{{-- Le suivi est réservé au compositeur ; les valeurs et les titres restent échappés. --}}
+@php
+    use App\Filament\Support\PrototypeRevisions;
+    $definition = $this->rubricDefinition((int) ($rubric_id ?? 0), $_tracking_id ?? null);
+    $deleted = PrototypeRevisions::deletedId($this, $_tracking_id ?? '');
+@endphp
+<div style="display: grid; gap: 1.5rem; padding: 1.25rem; line-height: 1.75; overflow-wrap: anywhere;">
+    @foreach ($definition['groups'] ?? [] as $group)
+        <div style="display: grid; gap: .625rem; min-width: 0;">
+            @if (filled($group['label']))
+                <h4 style="font-weight: 600; line-height: 1.5;">{{ PrototypeRevisions::line($this, ['_tracking_id' => $_tracking_id ?? ''], $group['label'], deleted: $deleted) }}</h4>
+            @endif
+            @foreach ($content[$group['key']] ?? [] as $block)
+                @php
+                    $values = $block['data'] ?? [];
+                    $oldBlock = $this->revisionReference[$values['_tracking_id'] ?? ''] ?? [];
+                @endphp
+                @if ($block['type'] === 'paragraph')
+                    <p style="white-space: pre-line;">{{ PrototypeRevisions::line($this, $values, $values['text'] ?? '', $oldBlock['text'] ?? null, $deleted) }}</p>
+                @elseif ($group['item_format'] === 'alarms')
+                    <ul style="display: grid; gap: .375rem; list-style: disc; padding-inline-start: 1.5rem;">
+                        @foreach ($values['alarms'] ?? [] as $alarm)
+                            @php
+                                $old = $this->revisionReference[$alarm['_tracking_id'] ?? ''] ?? null;
+                            @endphp
+                            <li>{{ PrototypeRevisions::line($this, $alarm, PrototypeRevisions::alarmText($alarm, $values['unit'] ?? '%'), $old === null ? null : PrototypeRevisions::alarmText($old, $oldBlock['unit'] ?? '%'), $deleted) }}</li>
+                        @endforeach
+                    </ul>
+                @elseif ($block['type'] === 'nested_list')
+                    @include('filament.pages.partials.document-nested-list', ['items' => $values['items'] ?? [], 'level' => 1, 'tracking' => true, 'parentDeleted' => $deleted])
+                @else
+                    @php
+                        $numbered = $block['type'] === 'numbered_list';
+                        $structured = in_array($group['item_format'], ['parameters', 'timers'], true);
+                        $prefix = $group['item_format'] === 'parameters' ? 'P' : 'T';
+                        $originalPositions = array_flip(array_column(array_values($oldBlock['items'] ?? []), '_tracking_id'));
+                        $activeIndex = 0;
+                    @endphp
+                    <ul style="display: grid; gap: .375rem; list-style: {{ $numbered ? 'decimal' : 'disc' }}; padding-inline-start: 1.5rem;">
+                        @foreach ($values['items'] ?? [] as $item)
+                            @php
+                                $old = $this->revisionReference[$item['_tracking_id'] ?? ''] ?? null;
+                                $itemDeleted = $deleted || isset($this->revisionDeleted[$item['_tracking_id'] ?? '']);
+                                if (! $itemDeleted) { $activeIndex++; }
+                                $position = ($originalPositions[$item['_tracking_id'] ?? ''] ?? 0) + 1;
+                                $text = $structured ? PrototypeRevisions::structuredText($item, $prefix, $itemDeleted ? $position : $activeIndex) : ($item['text'] ?? '');
+                                $original = $old === null ? null : ($structured ? PrototypeRevisions::structuredText($old, $prefix, $position) : ($old['text'] ?? ''));
+                            @endphp
+                            <li>{{ PrototypeRevisions::line($this, $item, $text, $original, $itemDeleted) }}</li>
+                        @endforeach
+                    </ul>
+                @endif
+            @endforeach
+        </div>
+    @endforeach
+</div>

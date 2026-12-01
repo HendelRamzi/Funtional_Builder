@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
+use App\Modules\ContentConfiguration\Domain\BlockRegistry;
+use App\Modules\ContentConfiguration\Domain\InitialRubricDefinitions;
 use App\Modules\ContentConfiguration\Presentation\Livewire\RubricForm;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
@@ -13,6 +15,107 @@ use Tests\TestCase;
 
 class ContentConfigurationTest extends TestCase
 {
+    public function test_disabling_an_alarm_delay_hides_and_clears_the_value(): void
+    {
+        $definition = $this->definition(['bullet_list']);
+        $definition['groups'][0]['item_format'] = 'alarms';
+        $page = Livewire::test(RubricForm::class, [
+            'definition' => $definition, 'content' => ['body' => [['type' => 'bullet_list', 'data' => [
+                'unit' => '%', 'alarms' => [['code' => 'AH', 'value' => 100, 'delay' => 20]],
+            ]]]],
+        ]);
+        $block = array_key_first($page->get('data.content.body'));
+        $alarm = array_key_first($page->get("data.content.body.$block.data.alarms"));
+        $path = "content.body.$block.data.alarms.$alarm";
+        $this->assertSame(1, $page->get('data.'.$path.'.delay_enabled'));
+        $page->assertFormFieldVisible($path.'.delay')->set('data.'.$path.'.delay_enabled', 0)
+            ->assertFormFieldHidden($path.'.delay');
+        $this->assertNull($page->get('data.'.$path.'.delay'));
+        $page->call('submit')->assertHasNoErrors()->assertDispatched('rubric-content-submitted', function (string $event, array $params): bool {
+            $alarm = $params['content']['body'][0]['data']['alarms'][0];
+
+            return $alarm['delay'] === null && ! array_key_exists('delay_enabled', $alarm);
+        });
+    }
+
+    public function test_an_enabled_alarm_delay_requires_a_value_of_at_least_one_second(): void
+    {
+        $definition = $this->definition(['bullet_list']);
+        $definition['groups'][0]['item_format'] = 'alarms';
+        $page = Livewire::test(RubricForm::class, [
+            'definition' => $definition, 'content' => ['body' => [['type' => 'bullet_list', 'data' => [
+                'unit' => '%', 'alarms' => [['code' => 'AH', 'value' => 100, 'delay' => null]],
+            ]]]],
+        ]);
+        $block = array_key_first($page->get('data.content.body'));
+        $alarm = array_key_first($page->get("data.content.body.$block.data.alarms"));
+        $path = "content.body.$block.data.alarms.$alarm";
+        $page->assertFormFieldHidden($path.'.delay')->set('data.'.$path.'.delay_enabled', 1)
+            ->assertFormFieldVisible($path.'.delay')->call('submit')->assertHasErrors(['data.'.$path.'.delay' => 'required']);
+        $page->set('data.'.$path.'.delay', 0)->call('submit')->assertHasErrors(['data.'.$path.'.delay' => 'min']);
+        $page->set('data.'.$path.'.delay', 1)->call('submit')->assertHasNoErrors();
+    }
+
+    #[TestWith([0])]
+    #[TestWith([1])]
+    #[TestWith([2])]
+    #[TestWith([3])]
+    #[TestWith([4])]
+    #[TestWith([5])]
+    #[TestWith([6])]
+    public function test_all_initial_rubric_groups_have_a_fixed_block_structure(int $index): void
+    {
+        $initial = app(InitialRubricDefinitions::class)->all()[$index];
+        $definition = ['label' => $initial['label'], 'groups' => $initial['definition']['groups']];
+        $page = Livewire::test(RubricForm::class, ['definition' => $definition]);
+        foreach ($definition['groups'] as $group) {
+            $path = 'content.'.$group['key'];
+            $page->assertFormFieldExists($path, fn ($field): bool => ! $field->isAddable() && ! $field->isDeletable() && ! $field->isReorderable());
+            $this->assertCount(1, $page->get('data.'.$path));
+        }
+    }
+
+    public function test_a_group_cannot_receive_a_second_content_block(): void
+    {
+        Livewire::test(RubricForm::class, ['definition' => $this->definition(), 'content' => ['body' => [
+            ['type' => 'paragraph', 'data' => ['text' => 'Premier']],
+            ['type' => 'paragraph', 'data' => ['text' => 'Second']],
+        ]]])->call('submit')->assertHasErrors(['data.content.body' => 'max'])
+            ->assertNotDispatched('rubric-content-submitted');
+    }
+
+    public function test_only_the_four_base_blocks_are_available(): void
+    {
+        $this->assertSame(['paragraph', 'bullet_list', 'numbered_list', 'nested_list'], array_keys(app(BlockRegistry::class)->options()));
+    }
+
+    public function test_a_group_cannot_allow_more_than_one_format(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        app(CompileRubricDefinition::class)->handle($this->definition(['paragraph', 'nested_list']));
+    }
+
+    #[TestWith(['parameters', 'P'])]
+    #[TestWith(['timers', 'T'])]
+    public function test_structured_rubrics_use_simple_lists_and_preserve_their_fields(string $format, string $prefix): void
+    {
+        $definition = $this->definition(['bullet_list']);
+        $definition['groups'][0]['item_format'] = $format;
+        Livewire::test(RubricForm::class, [
+            'definition' => $definition,
+            'content' => ['body' => [['type' => 'bullet_list', 'data' => ['items' => [
+                ['value' => '5 s', 'description' => 'Tiempo de apertura'],
+                ['value' => '10 s', 'description' => 'Tiempo de cierre'],
+            ]]]]],
+        ])->call('submit')->assertHasNoErrors()->assertDispatched('rubric-content-submitted', function (string $event, array $params) use ($prefix): bool {
+            $items = $params['content']['body'][0]['data']['items'];
+
+            return $items[0]['code'] === $prefix.'01' && $items[1]['code'] === $prefix.'02'
+                && $items[0]['value'] === '5 s' && $items[0]['description'] === 'Tiempo de apertura';
+        });
+    }
+
     /** Aucune fixture de document ni de révision, ni même d’utilisateur. */
     public function test_the_same_definition_generates_independent_forms_without_other_modules(): void
     {
@@ -20,14 +123,14 @@ class ContentConfigurationTest extends TestCase
             'definition' => $this->definition(),
             'content' => ['body' => [['type' => 'paragraph', 'data' => ['text' => 'Vanne XV-101']]]],
         ])->assertSuccessful()->call('submit')->assertHasNoErrors();
-        $first->assertDispatched('rubric-content-submitted', fn (string $event, array $params): bool => $params['code'] === 'generalites' && $params['content'] == [
+        $first->assertDispatched('rubric-content-submitted', fn (string $event, array $params): bool => $params['rubricId'] === null && $params['content'] == [
             'body' => [['type' => 'paragraph', 'data' => ['text' => 'Vanne XV-101']]],
         ]);
 
         Livewire::test(RubricForm::class, [
             'definition' => $this->definition(),
             'content' => ['body' => [['type' => 'paragraph', 'data' => ['text' => 'Moteur M-201']]]],
-        ])->call('submit')->assertHasNoErrors()->assertDispatched('rubric-content-submitted', fn (string $event, array $params): bool => $params['code'] === 'generalites' && $params['content'] == [
+        ])->call('submit')->assertHasNoErrors()->assertDispatched('rubric-content-submitted', fn (string $event, array $params): bool => $params['rubricId'] === null && $params['content'] == [
             'body' => [['type' => 'paragraph', 'data' => ['text' => 'Moteur M-201']]],
         ]);
     }
@@ -69,6 +172,7 @@ class ContentConfigurationTest extends TestCase
     public function test_required_groups_cannot_be_submitted_empty(): void
     {
         Livewire::test(RubricForm::class, ['definition' => $this->definition()])
+            ->set('data.content.body', [])
             ->call('submit')->assertHasErrors(['data.content.body' => 'min'])->assertNotDispatched('rubric-content-submitted');
     }
 
@@ -134,8 +238,8 @@ class ContentConfigurationTest extends TestCase
     public function test_alarm_values_remain_structured_and_validated(): void
     {
         Livewire::test(RubricForm::class, [
-            'definition' => $this->definition(['alarms']),
-            'content' => ['body' => [['type' => 'alarms', 'data' => ['alarms' => [
+            'definition' => array_replace_recursive($this->definition(['bullet_list']), ['groups' => [['item_format' => 'alarms']]]),
+            'content' => ['body' => [['type' => 'bullet_list', 'data' => ['unit' => '%', 'alarms' => [
                 ['code' => 'AH', 'value' => 100, 'delay' => 20], ['code' => 'AL', 'value' => 15, 'delay' => null],
             ]]]]],
         ])->call('submit')->assertHasNoErrors()->assertDispatched('rubric-content-submitted');
@@ -147,7 +251,7 @@ class ContentConfigurationTest extends TestCase
     private function definition(array $blocks = ['paragraph']): array
     {
         return [
-            'code' => 'generalites', 'label' => 'Généralités',
+            'label' => 'Généralités',
             'groups' => [['key' => 'body', 'label' => 'Contenu', 'allowed_blocks' => $blocks]],
         ];
     }
