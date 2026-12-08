@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
@@ -46,6 +47,9 @@ final class PrototypeRevisions
     /** Snapshot pris après hydratation, conservé dans une propriété Livewire verrouillée. */
     public static function reference(array $state): array
     {
+        if (NormalizeListInput::isPlaceholder($state)) {
+            return [];
+        }
         $reference = [];
         if (isset($state['_tracking_id'])) {
             $reference[$state['_tracking_id']] = $state;
@@ -191,7 +195,9 @@ final class PrototypeRevisions
         $component->addable(fn (Builder|Repeater $component): bool => ! self::deleted($component))
             ->reorderable(fn (Builder|Repeater $component): bool => $reorderable && ! self::deleted($component));
         if (! $customAddAction) {
-            $component->addAction(fn (Action $action): Action => $action->authorize(fn (Builder|Repeater $component): bool => ! self::deleted($component)));
+            $component->addAction(fn (Action $action): Action => $action
+                ->visible(fn (Builder|Repeater $component): bool => ! $component->getMeta('automatic_text_items'))
+                ->authorize(fn (Builder|Repeater $component): bool => ! self::deleted($component)));
         }
         $component->minItems(fn (Builder|Repeater $component): ?int => self::deleted($component) ? null : ($minimum === null ? null : $minimum + self::deletedCount($component)))
             ->maxItems(fn (Builder|Repeater $component): ?int => self::deleted($component) ? null : ($maximum === null ? null : $maximum + self::deletedCount($component)))

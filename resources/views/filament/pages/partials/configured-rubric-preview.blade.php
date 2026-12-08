@@ -1,6 +1,7 @@
 {{-- Le suivi est réservé au compositeur ; les valeurs et les titres restent échappés. --}}
 @php
     use App\Filament\Support\PrototypeRevisions;
+    $content = \App\Modules\ContentConfiguration\Application\NormalizeListInput::clean($content ?? []);
     $definition = $this->rubricDefinition((int) ($rubric_id ?? 0), $_tracking_id ?? null);
     $deleted = PrototypeRevisions::deletedId($this, $_tracking_id ?? '');
 @endphp

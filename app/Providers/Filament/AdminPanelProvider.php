@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use Althinect\FilamentSpatieRolesPermissions\FilamentSpatieRolesPermissionsPlugin;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -31,6 +32,7 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Amber,
             ])
+            ->plugin(FilamentSpatieRolesPermissionsPlugin::make())
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->discoverResources(
@@ -39,6 +41,9 @@ class AdminPanelProvider extends PanelProvider
             )
             ->discoverResources(in: app_path('Modules/Projects/Presentation/Filament/Resources'), for: 'App\Modules\Projects\Presentation\Filament\Resources')
             ->discoverResources(in: app_path('Modules/FunctionalDocuments/Presentation/Filament/Resources'), for: 'App\Modules\FunctionalDocuments\Presentation\Filament\Resources')
+            ->databaseNotifications()
+            ->discoverResources(in: app_path('Modules/Requests/Presentation/Filament/Resources'), for: 'App\\Modules\\Requests\\Presentation\\Filament\\Resources')
+            ->discoverResources(in: app_path('Modules/AccessControl/Presentation/Filament/Resources'), for: 'App\\Modules\\AccessControl\\Presentation\\Filament\\Resources')
             ->pages([
                 Dashboard::class,
             ])

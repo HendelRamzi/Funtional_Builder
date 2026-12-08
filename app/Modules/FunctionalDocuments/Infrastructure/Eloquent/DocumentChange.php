@@ -2,7 +2,6 @@
 
 namespace App\Modules\FunctionalDocuments\Infrastructure\Eloquent;
 
-use App\Models\User;
 use Database\Factories\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentChangeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
@@ -10,27 +9,25 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Enregistrement du module FunctionalDocuments, distinct du catalogue de configuration. */
-#[Fillable(['draft_id', 'version', 'element_id', 'operation', 'before', 'after', 'author_id'])]
+/** Enregistrement documentaire indépendant des composants Filament. */
 #[UseFactory(DocumentChangeFactory::class)]
+#[Fillable(['revision_id', 'save_version', 'element_id', 'operation', 'previous_version_id', 'new_version_id', 'details', 'author_id'])]
 class DocumentChange extends Model
 {
     use HasFactory;
 
-    protected $table = 'document_changes';
-
     protected function casts(): array
     {
-        return ['before' => 'array', 'after' => 'array'];
+        return ['details' => 'array'];
     }
 
-    public function draft(): BelongsTo
+    public function revision(): BelongsTo
     {
-        return $this->belongsTo(DocumentDraft::class, 'draft_id');
+        return $this->belongsTo(DocumentRevision::class, 'revision_id');
     }
 
-    public function author(): BelongsTo
+    public function element(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'author_id');
+        return $this->belongsTo(DocumentElement::class, 'element_id');
     }
 }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\DocumentBuilderDemo;
 use App\Models\User;
+use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use Database\Seeders\DocumentBuilderDemoSeeder;
@@ -89,7 +90,7 @@ class DocumentRevisionTrackingTest extends TestCase
             ->call('callMountedAction')->assertHasNoErrors()->assertDontSee('data-revision="modified"', false);
     }
 
-    public function test_deleting_a_nested_line_is_restorable_inside_the_modal_and_requires_an_active_replacement(): void
+    public function test_deleting_a_nested_line_is_restorable_without_requiring_the_unused_proposal(): void
     {
         [$page, $path, $equipment, $rubric] = $this->example();
         $page->mountAction(TestAction::make('edit')->schemaComponent($path.'.'.$equipment.'.rubrics', 'form'), arguments: ['item' => $rubric]);
@@ -102,8 +103,8 @@ class DocumentRevisionTrackingTest extends TestCase
         $page->callAction(TestAction::make('restoreContent')->schemaComponent($listPath, 'mountedActionSchema0'), arguments: ['item' => $row]);
         $this->assertArrayNotHasKey($id, $page->get('revisionDeleted'));
         $page->callAction(TestAction::make('delete')->schemaComponent($listPath, 'mountedActionSchema0'), arguments: ['item' => $row])
-            ->call('callMountedAction')->assertHasErrors(['mountedActions.0.data.'.$listPath]);
-        $page->call('unmountAction')->assertSet('revisionDeleted', []);
+            ->call('callMountedAction')->assertHasNoErrors();
+        $this->assertArrayHasKey($id, $page->get('revisionDeleted'));
     }
 
     public function test_alarm_change_compares_complete_lines_including_the_unit_and_delay(): void
@@ -128,8 +129,7 @@ class DocumentRevisionTrackingTest extends TestCase
         $block = array_key_first($page->get('mountedActions.0.data.content.abrir'));
         $listPath = "content.abrir.$block.data.items";
         $row = array_key_first($page->get('mountedActions.0.data.'.$listPath));
-        $page->callAction(TestAction::make('delete')->schemaComponent($listPath, 'mountedActionSchema0'), arguments: ['item' => $row])
-            ->callAction(TestAction::make('add')->schemaComponent($listPath, 'mountedActionSchema0'));
+        $page->callAction(TestAction::make('delete')->schemaComponent($listPath, 'mountedActionSchema0'), arguments: ['item' => $row]);
         $new = array_key_last($page->get('mountedActions.0.data.'.$listPath));
         $page->set('mountedActions.0.data.'.$listPath.'.'.$row.'.text', 'Modification interdite')
             ->set('mountedActions.0.data.'.$listPath.'.'.$new.'.text', 'Condition de remplacement')
@@ -138,7 +138,7 @@ class DocumentRevisionTrackingTest extends TestCase
             ->assertSee('Condition de remplacement')->assertDontSee('Modification interdite')
             ->call('validateDocument')->assertHasNoErrors();
         $saved = array_values($page->get('data.'.$path.'.'.$equipment.'.rubrics.'.$rubric.'.data.content.abrir'))[0]['data']['items'];
-        $this->assertCount(2, $saved);
+        $this->assertCount(2, NormalizeListInput::clean(['items' => $saved])['items']);
     }
 
     public function test_deleted_alarm_codes_can_be_reused_without_counting_deleted_rows_as_active(): void
@@ -231,7 +231,7 @@ class DocumentRevisionTrackingTest extends TestCase
     private function example(?array $format = null): array
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $this->seed(DocumentBuilderDemoSeeder::class);
         if ($format !== null) {
             $rubric = Rubric::factory()->create(['label' => 'Format de test', 'definition' => ['groups' => [[

@@ -6,32 +6,41 @@ use App\Filament\Support\CollapseActions;
 use App\Modules\ContentConfiguration\Domain\BlockType;
 use App\Modules\ContentConfiguration\Domain\RubricDefinition;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
 /** Adaptateur Filament : le domaine ne connaît ni les champs ni Livewire. */
 final class RubricFormGenerator
 {
-    /** @return array<Builder> */
+    /** @return array<Component> */
     public function generate(RubricDefinition $definition, ?Closure $decorate = null, bool $retainedItems = false): array
     {
         $fields = [];
         foreach ($definition->groups as $group) {
             // Le compilateur garantit un unique format pour chaque groupe.
             $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems);
-            $fields[] = Builder::make('content.'.$group['key'])->label($group['label'] ?? 'Contenu')
+            $field = Builder::make('content.'.$group['key'])->label($group['label'] ?? 'Contenu')
                 ->hiddenLabel(blank($group['label']))
-                ->blocks([$block])->blockNumbers(false)->collapsible()
+                ->blocks([$block])->blockNumbers(false)->collapsible($group['allowed_blocks'][0] !== BlockType::NestedList->value)
+                ->blockHeaders($group['allowed_blocks'][0] !== BlockType::NestedList->value)
+                ->extraAttributes($group['allowed_blocks'][0] === BlockType::NestedList->value ? ['class' => 'document-nested-group'] : [])
+                ->aboveContent($group['allowed_blocks'][0] === BlockType::NestedList->value
+                    ? fn (): HtmlString => new HtmlString(view('filament.pages.partials.nested-list-styles')->render()) : null)
                 // Le groupe possède son bloc fixe ; seuls les éléments des listes sont répétables.
                 ->default([])
                 ->afterStateHydrated(function (Builder $component, ?array $state) use ($group): void {
@@ -60,6 +69,10 @@ final class RubricFormGenerator
                         }
                     }
                 })->columnSpanFull();
+            // Le titre du groupe suffit : aucun en-tête technique de bloc supplémentaire.
+            $fields[] = $group['allowed_blocks'][0] === BlockType::NestedList->value
+                ? Section::make($group['label'])->key('group_'.$group['key'], isInheritable: false)->schema([$field->hiddenLabel()])->columnSpanFull()
+                : $field;
         }
 
         if ($decorate !== null) {
@@ -109,29 +122,43 @@ final class RubricFormGenerator
 
     private function listItems(int $textLimit): Repeater
     {
-        return Repeater::make('items')->label('Éléments')->schema([
-            Textarea::make('text')->label('Texte')->required()->rows(2)->maxLength($textLimit),
-        ])->defaultItems(1)->minItems(1)->addActionLabel('Ajouter un élément');
+        return AutomaticListItems::configure(Repeater::make('items')->label('Éléments')->schema([
+            AutomaticListItems::text(TextInput::make('text')->label('Texte')->maxLength($textLimit)),
+            AutomaticListItems::marker(),
+        ])->minItems(1));
     }
 
     /** Seule la profondeur configurée génère des sous-listes supplémentaires. */
     private function nestedItems(int $level, int $depth, int $textLimit): Repeater
     {
-        $fields = [
-            Textarea::make('text')->label('Texte de l’élément')->required()->rows(2)->maxLength($textLimit)
-                ->live(debounce: 400),
-            Toggle::make('show_bullet')->label('Afficher la puce')->default(true),
-        ];
+        $text = AutomaticListItems::text(TextInput::make('text')->label('Texte de l’élément')->hiddenLabel()
+            ->placeholder('Texte de l’élément')->maxLength($textLimit));
+        if ($level < $depth) {
+            $text->suffixAction(Action::make('addChild')->label('Ajouter un sous-élément')
+                ->tooltip('Ajouter un sous-élément')->icon(Heroicon::ArrowTurnDownRight)
+                ->authorize(fn (TextInput $component): bool => ! $component->isDisabled() && ! $component->isReadOnly())
+                ->action(function (Get $get, Set $set, TextInput $component): void {
+                    abort_if($component->isDisabled() || $component->isReadOnly(), 403);
+                    // Une nouvelle ligne est rattachée à ce parent sans modifier ses voisins.
+                    $children = $get('children') ?? [];
+                    if ($children === []) {
+                        $children[(string) Str::uuid()] = AutomaticListItems::proposal();
+                    }
+                    $set('children', $children);
+                }));
+        }
+        $fields = [$text, Hidden::make('show_bullet')->default(true), AutomaticListItems::marker()];
         if ($level < $depth) {
             $fields[] = $this->nestedItems($level + 1, $depth, $textLimit);
         }
 
-        return Repeater::make($level === 1 ? 'items' : 'children')->label('Niveau '.$level)->schema($fields)
-            // Le résumé reste visible lorsque le contenu de l'élément est replié.
-            ->itemLabel(fn (array $state): string => filled($state['text'] ?? null) ? $state['text'] : 'Nouvel élément')
-            ->defaultItems($level === 1 ? 1 : 0)->minItems($level === 1 ? 1 : 0)
-            ->collapsible()->addActionLabel('Ajouter un élément — niveau '.$level)
-            ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...));
+        return AutomaticListItems::configure(Repeater::make($level === 1 ? 'items' : 'children')->hiddenLabel()->schema($fields)
+            ->extraAttributes(['class' => 'document-nested-items'.($level > 1 ? ' document-nested-children' : '')])
+            ->hidden(fn (Repeater $component): bool => $level > 1 && empty($component->getRawState()))
+            ->dehydratedWhenHidden()
+            ->minItems($level === 1 ? 1 : 0)
+            ->collapsible(false)->addActionLabel($level === 1 ? 'Ajouter un élément' : 'Ajouter un sous-élément')
+            ->addBetweenAction(fn (Action $action): Action => $action->hidden()));
     }
 
     private function alarms(bool $retainedItems): Repeater

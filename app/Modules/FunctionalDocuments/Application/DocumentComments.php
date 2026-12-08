@@ -4,17 +4,17 @@ namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Models\User;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentCommentThread;
-use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentDraft;
-use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentEquipment;
-use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRubric;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 
-/** Discussions enregistrées immédiatement, indépendamment du verrou documentaire. */
+/** Discussions enregistrées immédiatement, indépendamment de la sauvegarde du contenu. */
 final class DocumentComments
 {
-    public function post(DocumentDraft $draft, User $user, ?string $equipmentId, ?string $rubricId, string $body, ?string $reply = null, ?array $editing = null): void
+    public function post(DocumentRevision $draft, User $user, ?string $equipmentId, ?string $rubricId, string $body, ?string $reply = null, ?array $editing = null): void
     {
+        Gate::forUser($user)->authorize('comment', $draft->fresh());
         $body = trim($body);
         Validator::make(['body' => $body], ['body' => ['required', 'string', 'max:3000']])->validate();
         DB::transaction(function () use ($draft, $user, $equipmentId, $rubricId, $body, $reply, $editing): void {
@@ -30,19 +30,20 @@ final class DocumentComments
                 $thread = $this->thread($draft, $reply);
                 abort_if($thread->resolved_at !== null, 422, 'Rouvrez la discussion avant de répondre.');
             } else {
-                $model = $rubricId !== null ? DocumentRubric::class : DocumentEquipment::class;
-                $target = $model::withTrashed()->where('draft_id', $draft->id)->findOrFail($rubricId ?? $equipmentId);
-                $thread = DocumentCommentThread::create([
-                    'draft_id' => $draft->id, 'equipment_id' => $rubricId === null ? $target->id : null,
-                    'rubric_id' => $rubricId === null ? null : $target->id, 'created_by' => $user->id,
-                ]);
+                $tree = app(RevisionStore::class)->read($draft)->toArray();
+                $nodes = app(RevisionContent::class)->index($tree);
+                $target = $rubricId ?? $equipmentId;
+                abort_unless($target && isset($nodes[$target]) && (isset($nodes[$target]['type']) || isset($nodes[$target]['definition'])), 422, 'Enregistrez ce bloc avant de le commenter.');
+                $version = $draft->entries()->where('element_id', $target)->value('element_version_id');
+                $thread = DocumentCommentThread::create(['revision_id' => $draft->id, 'functional_document_id' => $draft->functional_document_id, 'element_id' => $target, 'context_version_id' => $version, 'created_by' => $user->id]);
             }
             $thread->messages()->create(['body' => $body, 'author_id' => $user->id]);
         });
     }
 
-    public function deleteMessage(DocumentDraft $draft, User $user, string $threadId, string $messageId): void
+    public function deleteMessage(DocumentRevision $draft, User $user, string $threadId, string $messageId): void
     {
+        Gate::forUser($user)->authorize('comment', $draft->fresh());
         DB::transaction(function () use ($draft, $user, $threadId, $messageId): void {
             $thread = $this->thread($draft, $threadId);
             $message = $thread->messages()->findOrFail($messageId);
@@ -54,7 +55,7 @@ final class DocumentComments
         });
     }
 
-    public function toggleResolution(DocumentDraft $draft, User $user, string $threadId): void
+    public function toggleResolution(DocumentRevision $draft, User $user, string $threadId): void
     {
         DB::transaction(function () use ($draft, $user, $threadId): void {
             $thread = $this->thread($draft, $threadId);
@@ -62,8 +63,8 @@ final class DocumentComments
         });
     }
 
-    private function thread(DocumentDraft $draft, string $id): DocumentCommentThread
+    private function thread(DocumentRevision $draft, string $id): DocumentCommentThread
     {
-        return $draft->threads()->lockForUpdate()->findOrFail($id);
+        return $draft->threads()->findOrFail($id);
     }
 }

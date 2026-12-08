@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\DocumentBuilderDemo;
+use App\Filament\Support\PrototypeRevisions;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SyncEquipmentRubrics;
 use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
@@ -19,6 +20,101 @@ use Tests\TestCase;
 class ConnectedDocumentBuilderTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_equipment_copy_has_independent_content_and_tracking_identifiers(): void
+    {
+        $this->prepareExample();
+        $page = Livewire::test(DocumentBuilderDemo::class);
+        [$path, $original] = $this->equipmentPath($page->get('data'));
+        $collection = (string) str($path)->beforeLast('.');
+        $key = (string) str($path)->afterLast('.');
+        $page->callAction(TestAction::make('clone')->schemaComponent($collection, 'form'), arguments: ['item' => $key], data: [
+            'tag' => 'XV-102', 'description' => 'Deuxième valve',
+        ])->assertHasNoErrors();
+        $items = array_values(data_get($page->get('data'), $collection));
+        $this->assertCount(2, $items);
+        $copy = $items[1];
+        $this->assertSame('XV-102', $copy['tag']);
+        $this->assertSame($original['equipment_type_id'], $copy['equipment_type_id']);
+        $this->assertCount(3, $copy['rubrics']);
+        $originalIds = array_keys(PrototypeRevisions::reference($original));
+        $copyIds = array_keys(PrototypeRevisions::reference($copy));
+        $this->assertSame([], array_intersect($originalIds, $copyIds));
+        $this->assertCount(count($originalIds), $copyIds);
+        $page->call('validateDocument')->assertHasNoErrors();
+        $this->assertEquals($original, data_get($page->get('data'), $path));
+    }
+
+    public function test_equipment_copy_rejects_an_existing_tag(): void
+    {
+        $this->prepareExample();
+        $page = Livewire::test(DocumentBuilderDemo::class);
+        [$path] = $this->equipmentPath($page->get('data'));
+        $page->callAction(TestAction::make('clone')->schemaComponent((string) str($path)->beforeLast('.'), 'form'),
+            arguments: ['item' => (string) str($path)->afterLast('.')], data: ['tag' => 'XV-101', 'description' => 'Copie'])
+            ->assertHasErrors();
+        $this->assertCount(1, data_get($page->get('data'), (string) str($path)->beforeLast('.')));
+    }
+
+    public function test_nested_modal_adds_children_next_to_the_parent_text_without_extra_cards(): void
+    {
+        $this->prepareExample();
+        $definition = Rubric::where('label', 'Condiciones abrir-cerrar')->firstOrFail();
+        $config = $definition->definition;
+        foreach ($config['groups'] as &$group) {
+            $group['max_depth'] = 3;
+        }
+        unset($group);
+        $definition->update(['definition' => $config]);
+        $page = Livewire::test(DocumentBuilderDemo::class);
+        [$path, $equipment] = $this->equipmentPath($page->get('data'));
+        $rubric = array_key_first($equipment['rubrics']);
+        $page->mountAction(TestAction::make('edit')->schemaComponent($path.'.rubrics', 'form'), arguments: ['item' => $rubric]);
+        $block = array_key_first($page->get('mountedActions.0.data.content.abrir'));
+        $list = "content.abrir.$block.data.items";
+        $row = array_key_first($page->get('mountedActions.0.data.'.$list));
+        $field = $list.'.'.$row.'.text';
+        $page->assertDontSee('Afficher la puce')->assertDontSee('Ajouter un élément — niveau');
+        $page->callAction(TestAction::make('addChild')->schemaComponent($field, 'mountedActionSchema0'))->assertHasNoErrors();
+        $childrenPath = 'mountedActions.0.data.'.$list.'.'.$row.'.children';
+        $children = $page->get($childrenPath);
+        $this->assertCount(1, $children);
+        $child = array_key_first($children);
+        $page->set($childrenPath.'.'.$child.'.text', 'Condition enfant');
+        $page->assertActionHidden(TestAction::make('add')->schemaComponent($list.'.'.$row.'.children', 'mountedActionSchema0'));
+        $children = $page->get($childrenPath);
+        $this->assertCount(2, $children);
+        $second = array_key_last($children);
+        $this->assertTrue($children[$second]['_placeholder']);
+        $page->set($childrenPath.'.'.$second.'.text', 'Autre condition enfant');
+        $this->assertCount(3, $page->get($childrenPath));
+        $page->callAction(TestAction::make('addChild')->schemaComponent($list.'.'.$row.'.children.'.$child.'.text', 'mountedActionSchema0'));
+        $grandchildren = $page->get($childrenPath.'.'.$child.'.children');
+        $this->assertCount(1, $grandchildren);
+        $grandchild = array_key_first($grandchildren);
+        $page->assertActionDoesNotExist(TestAction::make('addChild')->schemaComponent($list.'.'.$row.'.children.'.$child.'.children.'.$grandchild.'.text', 'mountedActionSchema0'));
+        $page->set($childrenPath.'.'.$child.'.children.'.$grandchild.'.text', 'Condition petit-enfant')
+            ->call('callMountedAction')->assertHasNoErrors()->assertSee('Condition petit-enfant');
+        $page->call('validateDocument')->assertHasNoErrors();
+    }
+
+    public function test_copy_omits_deleted_rubrics_and_cannot_duplicate_a_deleted_equipment(): void
+    {
+        $this->prepareExample();
+        $page = Livewire::test(DocumentBuilderDemo::class);
+        [$path, $original] = $this->equipmentPath($page->get('data'));
+        $rubric = array_key_first($original['rubrics']);
+        $collection = (string) str($path)->beforeLast('.');
+        $key = (string) str($path)->afterLast('.');
+        $page->callAction(TestAction::make('delete')->schemaComponent($path.'.rubrics', 'form'), arguments: ['item' => $rubric]);
+        $page->callAction(TestAction::make('clone')->schemaComponent($collection, 'form'), arguments: ['item' => $key], data: [
+            'tag' => 'XV-102', 'description' => 'Sans rubrique supprimée',
+        ])->assertHasNoErrors();
+        $items = array_values(data_get($page->get('data'), $collection));
+        $this->assertCount(2, $items[1]['rubrics']);
+        $page->callAction(TestAction::make('delete')->schemaComponent($collection, 'form'), arguments: ['item' => $key])
+            ->assertActionHidden(TestAction::make('clone')->schemaComponent($collection, 'form'), arguments: ['item' => $key]);
+    }
 
     public function test_navigation_has_a_desktop_index_mobile_drawer_and_escaped_equipment_markers(): void
     {
@@ -135,7 +231,7 @@ class ConnectedDocumentBuilderTest extends TestCase
     private function prepareExample(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $this->seed(DocumentBuilderDemoSeeder::class);
     }
 

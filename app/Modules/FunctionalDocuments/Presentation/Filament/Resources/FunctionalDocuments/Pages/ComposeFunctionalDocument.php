@@ -6,18 +6,18 @@ use App\Filament\Support\PrototypeRevisions;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\FunctionalDocuments\Application\DocumentComments;
-use App\Modules\FunctionalDocuments\Application\DraftContent;
-use App\Modules\FunctionalDocuments\Application\DraftLock;
-use App\Modules\FunctionalDocuments\Application\SaveDraft;
-use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentDraft;
-use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentEquipment;
-use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRubric;
+use App\Modules\FunctionalDocuments\Application\RevisionContent;
+use App\Modules\FunctionalDocuments\Application\RevisionStore;
+use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
+use App\Modules\FunctionalDocuments\Application\SaveRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Concerns\ComposesDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
@@ -26,7 +26,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
 /** Page métier persistante ; le prototype reste un autre point d'entrée. */
@@ -46,13 +46,10 @@ class ComposeFunctionalDocument extends Page
     protected Width|string|null $maxContentWidth = Width::Full;
 
     #[Locked]
-    public int $draftId;
+    public int $revisionId;
 
     #[Locked]
     public int $savedVersion = 0;
-
-    #[Locked]
-    public string $editToken;
 
     #[Locked]
     public bool $canEdit = false;
@@ -63,6 +60,10 @@ class ComposeFunctionalDocument extends Page
     #[Locked]
     public array $frozenRubrics = [];
 
+    /** Provenance des copies, fixée par une action serveur. */
+    #[Locked]
+    public array $equipmentCopies = [];
+
     #[Locked]
     public string $savedFingerprint = '';
 
@@ -72,35 +73,38 @@ class ComposeFunctionalDocument extends Page
     #[Locked]
     public array $catalogueTypeIds = [];
 
-    public function mount(int|string $record): void
+    public function mount(int|string $record, ?int $revision = null): void
     {
         $this->record = $this->resolveRecord($record);
-        Gate::authorize('update', $this->record);
-        $draft = $this->record->draft()->firstOrFail();
-        $this->draftId = $draft->id;
-        $this->editToken = (string) Str::uuid();
-        $this->canEdit = app(DraftLock::class)->acquire($draft, auth()->user(), $this->editToken);
+        $revision ??= request()->filled('revision') ? request()->integer('revision') : null;
+        Gate::authorize('view', $this->record);
+        $draft = $revision !== null ? $this->record->revisions()->findOrFail($revision) : ($this->record->draft()->first() ?? $this->record->currentPublishedRevision);
+        abort_unless($draft, 404);
+        $this->revisionId = $draft->id;
+        $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         $this->loadSavedContent();
     }
 
-    private function draft(): DocumentDraft
+    private function draft(): DocumentRevision
     {
-        return $this->getRecord()->draft()->whereKey($this->draftId)->firstOrFail();
+        $revision = $this->getRecord()->revisions()->whereKey($this->revisionId)->firstOrFail();
+        Gate::authorize('view', $revision);
+
+        return $revision;
     }
 
     private function loadSavedContent(): void
     {
         $draft = $this->draft();
-        $content = app(DraftContent::class);
+        $content = app(RevisionContent::class);
         $tree = $content->read($draft)->toArray();
-        $this->savedVersion = $draft->version;
+        $this->savedVersion = $draft->save_version;
+        $this->canEdit = $draft->status === 'draft';
         $this->families = app(GetEquipmentConfigurations::class)->families();
         $this->configurations = app(GetEquipmentConfigurations::class)->all();
         $this->catalogueTypeIds = array_keys($this->configurations);
-        $this->savedTargets = array_fill_keys([
-            ...DocumentEquipment::withTrashed()->where('draft_id', $this->draftId)->pluck('id')->all(),
-            ...DocumentRubric::withTrashed()->where('draft_id', $this->draftId)->pluck('id')->all(),
-        ], true);
+        $this->savedTargets = array_fill_keys(array_keys($content->index($tree)), true);
+        $this->equipmentCopies = [];
         $this->frozenTypes = [];
         $this->frozenRubrics = [];
         foreach ($tree['sections'] as $section) {
@@ -114,7 +118,7 @@ class ComposeFunctionalDocument extends Page
         }
         $this->revisionDeleted = [];
         $this->form->fill($content->formState($tree));
-        $this->revisionReference = PrototypeRevisions::reference($content->formState($draft->reference_content ?? []));
+        $this->revisionReference = PrototypeRevisions::reference($content->formState(app(RevisionStore::class)->reference($draft)));
         $interface = PrototypeRevisions::reference($this->data);
         foreach ($content->index($tree) as $id => $node) {
             if (($node['deleted_individually'] ?? false) && isset($interface[$id])) {
@@ -139,7 +143,7 @@ class ComposeFunctionalDocument extends Page
 
     public function getTitle(): string|Htmlable
     {
-        return $this->getRecord()->title.' — construction';
+        return ($this->draft()->metadata_snapshot['title'] ?? $this->getRecord()->title).' — Révision '.$this->draft()->label;
     }
 
     protected function availableEquipmentTypes(string $family, array $types): array
@@ -155,6 +159,24 @@ class ComposeFunctionalDocument extends Page
     public function rubricDefinition(int $id, ?string $trackingId = null): array
     {
         return $this->frozenRubrics[$trackingId ?? ''] ?? $this->catalogueRubricDefinition($id, $trackingId);
+    }
+
+    protected function authorizeEquipmentDuplication(): void
+    {
+        Gate::authorize('update', $this->draft());
+    }
+
+    protected function rememberEquipmentCopy(array $ids): void
+    {
+        foreach ($ids as $new => $source) {
+            $this->equipmentCopies[$new] = $this->equipmentCopies[$source] ?? $source;
+            if (isset($this->frozenTypes[$source])) {
+                $this->frozenTypes[$new] = $this->frozenTypes[$source];
+            }
+            if (isset($this->frozenRubrics[$source])) {
+                $this->frozenRubrics[$new] = $this->frozenRubrics[$source];
+            }
+        }
     }
 
     protected function decorateRubric(Component $component): Component
@@ -184,7 +206,7 @@ class ComposeFunctionalDocument extends Page
     {
         abort_unless($this->canEdit, 403);
         $this->protectRevisionDeletions();
-        app(SaveDraft::class)->handle($this->draft(), auth()->user(), $this->editToken, $this->savedVersion, $this->data, $this->revisionDeleted);
+        app(SaveRevision::class)->handle($this->draft(), auth()->user(), $this->savedVersion, $this->data, $this->revisionDeleted, $this->equipmentCopies);
         $this->loadSavedContent();
         Notification::make()->title('Brouillon enregistré')->success()->send();
         $this->dispatch('document-saved');
@@ -192,40 +214,43 @@ class ComposeFunctionalDocument extends Page
 
     public function validateDocument(): void
     {
-        app(DraftContent::class)->fromForm($this->draft(), $this->data, $this->revisionDeleted, auth()->user(), complete: true);
+        app(RevisionContent::class)->fromForm($this->draft(), $this->data, $this->revisionDeleted, auth()->user(), complete: true, copies: $this->equipmentCopies);
         Notification::make()->title('Contenu complet et valide')->success()->send();
     }
 
-    public function heartbeat(): void
+    public function refreshDocumentStatus(): void
     {
-        if ($this->canEdit && ! app(DraftLock::class)->renew($this->draft(), auth()->user(), $this->editToken)) {
-            $this->canEdit = false;
-            Notification::make()->title('Verrou expiré')->body('Votre saisie est conservée. Reprenez le verrou avant de sauvegarder.')->warning()->send();
-        }
+        $this->canEdit = $this->draft()->status === 'draft' && auth()->user()->can('update', $this->draft());
         $this->refreshComments();
     }
 
-    public function acquireEditing(): void
+    public function publishRevision(): void
     {
-        $draft = $this->draft();
-        if ($draft->version !== $this->savedVersion && $this->fingerprint() !== $this->savedFingerprint) {
-            Notification::make()->title('Une nouvelle version existe')->body('Votre saisie est conservée ; rechargez explicitement le document avant de reprendre.')->warning()->send();
-
-            return;
-        }
-        $this->canEdit = app(DraftLock::class)->acquire($draft, auth()->user(), $this->editToken);
-        if ($this->canEdit && $draft->version !== $this->savedVersion) {
-            $this->loadSavedContent();
-        }
-        if (! $this->canEdit) {
-            Notification::make()->title('Un autre éditeur détient le verrou')->warning()->send();
-        }
+        $this->assertSaved();
+        app(RevisionWorkflow::class)->publish($this->draft(), auth()->user());
+        $this->loadSavedContent();
     }
 
-    public function releaseEditing(): void
+    public function submitPublication(): void
     {
-        app(DraftLock::class)->release($this->draft(), auth()->user(), $this->editToken);
-        $this->canEdit = false;
+        $this->assertSaved();
+        app(RevisionWorkflow::class)->submit($this->draft(), auth()->user());
+        $this->loadSavedContent();
+        Notification::make()->title('Demande de publication envoyée')->success()->send();
+    }
+
+    public function startRevision(): void
+    {
+        $revision = app(RevisionWorkflow::class)->start($this->getRecord(), auth()->user());
+        $this->revisionId = $revision->id;
+        $this->loadSavedContent();
+    }
+
+    private function assertSaved(): void
+    {
+        if ($this->fingerprint() !== $this->savedFingerprint) {
+            throw ValidationException::withMessages(['document' => 'Enregistrez vos modifications avant de continuer.']);
+        }
     }
 
     private function fingerprint(): string
@@ -237,8 +262,10 @@ class ComposeFunctionalDocument extends Page
     {
         return [
             Action::make('save')->label('Enregistrer')->action('saveDocument')->visible(fn (): bool => $this->canEdit),
-            Action::make('acquire')->label('Prendre l’édition')->action('acquireEditing')->visible(fn (): bool => ! $this->canEdit),
-            Action::make('release')->label('Libérer l’édition')->requiresConfirmation()->action('releaseEditing')->visible(fn (): bool => $this->canEdit),
+            Action::make('publish')->label('Publier la révision')->requiresConfirmation()->action('publishRevision')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'development' && auth()->user()->can('publishDevelopment', $this->draft())),
+            Action::make('submitPublication')->label('Demander la publication')->requiresConfirmation()->action('submitPublication')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'production' && auth()->user()->can('requestPublication', $this->draft())),
+            Action::make('startRevision')->label('Nouvelle révision')->requiresConfirmation()->action('startRevision')->visible(fn (): bool => ! $this->getRecord()->draft()->exists() && auth()->user()->can('startRevision', $this->getRecord())),
+            Action::make('history')->label('Historique')->schema([Select::make('revision')->label('Révision')->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => 'Brouillon', 'submitted' => 'En attente', 'published' => 'Publiée'][$revision->status]])->all())->required()])->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
             Action::make('metadata')->label('Métadonnées')->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
         ];
     }
@@ -249,9 +276,7 @@ class ComposeFunctionalDocument extends Page
         abort_if($equipment === null, 404);
         $equipmentId = $equipment['_tracking_id'];
         $rubricId = $target['rubric'] === null ? null : ($equipment['rubrics'][$target['rubric']]['data']['_tracking_id'] ?? null);
-        $exists = $rubricId !== null
-            ? DocumentRubric::withTrashed()->where('draft_id', $this->draftId)->where('equipment_id', $equipmentId)->whereKey($rubricId)->exists()
-            : DocumentEquipment::withTrashed()->where('draft_id', $this->draftId)->whereKey($equipmentId)->exists();
+        $exists = isset($this->savedTargets[$rubricId ?? $equipmentId]);
         abort_unless($exists, 422, 'Enregistrez ce bloc avant de le commenter.');
 
         return [$equipmentId, $rubricId];
@@ -284,10 +309,10 @@ class ComposeFunctionalDocument extends Page
             }
         }
         $this->commentThreads = [];
-        $threads = $this->draft()->threads()->with(['messages.author', 'rubric'])->get();
+        $threads = $this->draft()->threads()->with('messages.author')->get();
         $resolverNames = User::whereIn('id', $threads->pluck('resolved_by')->filter())->pluck('name', 'id');
         foreach ($threads as $thread) {
-            [$equipment, $rubric] = $thread->rubric_id !== null ? ($rubricKeys[$thread->rubric_id] ?? [null, null]) : [$equipmentKeys[$thread->equipment_id] ?? null, null];
+            [$equipment, $rubric] = isset($rubricKeys[$thread->element_id]) ? $rubricKeys[$thread->element_id] : [$equipmentKeys[$thread->element_id] ?? null, null];
             if ($equipment === null) {
                 continue;
             }
@@ -302,7 +327,7 @@ class ComposeFunctionalDocument extends Page
             }
             $this->commentThreads[$thread->id] = [
                 'equipment' => $equipment, 'rubric' => $rubric,
-                'title' => ($state['tag'] ?? 'Équipement').($rubric ? ' · '.($thread->rubric->definition_snapshot['label'] ?? 'Rubrique') : ''),
+                'title' => ($state['tag'] ?? 'Équipement').($rubric ? ' · '.($this->frozenRubrics[$thread->element_id]['label'] ?? 'Rubrique') : ''),
                 'resolved' => $thread->resolved_at !== null, 'resolved_by' => $resolverNames[$thread->resolved_by] ?? null, 'messages' => $messages,
             ];
         }

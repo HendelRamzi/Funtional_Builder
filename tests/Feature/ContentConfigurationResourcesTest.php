@@ -350,7 +350,7 @@ class ContentConfigurationResourcesTest extends TestCase
     private function signIn(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
     }
 
     /** @return array<string, mixed> */

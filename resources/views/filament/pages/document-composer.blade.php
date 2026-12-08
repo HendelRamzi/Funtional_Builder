@@ -1,12 +1,12 @@
 <x-filament-panels::page>
     @if (method_exists($this, 'saveDocument'))
         {{-- L'avertissement porte sur le document ; les commentaires sont déjà enregistrés séparément. --}}
-        <div wire:poll.60s="heartbeat"
+        <div wire:poll.60s="refreshDocumentStatus"
              x-data="{ baseline: JSON.stringify($wire.data), deletionBaseline: JSON.stringify($wire.revisionDeleted) }"
              x-on:document-saved.window="baseline = JSON.stringify($wire.data); deletionBaseline = JSON.stringify($wire.revisionDeleted)"
              x-on:beforeunload.window="if (baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) { $event.preventDefault(); $event.returnValue = ''; }"
              x-on:livewire:navigate.window="if ((baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) &amp;&amp; ! window.confirm('Des modifications ne sont pas enregistrées. Quitter sans sauvegarder ?')) { $event.preventDefault(); }">
-            <x-filament::section :heading="$this->canEdit ? 'Édition du brouillon' : 'Consultation du brouillon'" :description="$this->canEdit ? 'Enregistrement manuel. Le verrou est renouvelé tant que cette page reste ouverte.' : 'Vous pouvez consulter et commenter. Prenez le verrou pour modifier le contenu.'" />
+            <x-filament::section :heading="$this->canEdit ? 'Édition du brouillon' : 'Consultation du brouillon'" :description="$this->canEdit ? 'Enregistrement manuel des modifications.' : 'Cette révision est en lecture seule. Les commentaires restent accessibles.'" />
         </div>
         @error('document')
             <p role="alert" style="color: #dc2626;">{{ $message }}</p>

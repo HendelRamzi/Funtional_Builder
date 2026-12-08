@@ -15,6 +15,59 @@ use Tests\TestCase;
 
 class ContentConfigurationTest extends TestCase
 {
+    #[TestWith(['bullet_list'])]
+    #[TestWith(['numbered_list'])]
+    #[TestWith(['nested_list'])]
+    public function test_typing_a_list_proposal_adds_one_optional_empty_row(string $format): void
+    {
+        $page = Livewire::test(RubricForm::class, ['definition' => $this->definition([$format])]);
+        $block = array_key_first($page->get('data.content.body'));
+        $path = "data.content.body.$block.data.items";
+        $items = $page->get($path);
+        $this->assertCount(1, $items);
+        $key = array_key_first($items);
+        $this->assertTrue($items[$key]['_placeholder']);
+        $page->set($path.'.'.$key.'.text', 'Première ligne');
+        $items = $page->get($path);
+        $this->assertCount(2, $items);
+        $this->assertFalse($items[$key]['_placeholder']);
+        $next = array_key_last($items);
+        $this->assertTrue($items[$next]['_placeholder']);
+        $page->set($path.'.'.$key.'.text', 'Première ligne complétée');
+        $this->assertCount(2, $page->get($path));
+        $page->set($path.'.'.$next.'.text', 'Deuxième ligne');
+        $this->assertCount(3, $page->get($path));
+        $page->call('submit')->assertHasNoErrors()
+            ->assertDispatched('rubric-content-submitted', function (string $event, array $params): bool {
+                $rows = $params['content']['body'][0]['data']['items'];
+
+                return count($rows) === 2 && array_column($rows, 'text') === ['Première ligne complétée', 'Deuxième ligne']
+                    && ! str_contains(json_encode($params['content']), '_placeholder');
+            });
+    }
+
+    public function test_an_unused_list_proposal_does_not_block_submission(): void
+    {
+        $page = Livewire::test(RubricForm::class, ['definition' => $this->definition(['bullet_list'])]);
+        $page->call('submit')->assertHasNoErrors()->assertDispatched('rubric-content-submitted',
+            fn (string $event, array $params): bool => $params['content']['body'][0]['data']['items'] === []);
+    }
+
+    public function test_placeholder_marker_cannot_skip_validation_for_a_nonempty_line(): void
+    {
+        $definition = $this->definition(['bullet_list']);
+        $definition['groups'][0]['max_text_length'] = 5;
+        $page = Livewire::test(RubricForm::class, [
+            'definition' => $definition,
+            'content' => ['body' => [['type' => 'bullet_list', 'data' => ['items' => [[
+                'text' => 'Texte trop long', '_placeholder' => true,
+            ]]]]]],
+        ]);
+        $block = array_key_first($page->get('data.content.body'));
+        $row = array_key_first($page->get("data.content.body.$block.data.items"));
+        $page->call('submit')->assertHasErrors(["data.content.body.$block.data.items.$row.text" => 'max']);
+    }
+
     public function test_disabling_an_alarm_delay_hides_and_clears_the_value(): void
     {
         $definition = $this->definition(['bullet_list']);

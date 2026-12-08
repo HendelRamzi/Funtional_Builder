@@ -24,7 +24,7 @@ class DocumentCommentsTest extends TestCase
             ->set('commentDraft.body', 'Vérifier cette vanne')->call('submitComment')->assertHasNoErrors();
         $thread = array_key_first($page->get('commentThreads'));
         $originalAuthor = auth()->user();
-        $otherEngineer = User::factory()->create(['name' => 'Autre ingénieur']);
+        $otherEngineer = User::factory()->superAdmin()->create(['name' => 'Autre ingénieur']);
         $this->actingAs($otherEngineer);
         $page->call('replyToCommentThread', $thread)
             ->set('commentDraft.body', 'Vérification effectuée')->call('submitComment')->assertHasNoErrors()
@@ -72,7 +72,7 @@ class DocumentCommentsTest extends TestCase
         $page->call('openEquipmentComments', $equipment)->set('commentDraft.body', 'Message personnel')->call('submitComment');
         $thread = array_key_first($page->get('commentThreads'));
         $message = array_key_first($page->get("commentThreads.$thread.messages"));
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $page->call('deletePrototypeComment', $thread, $message)->assertForbidden();
     }
 
@@ -131,7 +131,7 @@ class DocumentCommentsTest extends TestCase
     private function example(): array
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->superAdmin()->create());
         $this->seed(DocumentBuilderDemoSeeder::class);
         $page = Livewire::test(DocumentBuilderDemo::class);
         $section = array_key_first($page->get('data.sections'));

@@ -2,7 +2,7 @@
 
 namespace App\Modules\Projects\Presentation\Filament\Resources\Projects\Pages;
 
-use App\Modules\Projects\Infrastructure\Eloquent\Project;
+use App\Modules\Projects\Application\SaveProject;
 use App\Modules\Projects\Presentation\Filament\Resources\Projects\ProjectResource;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -14,6 +14,6 @@ class CreateProject extends CreateRecord
 
     protected function handleRecordCreation(array $data): Model
     {
-        return Project::create(['name' => $data['name'], 'code' => $data['code'], 'created_by' => auth()->id()]);
+        return app(SaveProject::class)->handle(auth()->user(), $data);
     }
 }

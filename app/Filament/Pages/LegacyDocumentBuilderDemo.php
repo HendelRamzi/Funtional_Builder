@@ -26,6 +26,11 @@ use Illuminate\Support\HtmlString;
 /** Bac à sable de composition : aucune donnée n’est écrite en base. */
 class LegacyDocumentBuilderDemo extends Page
 {
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->can('prototype.access') ?? false;
+    }
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
     protected static bool $shouldRegisterNavigation = false;

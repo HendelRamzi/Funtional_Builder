@@ -6,6 +6,7 @@ use App\Filament\Support\CollapseActions;
 use App\Filament\Support\PrototypeRevisions;
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
@@ -20,6 +21,7 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Exposed;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -142,6 +144,7 @@ trait ComposesDocument
                             '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'">'.PrototypeRevisions::line($this, $state, $state['tag'] ?? 'Nouvel équipement', $this->revisionReference[$state['_tracking_id'] ?? '']['tag'] ?? null, PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')).'</span>',
                         );
                     })
+                    ->cloneable()->cloneAction(fn (Action $action): Action => $this->duplicateEquipmentAction($action))
                     ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
                     ->addActionLabel('Ajouter un équipement')->collapsible()->live()
                     ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
@@ -184,6 +187,90 @@ trait ComposesDocument
             ])->columnSpanFull(),
         ]);
     }
+
+    /** La copie possède ses propres identités ; les discussions restent sur l'original. */
+    private function duplicateEquipmentAction(Action $action): Action
+    {
+        return $action->label('Dupliquer cet équipement')->tooltip('Dupliquer cet équipement')
+            ->icon(Heroicon::Square2Stack)->modalHeading('Dupliquer un équipement')
+            ->modalSubmitActionLabel('Dupliquer')
+            ->authorize(function (array $arguments, Repeater $component): bool {
+                $row = ($component->getRawState() ?? [])[$arguments['item'] ?? ''] ?? null;
+
+                return $row !== null && ! $component->isDisabled() && ! PrototypeRevisions::deleted($component)
+                    && ! isset($this->revisionDeleted[$row['_tracking_id'] ?? '']);
+            })
+            ->schema([
+                TextInput::make('tag')->label('Nouveau tag')->required($this->requiresCompleteContent())->maxLength(255),
+                TextInput::make('description')->label('Description')->maxLength(20000),
+            ])
+            ->fillForm(fn (array $arguments, Repeater $component): array => [
+                'tag' => '', 'description' => ($component->getRawState() ?? [])[$arguments['item']]['description'] ?? '',
+            ])
+            ->action(function (array $arguments, array $data, Repeater $component): void {
+                $this->authorizeEquipmentDuplication();
+                $items = $component->getRawState() ?? [];
+                $source = $items[$arguments['item']] ?? null;
+                abort_unless($source && ! PrototypeRevisions::deleted($component) && ! isset($this->revisionDeleted[$source['_tracking_id'] ?? '']), 403);
+                $tag = trim($data['tag'] ?? '');
+                foreach ($this->data['sections'] ?? [] as $section) {
+                    if (isset($this->revisionDeleted[$section['data']['_tracking_id'] ?? ''])) {
+                        continue;
+                    }
+                    foreach ($section['data']['equipments'] ?? [] as $row) {
+                        if ($tag !== '' && ! isset($this->revisionDeleted[$row['_tracking_id']]) && mb_strtolower(trim($row['tag'] ?? '')) === mb_strtolower($tag)) {
+                            throw ValidationException::withMessages(['tag' => 'Ce tag est déjà utilisé.']);
+                        }
+                    }
+                }
+                $ids = [];
+                $copy = $this->copyEquipmentState($source, $ids);
+                $copy['tag'] = $tag;
+                $copy['description'] = $data['description'] ?? '';
+                $this->rememberEquipmentCopy($ids);
+                $key = (string) Str::uuid();
+                $items[$key] = $copy;
+                $component->rawState($items);
+                $component->getChildSchema($key)->fill($copy);
+                $component->collapsed(false, shouldMakeComponentCollapsible: false);
+                $component->callAfterStateUpdated();
+            });
+    }
+
+    /** Les lignes supprimées ne deviennent pas du contenu actif dans la copie. */
+    private function copyEquipmentState(array $state, array &$ids): array
+    {
+        $state = NormalizeListInput::clean($state);
+        if (isset($state['_tracking_id'])) {
+            $original = $state['_tracking_id'];
+            $state['_tracking_id'] = (string) Str::uuid();
+            $ids[$state['_tracking_id']] = $original;
+        }
+        foreach ($state as $key => $value) {
+            if (! is_array($value)) {
+                continue;
+            }
+            if (in_array($key, ['rubrics', 'items', 'children', 'alarms'], true)) {
+                $rows = [];
+                foreach ($value as $row) {
+                    $id = $row['_tracking_id'] ?? $row['data']['_tracking_id'] ?? '';
+                    if (! isset($this->revisionDeleted[$id])) {
+                        $rows[(string) Str::uuid()] = $this->copyEquipmentState($row, $ids);
+                    }
+                }
+                $state[$key] = $rows;
+            } else {
+                $state[$key] = $this->copyEquipmentState($value, $ids);
+            }
+        }
+
+        return $state;
+    }
+
+    protected function authorizeEquipmentDuplication(): void {}
+
+    /** Point d'adaptation des snapshots pour le constructeur persistant. */
+    protected function rememberEquipmentCopy(array $ids): void {}
 
     /** La sélection et les schémas viennent du catalogue, jamais de constantes du document. */
     private function rubrics(string $family): Builder

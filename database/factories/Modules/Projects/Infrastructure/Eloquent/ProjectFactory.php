@@ -13,6 +13,6 @@ class ProjectFactory extends Factory
 
     public function definition(): array
     {
-        return ['name' => fake()->company(), 'code' => fake()->bothify('PR-###'), 'created_by' => User::factory()];
+        return ['name' => fake()->company(), 'code' => fake()->bothify('PR-###'), 'created_by' => User::factory(), 'project_manager_id' => User::factory()->projectManager()];
     }
 }

@@ -11,6 +11,11 @@ use Filament\Support\Icons\Heroicon;
 /** Démonstration conservée : aucune écriture documentaire. */
 class DocumentComposer extends Page
 {
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->can('prototype.access') ?? false;
+    }
+
     use ComposesDocument;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;

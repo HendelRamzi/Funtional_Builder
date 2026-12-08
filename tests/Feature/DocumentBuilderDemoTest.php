@@ -6,23 +6,26 @@ use App\Filament\Pages\LegacyDocumentBuilderDemo as DocumentBuilderDemo;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class DocumentBuilderDemoTest extends TestCase
 {
+    use LazilyRefreshDatabase;
+
     /** La page de test reste derrière l’authentification du panneau. */
     public function test_guests_are_redirected_to_the_panel_login(): void
     {
         $this->get('/admin/document-builder-demo')->assertRedirect('/admin/login');
     }
 
-    /** Authentification en mémoire : ces tests n’ont pas besoin de migrations. */
+    /** Compte administrateur explicite pour tester le prototype protégé. */
     private function signIn(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $this->actingAs(User::factory()->make(['id' => 1]));
+        $this->actingAs(User::factory()->superAdmin()->create());
     }
 
     public function test_the_page_groups_two_valves_with_both_marcha_paro_formats(): void
