@@ -2,10 +2,8 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/** Transition documentaire : une table par migration. */
 return new class extends Migration
 {
     public function up(): void
@@ -24,11 +22,14 @@ return new class extends Migration
             $table->foreignId('published_by')->nullable()->constrained('users')->restrictOnDelete();
             $table->timestamp('published_at')->nullable();
             $table->timestamps();
+            // NULL leaves published revisions outside the uniqueness rule.
+            $table->unsignedBigInteger('open_document_id')->nullable()
+                ->virtualAs("CASE WHEN status IN ('draft', 'submitted') THEN functional_document_id END");
+            $table->unique('open_document_id', 'one_open_revision');
             $table->unique(['id', 'functional_document_id']);
             $table->unique(['functional_document_id', 'numbering_scheme', 'sequence_number'], 'revision_number_unique');
-            $table->foreign(['base_revision_id', 'functional_document_id'])->references(['id', 'functional_document_id'])->on('document_revisions')->restrictOnDelete();
+            $table->foreign(['base_revision_id', 'functional_document_id'], 'revision_base_document_fk')->references(['id', 'functional_document_id'])->on('document_revisions')->restrictOnDelete();
         });
-        DB::statement("CREATE UNIQUE INDEX one_open_revision ON document_revisions(functional_document_id) WHERE status IN ('draft','submitted')");
     }
 
     public function down(): void

@@ -4,7 +4,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/** Transition documentaire : une table par migration. */
 return new class extends Migration
 {
     public function up(): void
@@ -18,10 +17,10 @@ return new class extends Migration
             $table->string('operation', 32);
             $table->uuid('previous_version_id')->nullable();
             $table->uuid('new_version_id')->nullable();
-            foreach (['previous_version_id', 'new_version_id'] as $column) {
-                $table->foreign([$column, 'element_id'])->references(['id', 'element_id'])->on('document_element_versions')->restrictOnDelete();
-            } $table->json('details')->nullable();
-            $table->foreignId('author_id')->constrained('users')->restrictOnDelete();
+            $table->foreign(['previous_version_id', 'element_id'])->references(['id', 'element_id'])->on('document_element_versions')->restrictOnDelete();
+            $table->foreign(['new_version_id', 'element_id'])->references(['id', 'element_id'])->on('document_element_versions')->restrictOnDelete();
+            $table->json('details')->nullable();
+            $table->foreignId('author_id')->constrained('users', indexName: 'revision_change_author_fk')->restrictOnDelete();
             $table->timestamps();
             $table->index(['revision_id', 'save_version']);
         });

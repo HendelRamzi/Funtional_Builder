@@ -47,6 +47,8 @@ return new class extends Migration
             $table->softDeletes();
             $table->timestamps();
             $table->unique(['id', 'draft_id']);
+            $table->boolean('active')->nullable()->virtualAs('CASE WHEN deleted_at IS NULL THEN 1 END');
+            $table->unique(['draft_id', 'family_code', 'active'], 'sections_active_family');
         });
         Schema::create('document_equipments', function (Blueprint $table): void {
             $table->uuid('id')->primary();
@@ -65,6 +67,8 @@ return new class extends Migration
             $table->timestamps();
             $table->foreign(['section_id', 'draft_id'])->references(['id', 'draft_id'])->on('document_sections')->restrictOnDelete();
             $table->unique(['id', 'draft_id']);
+            $table->boolean('active')->nullable()->virtualAs('CASE WHEN deleted_at IS NULL THEN 1 END');
+            $table->unique(['draft_id', 'normalized_tag', 'active'], 'equipments_active_tag');
         });
         Schema::create('document_rubrics', function (Blueprint $table): void {
             $table->uuid('id')->primary();
@@ -81,23 +85,11 @@ return new class extends Migration
             $table->timestamps();
             $table->foreign(['equipment_id', 'draft_id'])->references(['id', 'draft_id'])->on('document_equipments')->restrictOnDelete();
             $table->unique(['id', 'draft_id']);
+            $table->boolean('active')->nullable()->virtualAs('CASE WHEN deleted_at IS NULL THEN 1 END');
+            $table->unique(['equipment_id', 'source_rubric_key', 'active'], 'rubrics_active_origin');
         });
-        // SQLite : unicité sur les seules lignes actives, y compris après restauration.
-        DB::statement('CREATE UNIQUE INDEX sections_active_family ON document_sections(draft_id, family_code) WHERE deleted_at IS NULL');
-        DB::statement('CREATE UNIQUE INDEX equipments_active_tag ON document_equipments(draft_id, normalized_tag) WHERE deleted_at IS NULL AND normalized_tag IS NOT NULL');
-        DB::statement('CREATE UNIQUE INDEX rubrics_active_origin ON document_rubrics(equipment_id, source_rubric_key) WHERE deleted_at IS NULL');
-        // Deux FK concrètes et un CHECK évitent les cibles polymorphes non contraintes.
-        DB::statement('CREATE TABLE document_comment_threads (
-            id VARCHAR(36) PRIMARY KEY NOT NULL,
-            draft_id INTEGER NOT NULL REFERENCES document_drafts(id) ON DELETE RESTRICT,
-            equipment_id VARCHAR(36), rubric_id VARCHAR(36),
-            created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-            resolved_by INTEGER REFERENCES users(id) ON DELETE RESTRICT,
-            resolved_at DATETIME, deleted_at DATETIME, created_at DATETIME, updated_at DATETIME,
-            CHECK ((equipment_id IS NOT NULL AND rubric_id IS NULL) OR (equipment_id IS NULL AND rubric_id IS NOT NULL)),
-            FOREIGN KEY(equipment_id, draft_id) REFERENCES document_equipments(id, draft_id) ON DELETE RESTRICT,
-            FOREIGN KEY(rubric_id, draft_id) REFERENCES document_rubrics(id, draft_id) ON DELETE RESTRICT
-        )');
+        $this->createCommentThreads();
+
         Schema::create('document_comment_messages', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->uuid('thread_id');
@@ -122,7 +114,47 @@ return new class extends Migration
             $table->index(['draft_id', 'version']);
             $table->index(['element_id', 'draft_id']);
         });
-        Schema::table('document_comment_threads', fn (Blueprint $table) => $table->index(['draft_id', 'resolved_at']));
+    }
+
+    private function createCommentThreads(): void
+    {
+        $oneTarget = '(equipment_id IS NOT NULL AND rubric_id IS NULL) OR (equipment_id IS NULL AND rubric_id IS NOT NULL)';
+
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            // SQLite requires the check in CREATE TABLE.
+            DB::statement("CREATE TABLE document_comment_threads (
+                id VARCHAR(36) PRIMARY KEY NOT NULL,
+                draft_id INTEGER NOT NULL REFERENCES document_drafts(id) ON DELETE RESTRICT,
+                equipment_id VARCHAR(36), rubric_id VARCHAR(36),
+                created_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+                resolved_by INTEGER REFERENCES users(id) ON DELETE RESTRICT,
+                resolved_at DATETIME, deleted_at DATETIME, created_at DATETIME, updated_at DATETIME,
+                CHECK ($oneTarget),
+                FOREIGN KEY(equipment_id, draft_id) REFERENCES document_equipments(id, draft_id) ON DELETE RESTRICT,
+                FOREIGN KEY(rubric_id, draft_id) REFERENCES document_rubrics(id, draft_id) ON DELETE RESTRICT
+            )");
+            Schema::table('document_comment_threads', function (Blueprint $table): void {
+                $table->index(['draft_id', 'resolved_at']);
+            });
+
+            return;
+        }
+
+        Schema::create('document_comment_threads', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->foreignId('draft_id')->constrained('document_drafts')->restrictOnDelete();
+            $table->uuid('equipment_id')->nullable();
+            $table->uuid('rubric_id')->nullable();
+            $table->foreign(['equipment_id', 'draft_id'])->references(['id', 'draft_id'])->on('document_equipments')->restrictOnDelete();
+            $table->foreign(['rubric_id', 'draft_id'])->references(['id', 'draft_id'])->on('document_rubrics')->restrictOnDelete();
+            $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
+            $table->foreignId('resolved_by')->nullable()->constrained('users')->restrictOnDelete();
+            $table->timestamp('resolved_at')->nullable();
+            $table->softDeletes();
+            $table->timestamps();
+            $table->index(['draft_id', 'resolved_at']);
+        });
+        DB::statement("ALTER TABLE document_comment_threads ADD CONSTRAINT legacy_thread_one_target CHECK ($oneTarget)");
     }
 
     public function down(): void

@@ -7,39 +7,34 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
-        Schema::table('rubrics', function (Blueprint $table) {
+        DB::transaction(function (): void {
+            foreach (DB::table('rubrics')->lazyById(100) as $rubric) {
+                $original = json_decode($rubric->definition, true, flags: JSON_THROW_ON_ERROR);
+                $definition = $original;
+                foreach ($definition['groups'] as $index => $group) {
+                    if (($group['label'] ?? null) === $rubric->label) {
+                        $definition['groups'][$index]['label'] = null;
+                    }
+                }
+                if ($definition !== $original) {
+                    DB::table('rubrics')->where('id', $rubric->id)->update([
+                        'definition' => json_encode($definition, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                    ]);
+                }
+            }
+        });
+
+        Schema::table('rubrics', function (Blueprint $table): void {
             $table->dropUnique('rubrics_code_unique');
             $table->dropColumn('code');
         });
-
-        // Seuls les sous-titres qui répètent exactement le titre général sont retirés.
-        DB::table('rubrics')->orderBy('id')->chunkById(100, function ($rubrics): void {
-            foreach ($rubrics as $rubric) {
-                $definition = json_decode($rubric->definition, true, flags: JSON_THROW_ON_ERROR);
-                foreach ($definition['groups'] as &$group) {
-                    if (($group['label'] ?? null) === $rubric->label) {
-                        $group['label'] = null;
-                    }
-                }
-                unset($group);
-                DB::table('rubrics')->where('id', $rubric->id)->update([
-                    'definition' => json_encode($definition, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                ]);
-            }
-        });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
-        Schema::table('rubrics', function (Blueprint $table) {
+        Schema::table('rubrics', function (Blueprint $table): void {
             // Le rollback restaure la colonne, sans inventer les anciens codes supprimés.
             $table->string('code', 100)->nullable()->unique();
         });
