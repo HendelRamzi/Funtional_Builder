@@ -40,8 +40,20 @@ final class RevisionContent
         $ids = $this->incomingIds($state);
         $foreign = DocumentElement::whereIn('id', $ids)->where('functional_document_id', '!=', $draft->functional_document_id)->exists();
         if (! $foreign && $ids !== []) {
-            $foreign = DocumentElementVersion::whereIn('element_id', DocumentElement::select('id')->where('functional_document_id', '!=', $draft->functional_document_id))
-                ->whereRaw("EXISTS (SELECT 1 FROM json_tree(document_element_versions.payload) AS line WHERE line.key = 'id' AND line.value IN (".implode(',', array_fill(0, count($ids), '?')).'))', $ids)->exists();
+            $versions = DocumentElementVersion::whereIn(
+                'element_id',
+                DocumentElement::select('id')->where('functional_document_id', '!=', $draft->functional_document_id),
+            );
+            if ($versions->getModel()->getConnection()->getDriverName() === 'mysql') {
+                $versions->whereRaw("JSON_OVERLAPS(JSON_EXTRACT(payload, '$**.id'), ?)", [json_encode($ids, JSON_THROW_ON_ERROR)]);
+            } else {
+                $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+                $versions->whereRaw(
+                    "EXISTS (SELECT 1 FROM json_tree(document_element_versions.payload) AS line WHERE line.key = 'id' AND line.value IN ($placeholders))",
+                    $ids,
+                );
+            }
+            $foreign = $versions->exists();
         }
         $this->ensure(! $foreign, 'Un identifiant appartient à un autre fonctionnel.');
         $this->owners = DocumentElement::whereIn('id', $ids)->get()->keyBy('id')->all();

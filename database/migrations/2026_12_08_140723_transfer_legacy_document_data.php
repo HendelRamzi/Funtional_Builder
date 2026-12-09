@@ -9,57 +9,59 @@ return new class extends Migration
 {
     public function up(): void
     {
-        foreach (DB::table('legacy_document_drafts')->orderBy('id')->get() as $draft) {
-            $document = DB::table('functional_documents')->find($draft->functional_document_id);
-            $project = DB::table('projects')->find($document->project_id);
-            $metadata = ['document_id' => $document->id, 'title' => $document->title, 'project' => ['id' => $project->id, 'name' => $project->name, 'code' => $project->code]];
-            $revision = DB::table('document_revisions')->insertGetId(['functional_document_id' => $document->id, 'numbering_scheme' => 'alphabetic', 'sequence_number' => 0, 'status' => 'draft', 'save_version' => $draft->version, 'metadata_snapshot' => json_encode($metadata, JSON_THROW_ON_ERROR), 'created_by' => $document->created_by, 'created_at' => $draft->created_at, 'updated_at' => $draft->updated_at]);
-            $reference = json_decode($draft->reference_content ?? 'null', true);
-            if ($reference !== null) {
-                $this->write($revision, $document->id, $reference['sections'] ?? [], $document->created_by);
-                $manifest = DB::table('revision_elements')->where('revision_id', $revision)->get()->map(fn ($row) => (array) $row)->all();
-                DB::table('document_revisions')->where('id', $revision)->update(['initial_reference' => json_encode($manifest, JSON_THROW_ON_ERROR)]);
-                $this->clear($revision);
-            }
-            $sections = [];
-            foreach (DB::table('legacy_document_sections')->where('draft_id', $draft->id)->orderBy('position')->get() as $section) {
-                $equipments = [];
-                foreach (DB::table('legacy_document_equipments')->where('section_id', $section->id)->orderBy('position')->get() as $equipment) {
-                    $rubrics = [];
-                    foreach (DB::table('legacy_document_rubrics')->where('equipment_id', $equipment->id)->orderBy('position')->get() as $rubric) {
-                        $rubrics[] = ['id' => $rubric->id, 'source_key' => $rubric->source_rubric_key, 'definition' => json_decode($rubric->definition_snapshot, true), 'content' => json_decode($rubric->content, true), 'deleted_at' => $rubric->deleted_at, 'deleted_by' => $rubric->deleted_by, 'deleted_individually' => (bool) $rubric->deleted_individually];
+        DB::transaction(function (): void {
+            foreach (DB::table('legacy_document_drafts')->lazyById() as $draft) {
+                $document = DB::table('functional_documents')->find($draft->functional_document_id);
+                $project = DB::table('projects')->find($document->project_id);
+                $metadata = ['document_id' => $document->id, 'title' => $document->title, 'project' => ['id' => $project->id, 'name' => $project->name, 'code' => $project->code]];
+                $revision = DB::table('document_revisions')->insertGetId(['functional_document_id' => $document->id, 'numbering_scheme' => 'alphabetic', 'sequence_number' => 0, 'status' => 'draft', 'save_version' => $draft->version, 'metadata_snapshot' => json_encode($metadata, JSON_THROW_ON_ERROR), 'created_by' => $document->created_by, 'created_at' => $draft->created_at, 'updated_at' => $draft->updated_at]);
+                $reference = json_decode($draft->reference_content ?? 'null', true);
+                if ($reference !== null) {
+                    $this->write($revision, $document->id, $reference['sections'] ?? [], $document->created_by);
+                    $manifest = DB::table('revision_elements')->where('revision_id', $revision)->get()->map(fn ($row) => (array) $row)->all();
+                    DB::table('document_revisions')->where('id', $revision)->update(['initial_reference' => json_encode($manifest, JSON_THROW_ON_ERROR)]);
+                    $this->clear($revision);
+                }
+                $sections = [];
+                foreach (DB::table('legacy_document_sections')->where('draft_id', $draft->id)->orderBy('position')->get() as $section) {
+                    $equipments = [];
+                    foreach (DB::table('legacy_document_equipments')->where('section_id', $section->id)->orderBy('position')->get() as $equipment) {
+                        $rubrics = [];
+                        foreach (DB::table('legacy_document_rubrics')->where('equipment_id', $equipment->id)->orderBy('position')->get() as $rubric) {
+                            $rubrics[] = ['id' => $rubric->id, 'source_key' => $rubric->source_rubric_key, 'definition' => json_decode($rubric->definition_snapshot, true), 'content' => json_decode($rubric->content, true), 'deleted_at' => $rubric->deleted_at, 'deleted_by' => $rubric->deleted_by, 'deleted_individually' => (bool) $rubric->deleted_individually];
+                        }
+                        $equipments[] = ['id' => $equipment->id, 'source_key' => $equipment->source_type_key, 'type' => json_decode($equipment->type_snapshot, true), 'tag' => $equipment->tag, 'description' => $equipment->description, 'rubrics' => $rubrics, 'deleted_at' => $equipment->deleted_at, 'deleted_by' => $equipment->deleted_by, 'deleted_individually' => (bool) $equipment->deleted_individually];
                     }
-                    $equipments[] = ['id' => $equipment->id, 'source_key' => $equipment->source_type_key, 'type' => json_decode($equipment->type_snapshot, true), 'tag' => $equipment->tag, 'description' => $equipment->description, 'rubrics' => $rubrics, 'deleted_at' => $equipment->deleted_at, 'deleted_by' => $equipment->deleted_by, 'deleted_individually' => (bool) $equipment->deleted_individually];
+                    $sections[] = ['id' => $section->id, 'family' => $section->family_code, 'label' => $section->label, 'equipments' => $equipments, 'deleted_at' => $section->deleted_at, 'deleted_by' => $section->deleted_by, 'deleted_individually' => (bool) $section->deleted_individually];
                 }
-                $sections[] = ['id' => $section->id, 'family' => $section->family_code, 'label' => $section->label, 'equipments' => $equipments, 'deleted_at' => $section->deleted_at, 'deleted_by' => $section->deleted_by, 'deleted_individually' => (bool) $section->deleted_individually];
-            }
-            $this->write($revision, $document->id, $sections, $document->created_by);
-            foreach (DB::table('legacy_document_comment_threads')->where('draft_id', $draft->id)->get() as $thread) {
-                $target = $thread->rubric_id ?? $thread->equipment_id;
-                DB::table('document_comment_threads')->insert(['id' => $thread->id, 'revision_id' => $revision, 'functional_document_id' => $document->id, 'element_id' => $target, 'context_version_id' => DB::table('revision_elements')->where('revision_id', $revision)->where('element_id', $target)->value('element_version_id'), 'created_by' => $thread->created_by, 'resolved_by' => $thread->resolved_by, 'resolved_at' => $thread->resolved_at, 'deleted_at' => $thread->deleted_at, 'created_at' => $thread->created_at, 'updated_at' => $thread->updated_at]);
-                foreach (DB::table('legacy_document_comment_messages')->where('thread_id', $thread->id)->get() as $message) {
-                    DB::table('document_comment_messages')->insert((array) $message);
+                $this->write($revision, $document->id, $sections, $document->created_by);
+                foreach (DB::table('legacy_document_comment_threads')->where('draft_id', $draft->id)->get() as $thread) {
+                    $target = $thread->rubric_id ?? $thread->equipment_id;
+                    DB::table('document_comment_threads')->insert(['id' => $thread->id, 'revision_id' => $revision, 'functional_document_id' => $document->id, 'element_id' => $target, 'context_version_id' => DB::table('revision_elements')->where('revision_id', $revision)->where('element_id', $target)->value('element_version_id'), 'created_by' => $thread->created_by, 'resolved_by' => $thread->resolved_by, 'resolved_at' => $thread->resolved_at, 'deleted_at' => $thread->deleted_at, 'created_at' => $thread->created_at, 'updated_at' => $thread->updated_at]);
+                    foreach (DB::table('legacy_document_comment_messages')->where('thread_id', $thread->id)->get() as $message) {
+                        DB::table('document_comment_messages')->insert((array) $message);
+                    }
                 }
-            }
-            foreach (DB::table('legacy_document_changes')->where('draft_id', $draft->id)->orderBy('id')->get() as $change) {
-                $element = DB::table('document_elements')->where('id', $change->element_id)->first();
-                if (! $element) {
-                    foreach ($sections as $section) {
-                        foreach ($section['equipments'] as $equipment) {
-                            foreach ($equipment['rubrics'] as $rubric) {
-                                if (str_contains(json_encode($rubric), $change->element_id)) {
-                                    $element = DB::table('document_elements')->find($rubric['id']);
-                                    break 3;
+                foreach (DB::table('legacy_document_changes')->where('draft_id', $draft->id)->orderBy('id')->get() as $change) {
+                    $element = DB::table('document_elements')->where('id', $change->element_id)->first();
+                    if (! $element) {
+                        foreach ($sections as $section) {
+                            foreach ($section['equipments'] as $equipment) {
+                                foreach ($equipment['rubrics'] as $rubric) {
+                                    if (str_contains(json_encode($rubric), $change->element_id)) {
+                                        $element = DB::table('document_elements')->find($rubric['id']);
+                                        break 3;
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if ($element) {
-                    DB::table('document_changes')->insert(['revision_id' => $revision, 'save_version' => $change->version, 'element_id' => $element->id, 'operation' => $change->operation, 'details' => json_encode(['legacy_element_id' => $change->element_id, 'before' => json_decode($change->before ?? 'null', true), 'after' => json_decode($change->after ?? 'null', true)]), 'author_id' => $change->author_id, 'created_at' => $change->created_at, 'updated_at' => $change->updated_at]);
+                    if ($element) {
+                        DB::table('document_changes')->insert(['revision_id' => $revision, 'save_version' => $change->version, 'element_id' => $element->id, 'operation' => $change->operation, 'details' => json_encode(['legacy_element_id' => $change->element_id, 'before' => json_decode($change->before ?? 'null', true), 'after' => json_decode($change->after ?? 'null', true)]), 'author_id' => $change->author_id, 'created_at' => $change->created_at, 'updated_at' => $change->updated_at]);
+                    }
                 }
             }
-        }
+        });
     }
 
     private function clear(int $revision): void

@@ -8,10 +8,13 @@ use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElementVersion;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\Projects\Application\StartProduction;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use App\Modules\Requests\Application\RequestWorkflow;
+use App\Modules\Requests\Infrastructure\Eloquent\WorkflowRequest;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -32,6 +35,30 @@ class RevisionWorkflowTest extends TestCase
         $state = ['sections' => [$id => ['type' => 'valve', 'data' => ['_tracking_id' => $id, 'equipments' => []]]]];
 
         return [$user, $document, $revision, $state];
+    }
+
+    public function test_database_allows_published_history_but_only_one_open_revision_per_document(): void
+    {
+        $revision = DocumentRevision::factory()->create(['status' => 'published']);
+        $document = ['functional_document_id' => $revision->functional_document_id];
+        DocumentRevision::factory()->create([...$document, 'sequence_number' => 1, 'status' => 'published']);
+        DocumentRevision::factory()->create([...$document, 'sequence_number' => 2, 'status' => 'submitted']);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        DocumentRevision::factory()->create([...$document, 'sequence_number' => 3, 'status' => 'draft']);
+    }
+
+    public function test_database_allows_closed_requests_but_only_one_pending_request_per_subject(): void
+    {
+        $closed = WorkflowRequest::factory()->create(['status' => 'approved']);
+        $subject = ['subject_id' => $closed->subject_id];
+        WorkflowRequest::factory()->create([...$subject, 'status' => 'rejected']);
+        WorkflowRequest::factory()->create($subject);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        WorkflowRequest::factory()->create($subject);
     }
 
     public function test_creation_has_an_empty_alphabetic_revision(): void

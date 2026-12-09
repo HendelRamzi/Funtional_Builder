@@ -2,10 +2,8 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
-/** Transition documentaire : une table par migration. */
 return new class extends Migration
 {
     public function up(): void
@@ -26,8 +24,10 @@ return new class extends Migration
             $table->text('decision_message')->nullable();
             $table->timestamps();
             $table->index(['assignee_id', 'status']);
+            // Only pending requests participate in subject uniqueness.
+            $table->boolean('pending')->nullable()->virtualAs("CASE WHEN status = 'pending' THEN 1 END");
+            $table->unique(['type', 'subject_type', 'subject_id', 'pending'], 'one_pending_request');
         });
-        DB::statement("CREATE UNIQUE INDEX one_pending_request ON requests(type,subject_type,subject_id) WHERE status = 'pending'");
     }
 
     public function down(): void

@@ -16,9 +16,15 @@ class LegacyRevisionMigrationTest extends TestCase
     public function test_existing_drafts_references_comments_and_deletions_are_preserved(): void
     {
         $original = DB::getDefaultConnection();
-        config(['database.connections.upgrade' => ['driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true]]);
+        $mysqlDatabase = getenv('MYSQL_LEGACY_TEST_DATABASE');
+        $connection = $mysqlDatabase === false || $mysqlDatabase === ''
+            ? ['driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true]
+            : [...config('database.connections.mysql'), 'url' => null, 'database' => $mysqlDatabase];
+        config(['database.connections.upgrade' => $connection]);
         DB::setDefaultConnection('upgrade');
         try {
+            $schema = $connection['driver'] === 'mysql' ? $connection['database'] : null;
+            $this->assertSame([], Schema::getTables($schema), 'The migration test requires an empty database.');
             $paths = array_map(fn ($path) => str_replace(base_path().DIRECTORY_SEPARATOR, '', $path), glob(database_path('migrations/*.php')));
             $old = array_values(array_filter($paths, fn ($path) => ! str_contains($path, '2026_12_08_')));
             $this->assertSame(0, Artisan::call('migrate', ['--database' => 'upgrade', '--path' => $old, '--force' => true]));

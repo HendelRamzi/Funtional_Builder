@@ -105,6 +105,25 @@ class PersistentFunctionalDocumentsTest extends TestCase
         DB::table('revision_elements')->insert(['revision_id' => $revision->id, 'functional_document_id' => $revision->functional_document_id, 'element_id' => $other->id, 'element_version_id' => $version->id, 'position' => 0]);
     }
 
+    public function test_form_rejects_ids_embedded_in_another_documents_version(): void
+    {
+        $revision = DocumentRevision::factory()->create();
+        $nestedId = (string) Str::uuid();
+        DocumentElementVersion::factory()->create([
+            'payload' => ['content' => ['group' => [['id' => $nestedId]]]],
+        ]);
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Un identifiant appartient à un autre fonctionnel.');
+
+        app(RevisionContent::class)->fromForm(
+            $revision,
+            ['sections' => [['type' => 'valve', 'data' => ['_tracking_id' => $nestedId]]]],
+            [],
+            User::factory()->create(),
+        );
+    }
+
     public function test_saved_content_round_trips_with_a_fixed_reference_and_no_interface_markers(): void
     {
         [$draft, $user, $state] = $this->documentExample();
