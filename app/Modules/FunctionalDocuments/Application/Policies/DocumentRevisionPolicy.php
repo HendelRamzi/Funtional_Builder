@@ -51,7 +51,7 @@ class DocumentRevisionPolicy
 
     public function delete(User $user, DocumentRevision $revision): bool
     {
-        return false;
+        return $user->can('revisions.delete') && $this->view($user, $revision);
     }
 
     public function deleteAny(User $user): bool

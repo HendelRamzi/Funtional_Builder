@@ -25,6 +25,16 @@ final class RevisionWorkflow
         return DB::transaction(function () use ($document, $actor): DocumentRevision {
             $document = $document->fresh();
             $this->ensure(! $document->draft()->exists(), 'Une revision est deja en cours.');
+            // Après suppression de toutes les révisions, le fonctionnel peut repartir à vide.
+            if (! $document->revisions()->exists()) {
+                $project = $document->project;
+
+                return $document->revisions()->create([
+                    'numbering_scheme' => $project->lifecycle === 'production' ? 'numeric' : 'alphabetic',
+                    'sequence_number' => 0, 'status' => 'draft', 'created_by' => $actor->id,
+                    'metadata_snapshot' => ['document_id' => $document->id, 'title' => $document->title, 'project' => ['id' => $project->id, 'name' => $project->name, 'code' => $project->code]],
+                ]);
+            }
             $base = $document->currentPublishedRevision;
             $this->ensure($base !== null, 'Publiez la premiere revision avant de continuer.');
             $scheme = $document->project->lifecycle === 'production' ? 'numeric' : 'alphabetic';

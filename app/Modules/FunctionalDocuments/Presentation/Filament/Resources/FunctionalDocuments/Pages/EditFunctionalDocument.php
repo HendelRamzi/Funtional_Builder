@@ -2,17 +2,37 @@
 
 namespace App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages;
 
+use App\Modules\FunctionalDocuments\Application\DeleteDocument;
+use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
+use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
-/** Métadonnées minimales ; aucune suppression n'est exposée. */
+/** Métadonnées et actions sur le fonctionnel. */
 class EditFunctionalDocument extends EditRecord
 {
     protected static string $resource = FunctionalDocumentResource::class;
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('startRevision')->label('Créer une révision')
+                ->visible(fn (): bool => ! $this->getRecord()->revisions()->exists() && auth()->user()->can('startRevision', $this->getRecord()))
+                ->action(function (): void {
+                    $revision = app(RevisionWorkflow::class)->start($this->getRecord(), auth()->user());
+                    $this->redirect(FunctionalDocumentResource::getUrl('compose', ['record' => $this->getRecord(), 'revision' => $revision->id]));
+                }),
+            DeleteAction::make()
+                ->modalDescription('Suppression définitive du fonctionnel et de toutes ses révisions.')
+                ->using(fn (FunctionalDocument $record): bool => app(DeleteDocument::class)->handle($record, auth()->user())),
+        ];
+    }
 
     protected function handleRecordUpdate(Model $record, array $data): Model
     {

@@ -26,7 +26,7 @@ class LegacyRevisionMigrationTest extends TestCase
             $schema = $connection['driver'] === 'mysql' ? $connection['database'] : null;
             $this->assertSame([], Schema::getTables($schema), 'The migration test requires an empty database.');
             $paths = array_map(fn ($path) => str_replace(base_path().DIRECTORY_SEPARATOR, '', $path), glob(database_path('migrations/*.php')));
-            $old = array_values(array_filter($paths, fn ($path) => ! str_contains($path, '2026_12_08_')));
+            $old = array_values(array_filter($paths, fn ($path) => basename($path) < '2026_12_08_'));
             $this->assertSame(0, Artisan::call('migrate', ['--database' => 'upgrade', '--path' => $old, '--force' => true]));
             $user = DB::table('users')->insertGetId(['name' => 'Auteur', 'email' => 'upgrade@example.test', 'password' => 'unused']);
             $project = DB::table('projects')->insertGetId(['name' => 'Projet', 'code' => 'P01', 'created_by' => $user]);
@@ -45,7 +45,7 @@ class LegacyRevisionMigrationTest extends TestCase
             $message = (string) Str::uuid();
             DB::table('document_comment_threads')->insert(['id' => $thread, 'draft_id' => $draft, 'equipment_id' => $eid, 'created_by' => $user]);
             DB::table('document_comment_messages')->insert(['id' => $message, 'thread_id' => $thread, 'author_id' => $user, 'body' => 'Message conservé']);
-            $new = array_values(array_filter($paths, fn ($path) => str_contains($path, '2026_12_08_')));
+            $new = array_values(array_filter($paths, fn ($path) => basename($path) >= '2026_12_08_'));
             $this->assertSame(0, Artisan::call('migrate', ['--database' => 'upgrade', '--path' => $new, '--force' => true]));
             $revision = DocumentRevision::firstOrFail();
             $store = app(RevisionStore::class);

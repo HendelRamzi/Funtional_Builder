@@ -6,10 +6,12 @@ use App\Models\User;
 use App\Modules\AccessControl\Application\AccessScope;
 use App\Modules\AccessControl\Domain\ApplicationRole;
 use App\Modules\FunctionalDocuments\Application\AssignDocumentEngineers;
+use App\Modules\FunctionalDocuments\Application\DeleteDocument;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -44,7 +46,7 @@ class FunctionalDocumentResource extends Resource
 
     public static function table(Table $table): Table
     {
-        $composeUrl = fn (FunctionalDocument $record): string => static::getUrl('compose', ['record' => $record]);
+        $composeUrl = fn (FunctionalDocument $record): string => static::getUrl($record->draft !== null || $record->current_published_revision_id !== null ? 'compose' : 'edit', ['record' => $record]);
 
         return $table
             ->columns([
@@ -60,6 +62,9 @@ class FunctionalDocumentResource extends Resource
                 ActionGroup::make([
                     Action::make('compose')->label('Construire')->icon(Heroicon::PencilSquare)->url($composeUrl),
                     EditAction::make()->label('Métadonnées'),
+                    DeleteAction::make()
+                        ->modalDescription('Suppression définitive du fonctionnel, de toutes ses révisions, de leur contenu et de leurs commentaires.')
+                        ->using(fn (FunctionalDocument $record): bool => app(DeleteDocument::class)->handle($record, auth()->user())),
                     Action::make('assignEngineers')->label('Affecter les ingénieurs')->icon(Heroicon::UserGroup)
                         ->visible(fn (FunctionalDocument $record): bool => auth()->user()->can('assignEngineers', $record))
                         ->schema([

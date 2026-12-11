@@ -3,10 +3,12 @@
 namespace App\Modules\FunctionalDocuments\Presentation\Filament\Resources\DocumentRevisions;
 
 use App\Modules\AccessControl\Application\AccessScope;
+use App\Modules\FunctionalDocuments\Application\DeleteDocument;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -39,11 +41,6 @@ class DocumentRevisionResource extends Resource
         return false;
     }
 
-    public static function canDelete(Model $record): bool
-    {
-        return false;
-    }
-
     public static function getEloquentQuery(): Builder
     {
         return app(AccessScope::class)->revisions(parent::getEloquentQuery(), auth()->user())->with('document.project');
@@ -68,7 +65,13 @@ class DocumentRevisionResource extends Resource
             SelectFilter::make('status')->label('État')->options(['draft' => 'Brouillon', 'submitted' => 'En attente de publication', 'published' => 'Publiée']),
             SelectFilter::make('numbering_scheme')->label('Numérotation')->options(['alphabetic' => 'Alphabétique', 'numeric' => 'Numérique']),
         ])->recordUrl(fn (DocumentRevision $record): string => static::composerUrl($record))
-            ->recordActions([Action::make('open')->label('Ouvrir')->icon(Heroicon::ArrowTopRightOnSquare)->url(fn (DocumentRevision $record): string => static::composerUrl($record))]);
+            ->recordActions([
+                Action::make('open')->label('Ouvrir')->icon(Heroicon::ArrowTopRightOnSquare)->url(fn (DocumentRevision $record): string => static::composerUrl($record)),
+                DeleteAction::make()
+                    ->recordTitle(fn (DocumentRevision $record): string => $record->document->title.' — Révision '.$record->label)
+                    ->modalDescription('Suppression définitive de cette révision et de ses commentaires. Les autres révisions sont conservées.')
+                    ->using(fn (DocumentRevision $record): bool => app(DeleteDocument::class)->handle($record, auth()->user())),
+            ]);
     }
 
     /** L'identifiant explicite ouvre la revision choisie, y compris une ancienne publication. */

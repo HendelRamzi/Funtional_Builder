@@ -48,7 +48,7 @@ class FunctionalDocumentPolicy
 
     public function delete(User $user, FunctionalDocument $record): bool
     {
-        return false;
+        return $user->can('documents.delete') && $this->view($user, $record);
     }
 
     public function deleteAny(User $user): bool

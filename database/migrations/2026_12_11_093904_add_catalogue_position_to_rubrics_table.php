@@ -16,6 +16,21 @@ return new class extends Migration
             });
         }
 
+        // SQLite ne prend pas en charge UPDATE ... JOIN, utilisé par MySQL ci-dessous.
+        if (DB::getDriverName() === 'sqlite') {
+            DB::statement('
+                WITH ranked AS (
+                    SELECT id, ROW_NUMBER() OVER (ORDER BY label, id) AS catalogue_position
+                    FROM rubrics
+                )
+                UPDATE rubrics
+                SET position = (SELECT catalogue_position FROM ranked WHERE ranked.id = rubrics.id)
+                WHERE position = 0
+            ');
+
+            return;
+        }
+
         DB::statement('
             UPDATE rubrics
             JOIN (
