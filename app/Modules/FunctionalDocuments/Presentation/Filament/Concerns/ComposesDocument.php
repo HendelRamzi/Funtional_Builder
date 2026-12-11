@@ -7,6 +7,8 @@ use App\Filament\Support\PrototypeRevisions;
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
+use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\ContentConfiguration\Presentation\Filament\CatalogueRubricBuilder;
 use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
@@ -55,6 +57,9 @@ trait ComposesDocument
 
     #[Locked]
     public array $revisionDeletedLocations = [];
+
+    /** @var array<string, int>|null */
+    protected ?array $rubricPickerPositions = null;
 
     public function mount(GetEquipmentConfigurations $catalogue): void
     {
@@ -275,20 +280,23 @@ trait ComposesDocument
     /** La sélection et les schémas viennent du catalogue, jamais de constantes du document. */
     private function rubrics(string $family): Builder
     {
-        return PrototypeRevisions::collection(Builder::make('rubrics')->hiddenLabel()->blocks(function (Get $get) use ($family): array {
-            $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
-            if (! $configuration || $configuration['family'] !== $family) {
-                return [];
-            }
+        return PrototypeRevisions::collection(CatalogueRubricBuilder::make('rubrics')
+            ->cataloguePositions(fn (): array => $this->rubricPickerPositions ??= Rubric::query()->inCatalogueOrder()
+                ->pluck('id')->values()->mapWithKeys(fn (int $id, int $index): array => ['rubric_'.$id => $index])->all())
+            ->hiddenLabel()->blocks(function (Get $get) use ($family): array {
+                $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
+                if (! $configuration || $configuration['family'] !== $family) {
+                    return [];
+                }
 
-            return array_map(function (array $definition): Block {
-                $compiled = app(CompileRubricDefinition::class)->handle($definition);
+                return array_map(function (array $definition): Block {
+                    $compiled = app(CompileRubricDefinition::class)->handle($definition);
 
-                return Block::make('rubric_'.$definition['id'])->label(fn (?array $state): HtmlString => $state === null ? new HtmlString(e($definition['label'])) : PrototypeRevisions::line($this, $state, $definition['label'], deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')))->maxItems(PrototypeRevisions::blockLimit(...))
-                    ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
-                    ->preview($this->rubricPreviewView());
-            }, $configuration['rubrics']);
-        })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()
+                    return Block::make('rubric_'.$definition['id'])->label(fn (?array $state): HtmlString => $state === null ? new HtmlString(e($definition['label'])) : PrototypeRevisions::line($this, $state, $definition['label'], deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')))->maxItems(PrototypeRevisions::blockLimit(...))
+                        ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
+                        ->preview($this->rubricPreviewView());
+                }, $configuration['rubrics']);
+            })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()
             ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
             ->addBetweenAction(fn (Action $action): Action => $action->hidden())
             ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))

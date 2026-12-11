@@ -8,7 +8,10 @@ use App\Modules\ContentConfiguration\Domain\FamilyScope;
 use App\Modules\ContentConfiguration\Domain\RubricDefinition;
 use Database\Factories\ContentConfiguration\RubricFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -29,6 +32,10 @@ class Rubric extends Model
 
     protected static function booted(): void
     {
+        static::creating(function (Rubric $rubric): void {
+            $rubric->position = (int) static::lockCatalogue()->max('position') + 1;
+        });
+
         static::saving(function (Rubric $rubric): void {
             Validator::make($rubric->getAttributes(), [
                 'family_scope' => ['required', Rule::enum(FamilyScope::class)],
@@ -48,7 +55,19 @@ class Rubric extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['definition' => 'array', 'family_scope' => FamilyScope::class];
+        return ['definition' => 'array', 'family_scope' => FamilyScope::class, 'position' => 'integer'];
+    }
+
+    #[Scope]
+    protected function inCatalogueOrder(Builder $query): void
+    {
+        $query->orderBy('position')->orderBy('id');
+    }
+
+    /** @return Collection<int, static> */
+    public static function lockCatalogue(): Collection
+    {
+        return static::query()->orderBy('id')->lockForUpdate()->get(['id', 'position']);
     }
 
     public function families(): HasMany

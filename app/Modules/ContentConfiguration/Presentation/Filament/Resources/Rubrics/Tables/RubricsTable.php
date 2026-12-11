@@ -6,6 +6,7 @@ use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class RubricsTable
 {
@@ -25,6 +26,6 @@ class RubricsTable
             ->recordActions([
                 EditAction::make(),
             ])
-            ->defaultSort('label');
+            ->defaultSort(fn (Builder $query): Builder => $query->inCatalogueOrder());
     }
 }
