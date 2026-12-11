@@ -1,5 +1,6 @@
 <x-filament-panels::page class="test-builder-page">
     @include('filament.pages.test-builder.styles')
+    @include('filament.pages.partials.added-rubric-styles')
 
     <div class="tb-workbench"
         x-data="{{ view('filament.pages.test-builder.workspace-state')->render() }}"
