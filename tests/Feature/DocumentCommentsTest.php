@@ -19,7 +19,8 @@ class DocumentCommentsTest extends TestCase
     {
         [$page, $path, $equipment] = $this->example();
         $page->callAction(TestAction::make('comments')->schemaComponent($path, 'form'), arguments: ['item' => $equipment])
-            ->assertDispatched('open-modal', id: 'document-comments')
+            ->assertSee('Fermer les commentaires')
+            ->assertSet('commentTarget.equipment', $equipment)
             ->assertDontSee('Auteur de l’essai')
             ->set('commentDraft.body', 'Vérifier cette vanne')->call('submitComment')->assertHasNoErrors();
         $thread = array_key_first($page->get('commentThreads'));
@@ -34,6 +35,7 @@ class DocumentCommentsTest extends TestCase
         $this->assertSame(['id' => 'user:'.$originalAuthor->id, 'name' => $originalAuthor->name], $messages[0]['author']);
         $this->assertSame(['id' => 'user:'.$otherEngineer->id, 'name' => $otherEngineer->name], $messages[1]['author']);
         $this->assertSame(['open' => 1, 'resolved' => 0], $page->instance()->commentCounts($equipment, aggregate: true));
+        $page->call('closeComments')->assertSet('commentTarget', null)->assertDontSee('Fermer les commentaires');
     }
 
     public function test_rubric_and_equipment_discussions_have_separate_counts_and_mixed_index_states(): void

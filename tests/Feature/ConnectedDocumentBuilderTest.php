@@ -120,7 +120,7 @@ class ConnectedDocumentBuilderTest extends TestCase
     {
         $this->prepareExample();
         $page = Livewire::test(DocumentBuilderDemo::class)
-            ->assertSee('Sommaire')->assertSee('Rechercher un tag')
+            ->assertSee('Sommaire')->assertSee('Rechercher un équipement')
             ->assertSee('document-index-mobile', false)
             ->assertSee('data-document-equipment-list="valve"', false);
         [$path] = $this->equipmentPath($page->get('data'));
@@ -136,6 +136,7 @@ class ConnectedDocumentBuilderTest extends TestCase
             ->assertSee('XV-101')->assertDontSee('XV-102')
             ->assertSee('Condiciones abrir-cerrar')->assertSee('Abrir (AND)')->assertSee('Cerrar (OR)')
             ->assertSee('Enclavamientos')->assertSee('Alarmas')
+            ->assertSee('Orden desde el panel local')->assertSee('Fallo de comunicación')
             ->assertSee('AH – 100 %, activada despues de 20 s.');
         $section = array_values($page->get('data.sections'))[0];
         $equipments = array_values($section['data']['equipments']);

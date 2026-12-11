@@ -1,0 +1,70 @@
+<x-filament-panels::page class="test-builder-page">
+    @include('filament.pages.test-builder.styles')
+
+    <div class="tb-workbench"
+        x-data="{{ view('filament.pages.test-builder.workspace-state')->render() }}"
+        :data-mode="mode"
+        :data-equipment-selected="Boolean(equipment)"
+        :data-editing-equipment="String(editingEquipment)"
+        data-comments-open="{{ $this->commentTarget ? 'true' : 'false' }}"
+        x-on:form-validation-error.window="showValidationErrors()"
+    >
+        @include('filament.pages.test-builder.header')
+
+        <aside class="tb-outline tb-card" aria-label="Sommaire du document">
+            @include('filament.pages.test-builder.navigation', ['navigationId' => 'desktop'])
+        </aside>
+
+        <header class="tb-editor-heading tb-card" x-ref="editorHeading" tabindex="-1">
+            <div>
+                <h2 id="test-builder-structure" x-text="mode === 'document' ? 'Structure du document' : equipment ? (equipment.tag || 'Nouvel équipement') : (section?.label || 'Structure du document')">Structure du document</h2>
+                <p x-cloak x-show="mode === 'focused' && equipment?.description" x-text="equipment?.description"></p>
+            </div>
+
+            <div class="tb-equipment-navigation" x-cloak x-show="mode === 'focused' && equipment">
+                <button type="button" class="tb-icon-button" aria-label="Modifier le tag et la description"
+                    title="Modifier le tag et la description" :aria-pressed="editingEquipment"
+                    :disabled="equipment?.deleted" x-on:click="editEquipment()">
+                    <x-filament::icon icon="heroicon-o-pencil-square" />
+                </button>
+                <button type="button" class="tb-icon-button tb-step" aria-label="Équipement précédent"
+                    :disabled="!adjacentEquipment(-1)" x-on:click="stepEquipment(-1)">
+                    <x-filament::icon icon="heroicon-o-arrow-left" />
+                </button>
+                <button type="button" class="tb-icon-button tb-step" aria-label="Équipement suivant"
+                    :disabled="!adjacentEquipment(1)" x-on:click="stepEquipment(1)">
+                    <x-filament::icon icon="heroicon-o-arrow-right" />
+                </button>
+            </div>
+        </header>
+
+        <section class="tb-editor tb-card" aria-labelledby="test-builder-structure">
+            <div class="tb-rubric-bar" x-cloak x-show="mode === 'focused' && equipment">
+                <div class="tb-rubric-tabs" role="group" aria-label="Rubriques de l’équipement">
+                    <template x-for="rubric in equipment?.rubrics || []" :key="rubric.key">
+                        <button type="button" :aria-pressed="rubricKey === rubric.key" x-on:click="selectRubric(rubric.key)">
+                            <span x-text="rubric.label"></span>
+                            <span class="tb-rubric-change" x-show="rubric.changeLabel" :title="rubric.changeLabel">
+                                <span class="fi-sr-only" x-text="rubric.changeLabel"></span>
+                            </span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+
+            <p class="tb-empty" role="status" x-cloak x-show="mode === 'document' && query.trim() && !filteredSections.length">Aucun équipement ne correspond à cette recherche.</p>
+
+            <form id="test-builder-form" class="tb-form" x-ref="structure" wire:submit="validateDocument" novalidate>
+                {{ $this->form }}
+            </form>
+        </section>
+
+        @if ($this->commentTarget)
+            @include('filament.pages.test-builder.comments')
+        @endif
+
+        <x-filament::modal id="document-index-mobile" slide-over width="sm" heading="Sommaire">
+            @include('filament.pages.test-builder.navigation', ['navigationId' => 'mobile'])
+        </x-filament::modal>
+    </div>
+</x-filament-panels::page>

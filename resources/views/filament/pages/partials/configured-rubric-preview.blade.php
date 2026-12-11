@@ -28,7 +28,7 @@
                         @endforeach
                     </ul>
                 @elseif ($block['type'] === 'nested_list')
-                    @include('filament.pages.partials.document-nested-list', ['items' => $values['items'] ?? [], 'level' => 1, 'tracking' => true, 'parentDeleted' => $deleted])
+                    @include($nestedListView ?? 'filament.pages.partials.document-nested-list', ['items' => $values['items'] ?? [], 'level' => 1, 'tracking' => true, 'parentDeleted' => $deleted])
                 @else
                     @php
                         $numbered = $block['type'] === 'numbered_list';
