@@ -216,7 +216,8 @@
         [data-workspace-rubric] > .fi-fo-builder-item-header .fi-fo-builder-item-header-label
     ) { display: none; }
 
-    .tb-workbench[data-mode=focused][data-editing-equipment=false] [data-workspace-identity-field] { display: none; }
+    .tb-workbench[data-mode=focused]:not([data-editing-equipment=true]) [data-workspace-equipment]
+        .fi-sc-component:has(> .fi-fo-field input:is([id$=".tag"], [id$=".description"])) { display: none; }
 
     .tb-workbench[data-mode=focused] :is([data-workspace-rubric], [data-workspace-equipment]) > :is(.fi-fo-builder-item-header, .fi-fo-repeater-item-header) {
         justify-content: flex-end;

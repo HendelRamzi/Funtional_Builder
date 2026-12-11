@@ -72,11 +72,6 @@
                 const data = marker.dataset;
                 row.dataset.workspaceEquipment = data.documentEquipment;
                 row.id = 'document-equipment-' + data.documentEquipment;
-                for (const input of row.querySelectorAll('input[id$=".tag"], input[id$=".description"]')) {
-                    const field = input.closest('.fi-sc-component');
-                    if (field) field.dataset.workspaceIdentityField = '';
-                }
-
                 const rubrics = [];
                 const rubricBuilder = row.querySelector('.fi-fo-builder');
                 if (rubricBuilder) {
