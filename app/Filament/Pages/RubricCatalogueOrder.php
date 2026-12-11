@@ -8,7 +8,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Components\Attributes\Exposed;
-use Filament\Support\Icons\Heroicon;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
@@ -21,6 +21,8 @@ class RubricCatalogueOrder extends Page implements HasTable
     use InteractsWithTable;
 
     protected static ?string $title = 'Ordre des rubriques';
+
+    protected ?string $subheading = 'Glissez les rubriques pour changer leur ordre.';
 
     protected static bool $shouldRegisterNavigation = false;
 
@@ -53,9 +55,10 @@ class RubricCatalogueOrder extends Page implements HasTable
             ->emptyStateHeading('Aucune rubrique dans le catalogue');
     }
 
-    protected function getHeaderActions(): array
+    #[Unexposed]
+    public function getBreadcrumbs(): array
     {
-        return [Action::make('settings')->label('Retour aux paramètres')->icon(Heroicon::OutlinedArrowLeft)->color('gray')->url(Settings::getUrl())];
+        return [Settings::getUrl() => 'Retour aux paramètres'];
     }
 
     /** @param list<int|string> $order */
