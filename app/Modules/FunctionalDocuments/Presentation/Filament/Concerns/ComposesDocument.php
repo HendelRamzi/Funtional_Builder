@@ -286,7 +286,7 @@ trait ComposesDocument
 
                 return Block::make('rubric_'.$definition['id'])->label(fn (?array $state): HtmlString => $state === null ? new HtmlString(e($definition['label'])) : PrototypeRevisions::line($this, $state, $definition['label'], deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')))->maxItems(PrototypeRevisions::blockLimit(...))
                     ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
-                    ->preview('filament.pages.partials.configured-rubric-preview');
+                    ->preview($this->rubricPreviewView());
             }, $configuration['rubrics']);
         })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()
             ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
@@ -356,6 +356,24 @@ trait ComposesDocument
             })];
     }
 
+    protected function rubricPreviewView(): string
+    {
+        return 'filament.pages.partials.configured-rubric-preview';
+    }
+
+    protected function exampleListItems(array $group): array
+    {
+        return [[
+            'text' => match ($group['key']) {
+                'abrir' => 'Autorisation d’ouverture et mode automatique actif',
+                'cerrar' => 'Demande de fermeture ou arrêt de sécurité',
+                default => 'Absence de défaut local et autorisation de sécurité',
+            },
+            'show_bullet' => true,
+            'children' => [],
+        ]];
+    }
+
     /** Un état initial par groupe permet de saisir directement le format configuré. */
     private function initialRubrics(array $definitions, bool $example = false): array
     {
@@ -369,11 +387,7 @@ trait ComposesDocument
                         'parameters', 'timers' => ['items' => [['value' => '10 s', 'description' => 'Durée de démonstration']]],
                         default => $group['allowed_blocks'][0] === 'paragraph'
                             ? ['text' => 'Fonctionnement de la valve XV-101.']
-                            : ['items' => [['text' => match ($group['key']) {
-                                'abrir' => 'Autorisation d’ouverture et mode automatique actif',
-                                'cerrar' => 'Demande de fermeture ou arrêt de sécurité',
-                                default => 'Absence de défaut local et autorisation de sécurité',
-                            }, 'show_bullet' => true, 'children' => []]]],
+                            : ['items' => $this->exampleListItems($group)],
                     };
                 }
                 $content[$group['key']] = [['type' => $group['allowed_blocks'][0], 'data' => $values]];

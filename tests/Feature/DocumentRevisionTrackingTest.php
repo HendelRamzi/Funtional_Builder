@@ -128,7 +128,8 @@ class DocumentRevisionTrackingTest extends TestCase
         $page->mountAction(TestAction::make('edit')->schemaComponent($path.'.'.$equipment.'.rubrics', 'form'), arguments: ['item' => $rubric]);
         $block = array_key_first($page->get('mountedActions.0.data.content.abrir'));
         $listPath = "content.abrir.$block.data.items";
-        $row = array_key_first($page->get('mountedActions.0.data.'.$listPath));
+        $items = $page->get('mountedActions.0.data.'.$listPath);
+        $row = array_key_first($items);
         $page->callAction(TestAction::make('delete')->schemaComponent($listPath, 'mountedActionSchema0'), arguments: ['item' => $row]);
         $new = array_key_last($page->get('mountedActions.0.data.'.$listPath));
         $page->set('mountedActions.0.data.'.$listPath.'.'.$row.'.text', 'Modification interdite')
@@ -138,7 +139,7 @@ class DocumentRevisionTrackingTest extends TestCase
             ->assertSee('Condition de remplacement')->assertDontSee('Modification interdite')
             ->call('validateDocument')->assertHasNoErrors();
         $saved = array_values($page->get('data.'.$path.'.'.$equipment.'.rubrics.'.$rubric.'.data.content.abrir'))[0]['data']['items'];
-        $this->assertCount(2, NormalizeListInput::clean(['items' => $saved])['items']);
+        $this->assertCount(count(NormalizeListInput::clean(['items' => $items])['items']) + 1, NormalizeListInput::clean(['items' => $saved])['items']);
     }
 
     public function test_deleted_alarm_codes_can_be_reused_without_counting_deleted_rows_as_active(): void
