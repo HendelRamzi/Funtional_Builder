@@ -292,7 +292,9 @@ trait ComposesDocument
                 return array_map(function (array $definition): Block {
                     $compiled = app(CompileRubricDefinition::class)->handle($definition);
 
-                    return Block::make('rubric_'.$definition['id'])->label(fn (?array $state): HtmlString => $state === null ? new HtmlString(e($definition['label'])) : PrototypeRevisions::line($this, $state, $definition['label'], deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')))->maxItems(PrototypeRevisions::blockLimit(...))
+                    return Block::make('rubric_'.$definition['id'])
+                        ->label(fn (?array $state): HtmlString => $this->rubricLabel($state, $definition['label']))
+                        ->maxItems(PrototypeRevisions::blockLimit(...))
                         ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
                         ->preview($this->rubricPreviewView());
                 }, $configuration['rubrics']);
@@ -362,6 +364,23 @@ trait ComposesDocument
                 $this->dispatch('close-modal', id: 'document-comments');
                 $this->loadRevisionExample();
             })];
+    }
+
+    private function rubricLabel(?array $state, string $label): HtmlString
+    {
+        if ($state === null) {
+            return new HtmlString(e($label));
+        }
+
+        $id = $state['_tracking_id'] ?? '';
+        $deleted = PrototypeRevisions::deletedId($this, $id);
+        $title = PrototypeRevisions::line($this, $state, $label, deleted: $deleted);
+
+        if ($deleted || isset($this->revisionDeleted[$id]) || isset($this->revisionReference[$id])) {
+            return $title;
+        }
+
+        return new HtmlString(view('filament.pages.partials.added-rubric-title', ['title' => $title])->render());
     }
 
     protected function rubricPreviewView(): string

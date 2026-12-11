@@ -90,7 +90,8 @@
                     const change = label?.querySelector('[data-revision]')?.dataset.revision
                         || rubricRow.querySelector('.fi-fo-builder-item-preview [data-revision]')?.dataset.revision;
                     const changeLabel = ({ added: 'Ajoutée', modified: 'Modifiée', deleted: 'Supprimée' })[change];
-                    rubrics.push({ key: rubricKey, label: label?.textContent.trim() || 'Rubrique', changeLabel });
+                    const title = label?.querySelector('[data-rubric-title]') ?? label;
+                    rubrics.push({ key: rubricKey, label: title?.textContent.trim() || 'Rubrique', changeLabel });
                 }
                 section.equipment.push({
                     key: data.documentEquipment, tag: data.tag, description: data.description,

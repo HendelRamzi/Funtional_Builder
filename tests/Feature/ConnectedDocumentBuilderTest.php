@@ -211,7 +211,7 @@ class ConnectedDocumentBuilderTest extends TestCase
     {
         $this->prepareExample();
         $type = Equipment::where('code', 'VALVE_DEMO')->firstOrFail();
-        $page = Livewire::test(DocumentBuilderDemo::class);
+        $page = Livewire::test(DocumentBuilderDemo::class)->assertDontSee('<span data-rubric-title>', false);
         $section = array_key_first($page->get('data.sections'));
         $path = 'sections.'.$section.'.data.equipments';
         $page->callAction(TestAction::make('add')->schemaComponent($path, 'form'), data: ['equipment_type_id' => $type->id])->assertHasNoActionErrors();
@@ -223,8 +223,12 @@ class ConnectedDocumentBuilderTest extends TestCase
         // Les rubriques restent proposées à l'ajout, sans être attribuées automatiquement.
         $first = $type->rubrics->first();
         $original = array_values($page->get('data.'.$path))[0];
-        $page->callAction(TestAction::make('add')->schemaComponent($path.'.'.$equipmentKey.'.rubrics', 'form'), arguments: ['block' => 'rubric_'.$first->id], data: array_values($original['rubrics'])[0]['data'])
-            ->assertHasNoActionErrors();
+        $rubricData = array_values($original['rubrics'])[0]['data'];
+        unset($rubricData['_tracking_id']);
+        $page->callAction(TestAction::make('add')->schemaComponent($path.'.'.$equipmentKey.'.rubrics', 'form'), arguments: ['block' => 'rubric_'.$first->id], data: $rubricData)
+            ->assertHasNoActionErrors()
+            ->assertSee('<span data-rubric-title>', false)
+            ->assertSee('Ajouté');
         $this->assertCount(1, $page->get('data.'.$path.'.'.$equipmentKey.'.rubrics'));
         $this->assertDatabaseCount('equipments', 1);
     }
