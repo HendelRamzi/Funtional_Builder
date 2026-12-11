@@ -9,6 +9,7 @@ use App\Modules\FunctionalDocuments\Application\AssignDocumentEngineers;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -43,9 +44,33 @@ class FunctionalDocumentResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([TextColumn::make('title')->label('Titre')->searchable()->sortable(), TextColumn::make('project.name')->label('Projet')->searchable(), TextColumn::make('currentPublishedRevision.label')->label('Révision publiée')->placeholder('Aucune'), TextColumn::make('draft.label')->label('En cours')->placeholder('Aucune'), TextColumn::make('updated_at')->label('Modifié le')->dateTime()->sortable()])->filters([SelectFilter::make('project_id')->label('Projet')->relationship('project', 'name')])->recordActions([Action::make('compose')->label('Construire')->icon(Heroicon::PencilSquare)->url(fn (FunctionalDocument $record): string => static::getUrl('compose', ['record' => $record])), EditAction::make()->label('Métadonnées'), Action::make('assignEngineers')->label('Affecter les ingénieurs')->icon(Heroicon::UserGroup)->visible(fn (FunctionalDocument $record): bool => auth()->user()->can('assignEngineers', $record))->schema([
-            Select::make('engineers')->label('Ingénieurs')->multiple()->options(fn (): array => User::role(ApplicationRole::Engineer->value)->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())->searchable()->preload(),
-        ])->fillForm(fn (FunctionalDocument $record): array => ['engineers' => $record->engineers()->pluck('users.id')->all()])->action(fn (FunctionalDocument $record, array $data) => app(AssignDocumentEngineers::class)->handle($record, auth()->user(), $data['engineers'] ?? []))]);
+        $composeUrl = fn (FunctionalDocument $record): string => static::getUrl('compose', ['record' => $record]);
+
+        return $table
+            ->columns([
+                TextColumn::make('title')->label('Titre')->searchable()->sortable(),
+                TextColumn::make('project.name')->label('Projet')->searchable(),
+                TextColumn::make('currentPublishedRevision.label')->label('Révision publiée')->placeholder('Aucune'),
+                TextColumn::make('draft.label')->label('En cours')->placeholder('Aucune'),
+                TextColumn::make('updated_at')->label('Modifié le')->dateTime()->sortable(),
+            ])
+            ->filters([SelectFilter::make('project_id')->label('Projet')->relationship('project', 'name')])
+            ->recordUrl($composeUrl)
+            ->recordActions([
+                ActionGroup::make([
+                    Action::make('compose')->label('Construire')->icon(Heroicon::PencilSquare)->url($composeUrl),
+                    EditAction::make()->label('Métadonnées'),
+                    Action::make('assignEngineers')->label('Affecter les ingénieurs')->icon(Heroicon::UserGroup)
+                        ->visible(fn (FunctionalDocument $record): bool => auth()->user()->can('assignEngineers', $record))
+                        ->schema([
+                            Select::make('engineers')->label('Ingénieurs')->multiple()
+                                ->options(fn (): array => User::role(ApplicationRole::Engineer->value)->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
+                                ->searchable()->preload(),
+                        ])
+                        ->fillForm(fn (FunctionalDocument $record): array => ['engineers' => $record->engineers()->pluck('users.id')->all()])
+                        ->action(fn (FunctionalDocument $record, array $data) => app(AssignDocumentEngineers::class)->handle($record, auth()->user(), $data['engineers'] ?? [])),
+                ])->label('Actions')->icon(Heroicon::EllipsisVertical)->iconButton(),
+            ]);
     }
 
     public static function getEloquentQuery(): Builder
