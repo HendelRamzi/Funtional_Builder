@@ -28,6 +28,7 @@ enum AccessPermission: string
     case UsersUpdate = 'users.update';
     case RolesManage = 'roles.manage';
     case CatalogueManage = 'catalogue.manage';
+    case RubricsReorder = 'rubrics.reorder';
     case WordsManage = 'words.manage';
     case PrototypeAccess = 'prototype.access';
 

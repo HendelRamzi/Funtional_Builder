@@ -20,7 +20,7 @@ class RolesAndPermissionsSeeder extends Seeder
         }
         $engineer = [AccessPermission::PanelAccess, AccessPermission::ProjectsView, AccessPermission::DocumentsView, AccessPermission::DocumentsUpdate, AccessPermission::RevisionsView, AccessPermission::RevisionsCreate, AccessPermission::RevisionsUpdate, AccessPermission::PublishDevelopment, AccessPermission::RequestPublication, AccessPermission::RequestsView, AccessPermission::CommentsWrite];
         $manager = [...$engineer, AccessPermission::ProjectsUpdate, AccessPermission::ProjectsProduction, AccessPermission::DocumentsCreate, AccessPermission::DocumentsAssign, AccessPermission::PublishProduction, AccessPermission::RequestsDecide, AccessPermission::UsersView, AccessPermission::UsersCreate];
-        foreach ([[ApplicationRole::ProjectManager, $manager], [ApplicationRole::Engineer, $engineer]] as [$role, $abilities]) {
+        foreach ([[ApplicationRole::ProjectManager, $manager], [ApplicationRole::Engineer, [...$engineer, AccessPermission::RubricsReorder]]] as [$role, $abilities]) {
             $record = Role::findOrCreate($role->value, 'web');
             // Les reglages deja effectues dans l'interface ne sont pas ecrases par une nouvelle initialisation.
             if ($record->wasRecentlyCreated) {
