@@ -36,7 +36,7 @@
                     @break
                 @case('alarms')
                     <ul style="list-style-type: disc; padding-inline-start: 1.5rem;">
-                        <li>AH – 5 bar, activada despues de 20 s.</li>
+                        <li>AH – 5 bar{{ app(\App\Modules\ContentConfiguration\Application\AlarmDelayText::class)->suffix(20) }}</li>
                         <li>AL – 2 bar</li>
                     </ul>
                     @break

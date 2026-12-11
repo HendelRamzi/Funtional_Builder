@@ -8,6 +8,7 @@ use App\Modules\AccessControl\Application\Policies\AdministrationPolicy;
 use App\Modules\AccessControl\Application\Policies\CataloguePolicy;
 use App\Modules\AccessControl\Application\Policies\UserPolicy;
 use App\Modules\AccessControl\Application\Policies\WordPolicy;
+use App\Modules\ContentConfiguration\Application\AlarmDelayText;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Application\Policies\DocumentRevisionPolicy;
@@ -34,6 +35,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(RequestWorkflow::class);
+        $this->app->scoped(AlarmDelayText::class);
         //
     }
 

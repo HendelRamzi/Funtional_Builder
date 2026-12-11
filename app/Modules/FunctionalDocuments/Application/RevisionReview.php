@@ -2,6 +2,8 @@
 
 namespace App\Modules\FunctionalDocuments\Application;
 
+use App\Modules\ContentConfiguration\Application\AlarmDelayText;
+
 /** Comparaison lisible, partageable avec le futur export, sans HTML en stockage. */
 final class RevisionReview
 {
@@ -51,9 +53,7 @@ final class RevisionReview
                         $text = $node['code'].' – '.($node['value'] ?? '');
                         if ($format === 'alarms') {
                             $text .= filled($unit) ? ' '.$unit : '';
-                            if (filled($node['delay'] ?? null)) {
-                                $text .= ', activada despues de '.$node['delay'].' s.';
-                            }
+                            $text .= app(AlarmDelayText::class)->suffix($node['delay'] ?? null);
                         } else {
                             $text .= ' - '.($node['description'] ?? '');
                         }

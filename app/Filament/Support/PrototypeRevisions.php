@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Modules\ContentConfiguration\Application\AlarmDelayText;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use Closure;
 use Filament\Actions\Action;
@@ -349,7 +350,7 @@ final class PrototypeRevisions
     public static function alarmText(array $alarm, string $unit): string
     {
         return ($alarm['code'] ?? '').' – '.($alarm['value'] ?? '').' '.$unit
-            .(filled($alarm['delay'] ?? null) ? ', activada despues de '.$alarm['delay'].' s.' : '');
+            .app(AlarmDelayText::class)->suffix($alarm['delay'] ?? null);
     }
 
     public static function structuredText(array $item, string $prefix, int $position): string

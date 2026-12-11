@@ -1,10 +1,9 @@
 {{-- Aperçu de lecture : toutes les valeurs saisies restent échappées par Blade. --}}
 <div style="font-size: .875rem; line-height: 1.7; text-align: start; {{ ($_revision ?? '') === 'deleted' ? 'color: #dc2626; text-decoration: line-through' : (($_revision ?? '') === 'added' ? 'color: #dc2626' : '') }}">
     @if (isset($alarms))
-        {{-- Ponctuation imposée : le retard ne s’affiche que lorsqu’il est renseigné. --}}
         <ul style="list-style: disc; padding-inline-start: 1.5rem; margin: .5rem 0">
             @forelse ($alarms as $alarm)
-                <li>{{ ($alarm['code'] ?? '') . ' – ' . ($alarm['value'] ?? '') . ' %' . (filled($alarm['delay'] ?? null) ? ', activada despues de ' . $alarm['delay'] . ' s.' : '') }}</li>
+                <li>{{ \App\Filament\Support\PrototypeRevisions::alarmText($alarm, '%') }}</li>
             @empty
                 <li>Aucune alarme sélectionnée.</li>
             @endforelse

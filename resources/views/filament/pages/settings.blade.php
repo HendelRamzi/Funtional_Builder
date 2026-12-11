@@ -1,7 +1,19 @@
 <x-filament-panels::page>
     @php
-        $canOrder = $this->hasRubrics();
-        $rowTag = $canOrder ? 'a' : 'div';
+        $settings = [
+            [
+                'title' => 'Ordonner les rubriques',
+                'description' => 'Définissez l’ordre commun du catalogue et du menu « Ajouter une rubrique ».',
+                'icon' => 'heroicon-o-bars-arrow-up',
+                'url' => $this->hasRubrics() ? \App\Filament\Pages\RubricCatalogueOrder::getUrl() : null,
+            ],
+            [
+                'title' => 'Temporizadores',
+                'description' => 'Personnalisez le texte du retard d’activation des alarmes.',
+                'icon' => 'heroicon-o-clock',
+                'url' => \App\Filament\Pages\Temporizadores::getUrl(),
+            ],
+        ];
     @endphp
 
     <style>
@@ -9,6 +21,11 @@
             margin-block-end: 1rem;
             font-size: 1.25rem;
             font-weight: 600;
+        }
+
+        .settings-actions {
+            display: grid;
+            gap: .75rem;
         }
 
         .settings-action {
@@ -43,24 +60,29 @@
     <section class="settings-category" aria-labelledby="settings-rubrics">
         <h2 id="settings-rubrics">Rubriques</h2>
 
-        <{{ $rowTag }} class="settings-action"
-            @if ($canOrder)
-                href="{{ \App\Filament\Pages\RubricCatalogueOrder::getUrl() }}"
-            @else
-                role="link" aria-disabled="true"
-            @endif
-        >
-            <x-filament::section
-                heading="Ordonner les rubriques"
-                heading-tag="h3"
-                description="Définissez l’ordre commun du catalogue et du menu « Ajouter une rubrique »."
-                icon="heroicon-o-bars-arrow-up"
-                compact
-            >
-                <x-slot name="afterHeader">
-                    <x-filament::icon icon="heroicon-m-chevron-right" class="settings-action-chevron" aria-hidden="true" />
-                </x-slot>
-            </x-filament::section>
-        </{{ $rowTag }}>
+        <div class="settings-actions">
+            @foreach ($settings as $setting)
+                @php($tag = $setting['url'] ? 'a' : 'div')
+                <{{ $tag }} class="settings-action"
+                    @if ($setting['url'])
+                        href="{{ $setting['url'] }}"
+                    @else
+                        role="link" aria-disabled="true"
+                    @endif
+                >
+                    <x-filament::section
+                        :heading="$setting['title']"
+                        heading-tag="h3"
+                        :description="$setting['description']"
+                        :icon="$setting['icon']"
+                        compact
+                    >
+                        <x-slot name="afterHeader">
+                            <x-filament::icon icon="heroicon-m-chevron-right" class="settings-action-chevron" aria-hidden="true" />
+                        </x-slot>
+                    </x-filament::section>
+                </{{ $tag }}>
+            @endforeach
+        </div>
     </section>
 </x-filament-panels::page>
