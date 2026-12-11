@@ -1,0 +1,73 @@
+<style>
+    .fi-page [data-rubric-status='added'],
+    .fi-page .rubric-revision-line[data-revision='added'],
+    .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status='added']) {
+        --rubric-status-color: var(--success-600);
+        --rubric-status-tint: var(--success-500);
+    }
+
+    .fi-page [data-rubric-status='deleted'],
+    .fi-page .rubric-revision-line[data-revision='deleted'],
+    .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status='deleted']) {
+        --rubric-status-color: var(--danger-600);
+        --rubric-status-tint: var(--danger-500);
+    }
+
+    .fi-page .rubric-revision-line[data-revision='modified'] {
+        --rubric-status-tint: var(--warning-500);
+    }
+
+    .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status]) {
+        background-color: color-mix(in srgb, var(--rubric-status-tint) 6%, white);
+    }
+
+    .dark .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status]) {
+        background-color: color-mix(in srgb, var(--rubric-status-tint) 12%, var(--gray-900));
+    }
+
+    .rubric-revision-title,
+    .rubric-revision-line {
+        display: inline-flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: .45rem;
+        max-inline-size: 100%;
+    }
+
+    .rubric-revision-title {
+        border-inline-start: 2px solid var(--rubric-status-color);
+        padding-inline-start: .5rem;
+    }
+
+    .rubric-revision-line {
+        padding: .25rem .5rem;
+        border-radius: .375rem;
+        background-color: color-mix(in srgb, var(--rubric-status-tint) 9%, transparent);
+    }
+
+    .tb-rubric-change[data-revision='added'] { background-color: var(--success-600); }
+    .tb-rubric-change[data-revision='modified'] { background-color: var(--warning-600); }
+
+    .rubric-revision-comparison {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: end;
+        gap: .5rem;
+        min-inline-size: 0;
+    }
+
+    .rubric-revision-comparison small {
+        display: block;
+        color: var(--gray-600);
+        font-size: .75rem;
+    }
+
+    .dark .rubric-revision-comparison small { color: var(--gray-400); }
+
+    .rubric-revision-comparison > .fi-icon {
+        inline-size: 1rem;
+        block-size: 1rem;
+        margin-block-end: .25rem;
+        color: var(--gray-500);
+    }
+</style>

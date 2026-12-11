@@ -375,23 +375,47 @@ final class PrototypeRevisions
         return null;
     }
 
+    public static function lineStatus(object $page, array $row, string $text, ?string $original = null, bool $deleted = false): ?string
+    {
+        $id = $row['_tracking_id'] ?? '';
+        if ($deleted || isset($page->revisionDeleted[$id])) {
+            return 'deleted';
+        }
+
+        $old = $page->revisionReference[$id] ?? null;
+        if ($old === null) {
+            return 'added';
+        }
+
+        $formatChanged = (bool) ($old['show_bullet'] ?? true) !== (bool) ($row['show_bullet'] ?? true);
+
+        return $original !== null && ($original !== $text || $formatChanged) ? 'modified' : null;
+    }
+
     /** Compare une ligne entière et échappe son texte avant de produire le HTML. */
     public static function line(object $page, array $row, string $text, ?string $original = null, bool $deleted = false): HtmlString
     {
-        $id = $row['_tracking_id'] ?? '';
-        $old = $page->revisionReference[$id] ?? null;
-        $deleted = $deleted || isset($page->revisionDeleted[$id]);
-        if ($deleted) {
-            return new HtmlString('<span data-revision="deleted" style="'.self::style('deleted').'">'.e($original ?? $text).'</span>');
-        }
-        if ($old === null) {
-            return new HtmlString('<span data-revision="added" style="'.self::style('added').'">'.e($text).'</span>');
-        }
-        $formatChanged = $old !== null && (bool) ($old['show_bullet'] ?? true) !== (bool) ($row['show_bullet'] ?? true);
-        if ($original !== null && ($original !== $text || $formatChanged)) {
-            return new HtmlString('<span data-revision="modified"><span style="display: block; '.self::style('deleted').'">'.e($original).'</span><span style="display: block; '.self::style('added').'">'.e($text).'</span></span>');
+        return new HtmlString(match (self::lineStatus($page, $row, $text, $original, $deleted)) {
+            'deleted' => '<span data-revision="deleted" style="'.self::style('deleted').'">'.e($original ?? $text).'</span>',
+            'added' => '<span data-revision="added" style="'.self::style('added').'">'.e($text).'</span>',
+            'modified' => '<span data-revision="modified"><span style="display: block; '.self::style('deleted').'">'.e($original).'</span><span style="display: block; '.self::style('added').'">'.e($text).'</span></span>',
+            default => e($text),
+        });
+    }
+
+    /** L'aperçu de rubrique affiche la valeur historique sans modifier le contenu de la révision. */
+    public static function rubricLine(object $page, array $row, string $text, ?string $original = null, bool $parentDeleted = false, bool $rubricAdded = false): HtmlString
+    {
+        $status = self::lineStatus($page, $row, $text, $original, $parentDeleted);
+        if ($status === null || ($status === 'added' && $rubricAdded)) {
+            return new HtmlString(e($text));
         }
 
-        return new HtmlString(e($text));
+        return new HtmlString(view('filament.pages.partials.rubric-revision-line', [
+            'status' => $status,
+            'text' => $text,
+            'original' => $original,
+            'parentDeleted' => $parentDeleted,
+        ])->render());
     }
 }

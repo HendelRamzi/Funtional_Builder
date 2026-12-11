@@ -15,7 +15,7 @@
             <li>
                 <div class="tb-condition-row">
                     <span class="tb-operator">{{ strtoupper($operator[1]) }}</span>
-                    <span>{{ \App\Filament\Support\PrototypeRevisions::line($this, $item, $item['text'] ?? '', $original, $deleted) }}</span>
+                    <span>{{ \App\Filament\Support\PrototypeRevisions::rubricLine($this, $item, $item['text'] ?? '', $original, $parentDeleted, $rubricAdded) }}</span>
                 </div>
                 @if (! empty($item['children']) && $level < 6)
                     @include('filament.pages.test-builder.condition-list', [

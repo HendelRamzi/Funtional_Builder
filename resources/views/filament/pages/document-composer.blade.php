@@ -1,5 +1,5 @@
 <x-filament-panels::page>
-    @include('filament.pages.partials.added-rubric-styles')
+    @include('filament.pages.partials.rubric-revision-styles')
     @if (method_exists($this, 'saveDocument'))
         {{-- L'avertissement porte sur le document ; les commentaires sont déjà enregistrés séparément. --}}
         <div wire:poll.60s="refreshDocumentStatus"

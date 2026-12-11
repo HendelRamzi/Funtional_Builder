@@ -3,13 +3,15 @@
     use App\Filament\Support\PrototypeRevisions;
     $content = \App\Modules\ContentConfiguration\Application\NormalizeListInput::clean($content ?? []);
     $definition = $this->rubricDefinition((int) ($rubric_id ?? 0), $_tracking_id ?? null);
-    $deleted = PrototypeRevisions::deletedId($this, $_tracking_id ?? '');
+    $rubricId = $_tracking_id ?? '';
+    $deleted = PrototypeRevisions::deletedId($this, $rubricId);
+    $rubricAdded = ! isset($this->revisionReference[$rubricId]);
 @endphp
 <div style="display: grid; gap: 1.5rem; padding: 1.25rem; line-height: 1.75; overflow-wrap: anywhere;">
     @foreach ($definition['groups'] ?? [] as $group)
         <div style="display: grid; gap: .625rem; min-width: 0;">
             @if (filled($group['label']))
-                <h4 style="font-weight: 600; line-height: 1.5;">{{ PrototypeRevisions::line($this, ['_tracking_id' => $_tracking_id ?? ''], $group['label'], deleted: $deleted) }}</h4>
+                <h4 style="font-weight: 600; line-height: 1.5;">{{ PrototypeRevisions::rubricLine($this, ['_tracking_id' => $rubricId], $group['label'], parentDeleted: $deleted, rubricAdded: true) }}</h4>
             @endif
             @foreach ($content[$group['key']] ?? [] as $block)
                 @php
@@ -17,14 +19,14 @@
                     $oldBlock = $this->revisionReference[$values['_tracking_id'] ?? ''] ?? [];
                 @endphp
                 @if ($block['type'] === 'paragraph')
-                    <p style="white-space: pre-line;">{{ PrototypeRevisions::line($this, $values, $values['text'] ?? '', $oldBlock['text'] ?? null, $deleted) }}</p>
+                    <p style="white-space: pre-line;">{{ PrototypeRevisions::rubricLine($this, $values, $values['text'] ?? '', $oldBlock['text'] ?? null, $deleted, $rubricAdded) }}</p>
                 @elseif ($group['item_format'] === 'alarms')
                     <ul style="display: grid; gap: .375rem; list-style: disc; padding-inline-start: 1.5rem;">
                         @foreach ($values['alarms'] ?? [] as $alarm)
                             @php
                                 $old = $this->revisionReference[$alarm['_tracking_id'] ?? ''] ?? null;
                             @endphp
-                            <li>{{ PrototypeRevisions::line($this, $alarm, PrototypeRevisions::alarmText($alarm, $values['unit'] ?? '%'), $old === null ? null : PrototypeRevisions::alarmText($old, $oldBlock['unit'] ?? '%'), $deleted) }}</li>
+                            <li>{{ PrototypeRevisions::rubricLine($this, $alarm, PrototypeRevisions::alarmText($alarm, $values['unit'] ?? '%'), $old === null ? null : PrototypeRevisions::alarmText($old, $oldBlock['unit'] ?? '%'), $deleted, $rubricAdded) }}</li>
                         @endforeach
                     </ul>
                 @elseif ($block['type'] === 'nested_list')
@@ -47,7 +49,7 @@
                                 $text = $structured ? PrototypeRevisions::structuredText($item, $prefix, $itemDeleted ? $position : $activeIndex) : ($item['text'] ?? '');
                                 $original = $old === null ? null : ($structured ? PrototypeRevisions::structuredText($old, $prefix, $position) : ($old['text'] ?? ''));
                             @endphp
-                            <li>{{ PrototypeRevisions::line($this, $item, $text, $original, $itemDeleted) }}</li>
+                            <li>{{ PrototypeRevisions::rubricLine($this, $item, $text, $original, $deleted, $rubricAdded) }}</li>
                         @endforeach
                     </ul>
                 @endif

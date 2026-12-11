@@ -119,7 +119,8 @@ class DocumentRevisionTrackingTest extends TestCase
             ->set("mountedActions.0.data.content.body.$block.data.alarms.$alarm.value", 5)
             ->call('callMountedAction')->assertHasNoErrors()
             ->assertSee('AH – 100 %, activada despues de 20 s.')->assertSee('AH – 5 bar, activada despues de 20 s.')
-            ->assertSee('data-revision="modified"', false);
+            ->assertSee('data-revision="modified"', false)
+            ->assertSee('Modifié')->assertSeeHtmlInOrder(['Ancienne valeur', 'AH – 100 %, activada despues de 20 s.', 'Nouvelle valeur', 'AH – 5 bar, activada despues de 20 s.']);
     }
 
     public function test_deleted_lines_keep_their_original_text_when_a_replacement_is_saved(): void
@@ -136,6 +137,7 @@ class DocumentRevisionTrackingTest extends TestCase
             ->set('mountedActions.0.data.'.$listPath.'.'.$new.'.text', 'Condition de remplacement')
             ->call('callMountedAction')->assertHasNoErrors()
             ->assertSee('data-revision="deleted"', false)->assertSee('data-revision="added"', false)
+            ->assertSee('Supprimé')->assertSee('Ajouté')
             ->assertSee('Condition de remplacement')->assertDontSee('Modification interdite')
             ->call('validateDocument')->assertHasNoErrors();
         $saved = array_values($page->get('data.'.$path.'.'.$equipment.'.rubrics.'.$rubric.'.data.content.abrir'))[0]['data']['items'];

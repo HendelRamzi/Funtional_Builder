@@ -1,6 +1,6 @@
 <x-filament-panels::page class="test-builder-page">
     @include('filament.pages.test-builder.styles')
-    @include('filament.pages.partials.added-rubric-styles')
+    @include('filament.pages.partials.rubric-revision-styles')
 
     <div class="tb-workbench"
         x-data="{{ view('filament.pages.test-builder.workspace-state')->render() }}"
@@ -45,7 +45,7 @@
                     <template x-for="rubric in equipment?.rubrics || []" :key="rubric.key">
                         <button type="button" :aria-pressed="rubricKey === rubric.key" x-on:click="selectRubric(rubric.key)">
                             <span x-text="rubric.label"></span>
-                            <span class="tb-rubric-change" x-show="rubric.changeLabel" :title="rubric.changeLabel">
+                            <span class="tb-rubric-change" :data-revision="rubric.change" x-show="rubric.changeLabel" :title="rubric.changeLabel">
                                 <span class="fi-sr-only" x-text="rubric.changeLabel"></span>
                             </span>
                         </button>

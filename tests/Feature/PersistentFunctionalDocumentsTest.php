@@ -233,7 +233,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->call('saveDocument')->assertHasNoErrors();
         $this->assertDatabaseMissing('revision_elements', ['revision_id' => $draft->id, 'element_id' => $id]);
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])
-            ->assertSee('data-revision="deleted"', false);
+            ->assertSee('data-rubric-status="deleted"', false)->assertSee('Supprimée');
         $section = array_key_first($page->get('data.sections'));
         $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
         $path = "sections.$section.data.equipments.$equipment.rubrics";

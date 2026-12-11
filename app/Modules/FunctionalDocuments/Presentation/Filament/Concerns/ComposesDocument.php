@@ -372,15 +372,14 @@ trait ComposesDocument
             return new HtmlString(e($label));
         }
 
-        $id = $state['_tracking_id'] ?? '';
-        $deleted = PrototypeRevisions::deletedId($this, $id);
-        $title = PrototypeRevisions::line($this, $state, $label, deleted: $deleted);
+        $status = PrototypeRevisions::lineStatus($this, $state, $label,
+            deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? ''));
 
-        if ($deleted || isset($this->revisionDeleted[$id]) || isset($this->revisionReference[$id])) {
-            return $title;
+        if ($status === null) {
+            return new HtmlString(e($label));
         }
 
-        return new HtmlString(view('filament.pages.partials.added-rubric-title', ['title' => $title])->render());
+        return new HtmlString(view('filament.pages.partials.rubric-revision-title', ['title' => $label, 'status' => $status])->render());
     }
 
     protected function rubricPreviewView(): string

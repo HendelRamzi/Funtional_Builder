@@ -91,7 +91,7 @@
                         || rubricRow.querySelector('.fi-fo-builder-item-preview [data-revision]')?.dataset.revision;
                     const changeLabel = ({ added: 'Ajoutée', modified: 'Modifiée', deleted: 'Supprimée' })[change];
                     const title = label?.querySelector('[data-rubric-title]') ?? label;
-                    rubrics.push({ key: rubricKey, label: title?.textContent.trim() || 'Rubrique', changeLabel });
+                    rubrics.push({ key: rubricKey, label: title?.textContent.trim() || 'Rubrique', change, changeLabel });
                 }
                 section.equipment.push({
                     key: data.documentEquipment, tag: data.tag, description: data.description,
