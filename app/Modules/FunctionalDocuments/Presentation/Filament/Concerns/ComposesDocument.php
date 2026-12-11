@@ -130,12 +130,20 @@ trait ComposesDocument
         $sections = [];
         foreach ($this->families as $family => $label) {
             $types = collect($this->configurations)->where('family', $family)->pluck('label', 'id')->all();
-            $sections[] = Block::make($family)->label(fn (?array $state): HtmlString => $state === null ? new HtmlString(e($label)) : PrototypeRevisions::line($this, $state, $label, deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')))->maxItems(PrototypeRevisions::blockLimit(...))->schema([
+            $sections[] = Block::make($family)->label(function (?array $state) use ($label): HtmlString {
+                if ($state === null) {
+                    return new HtmlString(e($label));
+                }
+
+                $title = PrototypeRevisions::line($this, $state, $label, deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? ''));
+
+                return new HtmlString('<span class="document-section-title">'.$title.'</span>');
+            })->maxItems(PrototypeRevisions::blockLimit(...))->schema([
                 PrototypeRevisions::identity(),
                 PrototypeRevisions::collection(Repeater::make('equipments')->hiddenLabel()->schema([
                     PrototypeRevisions::identity(),
-                    PrototypeRevisions::field(TextInput::make('tag')->label('Tag')->required($this->requiresCompleteContent())->live(debounce: 400)),
-                    PrototypeRevisions::field(TextInput::make('description')->label('Description')->required($this->requiresCompleteContent())->live(onBlur: true)),
+                    PrototypeRevisions::field(TextInput::make('tag')->label('Tag')->required($this->requiresCompleteContent())->live(debounce: 400), neutralText: true),
+                    PrototypeRevisions::field(TextInput::make('description')->label('Description')->required($this->requiresCompleteContent())->live(onBlur: true), neutralText: true),
                     // Le type est choisi à l'ajout et ne se modifie pas dans la carte.
                     Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($types))]),
                     $this->rubrics($family),
@@ -145,8 +153,17 @@ trait ComposesDocument
                     ->itemLabel(function (array $state, string $key): HtmlString {
                         $counts = $this->commentCounts($key, aggregate: true);
 
+                        $id = $state['_tracking_id'] ?? '';
+                        $tag = $state['tag'] ?? 'Nouvel équipement';
+                        $original = $this->revisionReference[$id]['tag'] ?? null;
+                        $deleted = PrototypeRevisions::deletedId($this, $id);
+                        $status = PrototypeRevisions::lineStatus($this, $state, $tag, $original, $deleted);
+                        $title = $status === 'added'
+                            ? view('filament.pages.partials.rubric-revision-title', ['title' => $tag, 'status' => $status, 'equipment' => true])->render()
+                            : PrototypeRevisions::line($this, $state, $tag, $original, $deleted);
+
                         return new HtmlString(
-                            '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'">'.PrototypeRevisions::line($this, $state, $state['tag'] ?? 'Nouvel équipement', $this->revisionReference[$state['_tracking_id'] ?? '']['tag'] ?? null, PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? '')).'</span>',
+                            '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'">'.$title.'</span>',
                         );
                     })
                     ->cloneable()->cloneAction(fn (Action $action): Action => $this->duplicateEquipmentAction($action))

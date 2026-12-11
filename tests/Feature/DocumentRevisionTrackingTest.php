@@ -20,7 +20,7 @@ class DocumentRevisionTrackingTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    public function test_initial_items_have_a_locked_reference_and_new_equipment_is_red_then_disappears_when_cancelled(): void
+    public function test_new_equipment_is_marked_added_then_disappears_when_cancelled(): void
     {
         [$page, $path, $equipment] = $this->example();
         $initial = $page->get('data.'.$path.'.'.$equipment);
@@ -29,8 +29,9 @@ class DocumentRevisionTrackingTest extends TestCase
         $newKey = array_key_last($page->get('data.'.$path));
         $this->assertSame($initial['equipment_type_id'], $page->get('data.'.$path.'.'.$newKey.'.equipment_type_id'));
         $page->set('data.'.$path.'.'.$newKey.'.tag', 'XV-NEW')->set('data.'.$path.'.'.$newKey.'.description', 'Nouvelle vanne')
-            ->assertSee('data-revision="added"', false)
-            ->callAction(TestAction::make('delete')->schemaComponent($path, 'form'), arguments: ['item' => $newKey]);
+            ->assertSee('data-equipment-status="added"', false)->assertSee('Ajouté')
+            ->callAction(TestAction::make('delete')->schemaComponent($path, 'form'), arguments: ['item' => $newKey])
+            ->assertDontSee('data-equipment-status="added"', false);
         $this->assertCount(1, $page->get('data.'.$path));
         $this->assertSame([], $page->get('revisionDeleted'));
     }

@@ -134,26 +134,32 @@ final class PrototypeRevisions
     }
 
     /** Ignore les règles des contenus supprimés et bloque leur saisie. */
-    public static function field(Field $field): Field
+    public static function field(Field $field, bool $neutralText = false): Field
     {
         $field->rule('exclude', fn (Field $component): bool => self::deleted($component));
         if ($field instanceof Textarea || $field instanceof TextInput) {
             $field->readOnly(fn (Field $component): bool => self::deleted($component))
-                ->extraInputAttributes(function (Field $component): array {
+                ->extraInputAttributes(function (Field $component) use ($neutralText): array {
+                    if ($neutralText) {
+                        return self::deleted($component) ? ['style' => 'text-decoration: line-through;'] : [];
+                    }
+
                     $row = data_get($component->getLivewire(), (string) str($component->getStatePath())->beforeLast('.'), []);
                     $old = $component->getLivewire()->revisionReference[$row['_tracking_id'] ?? ''] ?? null;
                     $changed = $old !== null && (string) ($old[$component->getName()] ?? '') !== (string) $component->getRawState();
 
                     return ['style' => self::style(self::deleted($component) ? 'deleted' : ($old === null || $changed ? 'added' : 'unchanged'))];
                 })
-                ->helperText(function (Field $component): ?HtmlString {
+                ->helperText(function (Field $component) use ($neutralText): ?HtmlString {
                     $row = data_get($component->getLivewire(), (string) str($component->getStatePath())->beforeLast('.'), []);
                     $original = $component->getLivewire()->revisionReference[$row['_tracking_id'] ?? ''][$component->getName()] ?? null;
                     if ($original === null || (string) $original === (string) $component->getRawState() || self::deleted($component)) {
                         return null;
                     }
 
-                    return self::line($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original);
+                    return $neutralText
+                        ? self::rubricLine($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original)
+                        : self::line($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original);
                 });
         } else {
             $field->disabled(fn (Field $component): bool => self::deleted($component))->dehydrated();

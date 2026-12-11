@@ -96,6 +96,7 @@
                 section.equipment.push({
                     key: data.documentEquipment, tag: data.tag, description: data.description,
                     open: Number(data.commentsOpen || 0), resolved: Number(data.commentsResolved || 0),
+                    added: Boolean(marker.querySelector('[data-equipment-status=added]')),
                     deleted: Boolean(marker.querySelector('[data-revision=deleted]')), rubrics,
                 });
             }

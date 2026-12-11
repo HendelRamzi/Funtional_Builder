@@ -1,5 +1,7 @@
 <style>
     .fi-page [data-rubric-status='added'],
+    .fi-page [data-equipment-status='added'],
+    .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status='added']),
     .fi-page .rubric-revision-line[data-revision='added'],
     .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status='added']) {
         --rubric-status-color: var(--success-600);
@@ -17,12 +19,33 @@
         --rubric-status-tint: var(--warning-500);
     }
 
+    .fi-page [data-equipment-status='added'].tb-editor-heading,
+    .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status='added']),
     .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status]) {
         background-color: color-mix(in srgb, var(--rubric-status-tint) 6%, white);
     }
 
+    .dark .fi-page [data-equipment-status='added'].tb-editor-heading,
+    .dark .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status='added']),
     .dark .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status]) {
         background-color: color-mix(in srgb, var(--rubric-status-tint) 12%, var(--gray-900));
+    }
+
+    .fi-page :is(.document-section-title, [data-document-equipment]) [data-revision]:not(.rubric-revision-title),
+    .fi-page [data-document-equipment] [data-revision='modified'] > span {
+        color: inherit !important;
+    }
+
+    .tb-added-equipment-title {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: .45rem;
+    }
+
+    .tb-editor-heading[data-equipment-status='added'] .tb-added-equipment-title {
+        border-inline-start: 2px solid var(--rubric-status-color);
+        padding-inline-start: .5rem;
     }
 
     .rubric-revision-title,

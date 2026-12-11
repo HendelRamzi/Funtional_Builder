@@ -16,9 +16,14 @@
             @include('filament.pages.test-builder.navigation', ['navigationId' => 'desktop'])
         </aside>
 
-        <header class="tb-editor-heading tb-card" x-ref="editorHeading" tabindex="-1">
+        <header class="tb-editor-heading tb-card" :data-equipment-status="mode === 'focused' && equipment?.added ? 'added' : null" x-ref="editorHeading" tabindex="-1">
             <div>
-                <h2 id="test-builder-structure" x-text="mode === 'document' ? 'Structure du document' : equipment ? (equipment.tag || 'Nouvel équipement') : (section?.label || 'Structure du document')">Structure du document</h2>
+                <div class="tb-added-equipment-title">
+                    <h2 id="test-builder-structure" x-text="mode === 'document' ? 'Structure du document' : equipment ? (equipment.tag || 'Nouvel équipement') : (section?.label || 'Structure du document')">Structure du document</h2>
+                    <span x-cloak x-show="mode === 'focused' && equipment?.added">
+                        <x-filament::badge color="success" size="sm">Ajouté</x-filament::badge>
+                    </span>
+                </div>
                 <p x-cloak x-show="mode === 'focused' && equipment?.description" x-text="equipment?.description"></p>
             </div>
 
