@@ -1,18 +1,66 @@
 <x-filament-panels::page>
-    <x-filament::section heading="Rubriques" icon="heroicon-o-list-bullet">
-        <div class="grid gap-3 justify-items-start">
-            @if ($this->hasRubrics())
-                <x-filament::button tag="a" :href="\App\Filament\Pages\RubricCatalogueOrder::getUrl()" icon="heroicon-o-bars-arrow-up">
-                    Ordonner les rubriques
-                </x-filament::button>
+    @php
+        $canOrder = $this->hasRubrics();
+        $rowTag = $canOrder ? 'a' : 'div';
+    @endphp
+
+    <style>
+        .settings-category > h2 {
+            margin-block-end: 1rem;
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+
+        .settings-action {
+            display: block;
+            border-radius: .75rem;
+        }
+
+        .settings-action:focus-visible {
+            outline: 2px solid var(--primary-500);
+            outline-offset: 3px;
+        }
+
+        .settings-action[aria-disabled='true'] {
+            opacity: .6;
+        }
+
+        a.settings-action:hover .fi-section {
+            background-color: color-mix(in srgb, currentColor 3%, var(--gray-50));
+        }
+
+        .dark a.settings-action:hover .fi-section {
+            background-color: var(--gray-800);
+        }
+
+        .settings-action .settings-action-chevron {
+            width: 1rem;
+            height: 1rem;
+            color: var(--gray-500);
+        }
+    </style>
+
+    <section class="settings-category" aria-labelledby="settings-rubrics">
+        <h2 id="settings-rubrics">Rubriques</h2>
+
+        <{{ $rowTag }} class="settings-action"
+            @if ($canOrder)
+                href="{{ \App\Filament\Pages\RubricCatalogueOrder::getUrl() }}"
             @else
-                <x-filament::button color="gray" disabled icon="heroicon-o-bars-arrow-up">
-                    Ordonner les rubriques
-                </x-filament::button>
+                role="link" aria-disabled="true"
             @endif
-            <p class="text-sm text-gray-600 dark:text-gray-400">
-                Définissez l’ordre commun des rubriques dans le catalogue et le menu « Ajouter une rubrique ».
-            </p>
-        </div>
-    </x-filament::section>
+        >
+            <x-filament::section
+                heading="Ordonner les rubriques"
+                heading-tag="h3"
+                description="Définissez l’ordre commun du catalogue et du menu « Ajouter une rubrique »."
+                icon="heroicon-o-bars-arrow-up"
+                compact
+            >
+                <x-slot name="afterHeader">
+                    <x-filament::icon icon="heroicon-m-chevron-right" class="settings-action-chevron" aria-hidden="true" />
+                </x-slot>
+            </x-filament::section>
+        </{{ $rowTag }}>
+    </section>
 </x-filament-panels::page>
