@@ -107,6 +107,21 @@ class DocumentRevisionTrackingTest extends TestCase
         $this->assertArrayHasKey($id, $page->get('revisionDeleted'));
     }
 
+    public function test_deleted_nested_branch_preserves_its_children_in_one_highlight(): void
+    {
+        [$page, $path, $equipment, $rubric] = $this->example();
+        $page->mountAction(TestAction::make('edit')->schemaComponent($path.'.'.$equipment.'.rubrics', 'form'), arguments: ['item' => $rubric]);
+        $block = array_key_first($page->get('mountedActions.0.data.content.abrir'));
+        $listPath = "content.abrir.$block.data.items";
+        $items = $page->get('mountedActions.0.data.'.$listPath);
+        $parent = collect($items)->search(fn (array $item): bool => ! empty(NormalizeListInput::clean($item['children'] ?? [])));
+        $child = array_values($items[$parent]['children'])[0]['text'];
+
+        $page->callAction(TestAction::make('delete')->schemaComponent($listPath, 'mountedActionSchema0'), arguments: ['item' => $parent])
+            ->call('callMountedAction')->assertHasNoErrors()
+            ->assertSeeHtmlInOrder(['class="rubric-deleted-branch"', 'Supprimé', '<del data-revision="deleted">'.e($child).'</del>']);
+    }
+
     public function test_alarm_change_compares_complete_lines_including_the_unit_and_delay(): void
     {
         [$page, $path, $equipment] = $this->example();

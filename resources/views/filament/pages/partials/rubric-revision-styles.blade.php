@@ -45,6 +45,16 @@
         background-color: color-mix(in srgb, var(--rubric-status-tint) 9%, transparent);
     }
 
+    .fi-page .rubric-deleted-branch {
+        padding: .25rem .5rem;
+        border-radius: .375rem;
+        background-color: color-mix(in srgb, var(--danger-500) 9%, transparent);
+    }
+
+    .fi-page .rubric-deleted-branch :is(.rubric-revision-line, .tb-condition-list[data-nested], .tb-condition-row > span) {
+        background-color: transparent;
+    }
+
     .tb-rubric-change[data-revision='added'] { background-color: var(--success-600); }
     .tb-rubric-change[data-revision='modified'] { background-color: var(--warning-600); }
 

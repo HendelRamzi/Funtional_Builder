@@ -10,14 +10,15 @@
             @php
                 $id = $item['_tracking_id'] ?? '';
                 $deleted = $parentDeleted || isset($this->revisionDeleted[$id]);
+                $hasChildren = ! empty($item['children']) && $level < 6;
                 $original = $this->revisionReference[$id]['text'] ?? null;
             @endphp
-            <li>
+            <li @class(['rubric-deleted-branch' => $deleted && ! $parentDeleted && $hasChildren])>
                 <div class="tb-condition-row">
                     <span class="tb-operator">{{ strtoupper($operator[1]) }}</span>
                     <span>{{ \App\Filament\Support\PrototypeRevisions::rubricLine($this, $item, $item['text'] ?? '', $original, $parentDeleted, $rubricAdded) }}</span>
                 </div>
-                @if (! empty($item['children']) && $level < 6)
+                @if ($hasChildren)
                     @include('filament.pages.test-builder.condition-list', [
                         'items' => $item['children'], 'level' => $level + 1, 'parentDeleted' => $deleted,
                     ])
