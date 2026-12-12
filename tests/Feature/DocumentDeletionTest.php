@@ -16,6 +16,7 @@ use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\RubricDefinitionVersion;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\DocumentRevisions\Pages\ListDocumentRevisions;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\EditFunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ListFunctionalDocuments;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
@@ -98,6 +99,10 @@ class DocumentDeletionTest extends TestCase
         $this->assertSame($current, $store->read($next->fresh())->toArray());
         $this->assertDatabaseHas('document_element_versions', ['id' => $version]);
         $this->assertNull($document->fresh()->current_published_revision_id);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id])
+            ->assertSet('showRevisionChanges', true);
     }
 
     public function test_deleting_the_current_publication_selects_the_previous_one_and_deleting_the_last_leaves_none(): void

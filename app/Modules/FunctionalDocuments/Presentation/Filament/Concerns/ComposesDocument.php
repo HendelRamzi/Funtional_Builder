@@ -45,6 +45,9 @@ trait ComposesDocument
 
     public array $data = [];
 
+    #[Locked]
+    public bool $showRevisionChanges = true;
+
     /** Référence et suppressions de l'essai, inaccessibles aux mises à jour du navigateur. */
     #[Locked]
     public array $revisionReference = [];

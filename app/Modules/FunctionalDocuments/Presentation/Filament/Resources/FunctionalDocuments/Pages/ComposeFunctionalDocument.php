@@ -98,6 +98,9 @@ class ComposeFunctionalDocument extends Page
         $draft = $this->draft();
         $content = app(RevisionContent::class);
         $tree = $content->read($draft)->toArray();
+        // Après suppression de la révision source, son manifeste garde son identifiant.
+        $referenceRevisionId = $draft->base_revision_id ?? $draft->initial_reference[0]['revision_id'] ?? $draft->id;
+        $this->showRevisionChanges = (int) $referenceRevisionId !== $draft->id;
         $this->savedVersion = $draft->save_version;
         $this->canEdit = $draft->status === 'draft';
         $this->families = app(GetEquipmentConfigurations::class)->families();

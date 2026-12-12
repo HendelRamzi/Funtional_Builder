@@ -59,7 +59,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $this->assertDatabaseCount('document_comment_threads', 1);
         $this->assertDatabaseHas('document_comment_threads', ['element_id' => $original['id']]);
         Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id])->assertSee('XV-102')
-            ->assertSee('data-revision="added"', false)->call('saveDocument')->assertHasNoErrors();
+            ->assertDontSeeHtml('data-revision="added"')->call('saveDocument')->assertHasNoErrors();
     }
 
     public function test_empty_automatic_rows_are_not_saved_or_recorded_as_changes(): void
@@ -140,6 +140,8 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $saved = app(SaveRevision::class)->handle($saved, $user, 1, $form, []);
         $this->assertSame($reference, $saved->initial_reference);
         $this->assertDatabaseHas('document_changes', ['revision_id' => $draft->id, 'save_version' => 2, 'operation' => 'modified', 'author_id' => $user->id]);
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])
+            ->assertSee('Modifié')->assertDontSeeHtml('data-revision="modified"')->assertDontSee('Ancienne valeur');
     }
 
     public function test_incomplete_content_is_saved_and_full_validation_reports_missing_fields(): void
@@ -178,6 +180,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id])
             ->assertSuccessful()->assertSet('data.sections', [])->assertSet('canEdit', true);
         $page->callAction(TestAction::make('add')->schemaComponent('sections', 'form'), arguments: ['block' => 'valve'])
+            ->assertDontSeeHtml('data-revision="added"')
             ->call('saveDocument')->assertHasNoErrors()->assertNotified('Brouillon enregistré');
         $this->assertDatabaseHas('revision_elements', ['revision_id' => $document->draft->id, 'family_key' => 'valve']);
 
@@ -233,7 +236,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->call('saveDocument')->assertHasNoErrors();
         $this->assertDatabaseMissing('revision_elements', ['revision_id' => $draft->id, 'element_id' => $id]);
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])
-            ->assertSee('data-rubric-status="deleted"', false)->assertSee('Supprimée');
+            ->assertDontSeeHtml(['data-rubric-status="deleted"', 'data-revision="deleted"']);
         $section = array_key_first($page->get('data.sections'));
         $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
         $path = "sections.$section.data.equipments.$equipment.rubrics";
@@ -373,7 +376,12 @@ class PersistentFunctionalDocumentsTest extends TestCase
         app(RevisionWorkflow::class)->publish($revision, $user);
         $next = app(RevisionWorkflow::class)->start($revision->document, $user);
         $this->assertFalse($next->entries()->where('element_id', $rid)->exists());
-        Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id])->assertSuccessful()->assertDontSee('data-revision="deleted"', false)->assertDontSee('data-revision="added"', false);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id])
+            ->assertSuccessful()->assertDontSeeHtml(['data-revision="deleted"', 'data-revision="added"']);
+        $section = array_key_first($page->get('data.sections'));
+        $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
+        $page->set("data.sections.$section.data.equipments.$equipment.tag", 'XV-102')
+            ->assertSeeHtml('data-revision="modified"');
     }
 
     public function test_restoring_a_section_preserves_the_equipment_added_before_its_deletion(): void

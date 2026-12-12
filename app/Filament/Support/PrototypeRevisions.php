@@ -141,6 +141,10 @@ final class PrototypeRevisions
         if ($field instanceof Textarea || $field instanceof TextInput) {
             $field->readOnly(fn (Field $component): bool => self::deleted($component))
                 ->extraInputAttributes(function (Field $component) use ($neutralText): array {
+                    if (! $component->getLivewire()->showRevisionChanges) {
+                        return [];
+                    }
+
                     if ($neutralText) {
                         return self::deleted($component) ? ['style' => 'text-decoration: line-through;'] : [];
                     }
@@ -152,6 +156,10 @@ final class PrototypeRevisions
                     return ['style' => self::style(self::deleted($component) ? 'deleted' : ($old === null || $changed ? 'added' : 'unchanged'))];
                 })
                 ->helperText(function (Field $component) use ($neutralText): ?HtmlString {
+                    if (! $component->getLivewire()->showRevisionChanges) {
+                        return null;
+                    }
+
                     $row = data_get($component->getLivewire(), (string) str($component->getStatePath())->beforeLast('.'), []);
                     $original = $component->getLivewire()->revisionReference[$row['_tracking_id'] ?? ''][$component->getName()] ?? null;
                     if ($original === null || (string) $original === (string) $component->getRawState() || self::deleted($component)) {
@@ -384,6 +392,10 @@ final class PrototypeRevisions
 
     public static function lineStatus(object $page, array $row, string $text, ?string $original = null, bool $deleted = false): ?string
     {
+        if (! $page->showRevisionChanges) {
+            return null;
+        }
+
         $id = $row['_tracking_id'] ?? '';
         if ($deleted || isset($page->revisionDeleted[$id])) {
             return 'deleted';
