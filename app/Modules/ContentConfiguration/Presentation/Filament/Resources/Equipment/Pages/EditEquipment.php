@@ -3,7 +3,6 @@
 namespace App\Modules\ContentConfiguration\Presentation\Filament\Resources\Equipment\Pages;
 
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
-use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\HandlesConfigurationValidation;
 use App\Modules\ContentConfiguration\Presentation\Filament\Resources\Equipment\EquipmentResource;
 use Filament\Resources\Pages\EditRecord;
@@ -18,8 +17,7 @@ class EditEquipment extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        $data['rubric_selection'] = $this->getRecord()->rubrics
-            ->map(fn (Rubric $rubric): array => ['rubric_id' => $rubric->id])->all();
+        $data['rubric_selection'] = $this->getRecord()->rubrics->modelKeys();
 
         return $data;
     }

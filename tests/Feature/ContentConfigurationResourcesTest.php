@@ -208,7 +208,7 @@ class ContentConfigurationResourcesTest extends TestCase
 
         Livewire::test(CreateEquipment::class)->fillForm([
             'code' => 'ValvAn', 'label' => 'Vanne analogique', 'family_code' => 'valve',
-            'rubric_selection' => [['rubric_id' => $rubrics[1]->id], ['rubric_id' => $rubrics[0]->id]],
+            'rubric_selection' => [$rubrics[1]->id, $rubrics[0]->id],
         ])->call('create')->assertHasNoFormErrors();
 
         $equipment = Equipment::where('code', 'ValvAn')->firstOrFail();
@@ -216,18 +216,20 @@ class ContentConfigurationResourcesTest extends TestCase
         $this->assertSame([$rubrics[1]->id, $rubrics[0]->id], $equipment->rubrics->modelKeys());
     }
 
-    public function test_equipment_editing_reloads_and_reorders_the_existing_selection(): void
+    public function test_equipment_editing_reloads_and_updates_the_existing_selection(): void
     {
         $this->signIn();
         $equipment = Equipment::factory()->create();
-        $rubrics = Rubric::factory()->count(2)->create();
-        app(SyncEquipmentRubrics::class)->handle($equipment, $rubrics->modelKeys());
+        $rubrics = Rubric::factory()->count(3)->create();
+        $selected = [$rubrics[1]->id, $rubrics[0]->id];
+        app(SyncEquipmentRubrics::class)->handle($equipment, $selected);
 
-        Livewire::test(EditEquipment::class, ['record' => $equipment->id])->fillForm([
-            'rubric_selection' => [['rubric_id' => $rubrics[1]->id], ['rubric_id' => $rubrics[0]->id]],
-        ])->call('save')->assertHasNoFormErrors();
+        Livewire::test(EditEquipment::class, ['record' => $equipment->id])
+            ->assertFormSet(['rubric_selection' => $selected])
+            ->fillForm(['rubric_selection' => [$rubrics[1]->id, $rubrics[2]->id]])
+            ->call('save')->assertHasNoFormErrors();
 
-        $this->assertSame([$rubrics[1]->id, $rubrics[0]->id], $equipment->fresh()->rubrics->modelKeys());
+        $this->assertSame([$rubrics[1]->id, $rubrics[2]->id], $equipment->fresh()->rubrics->modelKeys());
     }
 
     public function test_rubric_options_are_filtered_by_the_selected_family(): void
@@ -235,15 +237,15 @@ class ContentConfigurationResourcesTest extends TestCase
         $this->signIn();
         $motorOnly = app(SaveRubric::class)->handle(app(InitialRubricDefinitions::class)->all()[0]);
         $common = Rubric::factory()->create();
-        $page = Livewire::test(CreateEquipment::class)->fillForm([
-            'family_code' => 'valve', 'rubric_selection' => [['rubric_id' => null]],
-        ]);
-        $key = array_key_first($page->get('data.rubric_selection'));
+        $page = Livewire::test(CreateEquipment::class)
+            ->fillForm(['family_code' => 'motor', 'rubric_selection' => [$motorOnly->id, $common->id]])
+            ->set('data.family_code', 'valve')
+            ->assertFormSet(['rubric_selection' => [$common->id]]);
 
-        $page->assertFormFieldExists("rubric_selection.$key.rubric_id", function (Select $field) use ($motorOnly, $common): bool {
+        $page->assertFormFieldExists('rubric_selection', function (CheckboxList $field) use ($motorOnly, $common): bool {
             $options = $field->getOptions();
 
-            return isset($options[$common->id]) && ! isset($options[$motorOnly->id]);
+            return $field->getColumns('md') === 3 && isset($options[$common->id]) && ! isset($options[$motorOnly->id]);
         });
     }
 
