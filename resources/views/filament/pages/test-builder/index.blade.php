@@ -16,12 +16,15 @@
             @include('filament.pages.test-builder.navigation', ['navigationId' => 'desktop'])
         </aside>
 
-        <header class="tb-editor-heading tb-card" :data-equipment-status="mode === 'focused' && equipment?.added ? 'added' : null" x-ref="editorHeading" tabindex="-1">
+        <header class="tb-editor-heading tb-card" :data-equipment-status="mode === 'focused' ? (equipment?.deleted ? 'deleted' : (equipment?.added ? 'added' : null)) : null" x-ref="editorHeading" tabindex="-1">
             <div>
-                <div class="tb-added-equipment-title">
+                <div class="tb-equipment-title">
                     <h2 id="test-builder-structure" x-text="mode === 'document' ? 'Structure du document' : equipment ? (equipment.tag || 'Nouvel équipement') : (section?.label || 'Structure du document')">Structure du document</h2>
                     <span x-cloak x-show="mode === 'focused' && equipment?.added">
                         <x-filament::badge color="success" size="sm">Ajouté</x-filament::badge>
+                    </span>
+                    <span x-cloak x-show="mode === 'focused' && equipment?.deleted">
+                        <x-filament::badge color="danger" size="sm">Supprimé</x-filament::badge>
                     </span>
                 </div>
                 <p x-cloak x-show="mode === 'focused' && equipment?.description" x-text="equipment?.description"></p>
@@ -44,7 +47,7 @@
             </div>
         </header>
 
-        <section class="tb-editor tb-card" aria-labelledby="test-builder-structure">
+        <section class="tb-editor tb-card" aria-labelledby="test-builder-structure" :data-equipment-status="mode === 'focused' && equipment?.deleted ? 'deleted' : null">
             <div class="tb-rubric-bar" x-cloak x-show="mode === 'focused' && equipment">
                 <div class="tb-rubric-tabs" role="group" aria-label="Rubriques de l’équipement">
                     <template x-for="rubric in equipment?.rubrics || []" :key="rubric.key">

@@ -45,7 +45,8 @@ class DocumentRevisionTrackingTest extends TestCase
         $page->callAction(TestAction::make('delete')->schemaComponent($rubricsPath, 'form'), arguments: ['item' => $rubric])
             ->assertSee('data-revision="deleted"', false);
         $rubricId = $page->get('data.'.$rubricsPath.'.'.$rubric.'.data._tracking_id');
-        $page->callAction(TestAction::make('delete')->schemaComponent($path, 'form'), arguments: ['item' => $equipment]);
+        $page->callAction(TestAction::make('delete')->schemaComponent($path, 'form'), arguments: ['item' => $equipment])
+            ->assertSeeHtmlInOrder(['data-equipment-status="deleted"', '<del>XV-101</del>', 'Supprimé']);
         $this->assertCount(1, $page->get('data.'.$path));
         $this->assertSame(['open' => 1, 'resolved' => 0], $page->instance()->commentCounts($equipment, aggregate: true));
         $page->set('data.'.$path.'.'.$equipment.'.tag', 'INJECTED');
@@ -54,7 +55,7 @@ class DocumentRevisionTrackingTest extends TestCase
         $page->set('data.'.$path.'.'.$equipment.'._tracking_id', 'forged');
         $this->assertSame($initialId, $page->get('data.'.$path.'.'.$equipment.'._tracking_id'));
         $page->callAction(TestAction::make('restoreContent')->schemaComponent($path, 'form'), arguments: ['item' => $equipment])
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()->assertDontSeeHtml('data-equipment-status="deleted"');
         $this->assertCount(1, $page->get('revisionDeleted'));
         $this->assertArrayHasKey($rubricId, $page->get('revisionDeleted'));
         $page->assertActionHidden(TestAction::make('edit')->schemaComponent($rubricsPath, 'form'), arguments: ['item' => $rubric]);

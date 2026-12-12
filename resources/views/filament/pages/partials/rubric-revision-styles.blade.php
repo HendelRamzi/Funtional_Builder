@@ -9,6 +9,8 @@
     }
 
     .fi-page [data-rubric-status='deleted'],
+    .fi-page [data-equipment-status='deleted'],
+    .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status='deleted']),
     .fi-page .rubric-revision-line[data-revision='deleted'],
     .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status='deleted']) {
         --rubric-status-color: var(--danger-600);
@@ -19,14 +21,16 @@
         --rubric-status-tint: var(--warning-500);
     }
 
-    .fi-page [data-equipment-status='added'].tb-editor-heading,
-    .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status='added']),
+    .fi-page .tb-editor-heading[data-equipment-status],
+    .fi-page .tb-editor[data-equipment-status='deleted'],
+    .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status]),
     .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status]) {
         background-color: color-mix(in srgb, var(--rubric-status-tint) 6%, white);
     }
 
-    .dark .fi-page [data-equipment-status='added'].tb-editor-heading,
-    .dark .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status='added']),
+    .dark .fi-page .tb-editor-heading[data-equipment-status],
+    .dark .fi-page .tb-editor[data-equipment-status='deleted'],
+    .dark .fi-page .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header [data-equipment-status]),
     .dark .fi-page .fi-fo-builder-item:has(> .fi-fo-builder-item-header [data-rubric-status]) {
         background-color: color-mix(in srgb, var(--rubric-status-tint) 12%, var(--gray-900));
     }
@@ -36,16 +40,21 @@
         color: inherit !important;
     }
 
-    .tb-added-equipment-title {
+    .tb-equipment-title {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
         gap: .45rem;
     }
 
-    .tb-editor-heading[data-equipment-status='added'] .tb-added-equipment-title {
+    .tb-editor-heading[data-equipment-status] .tb-equipment-title {
         border-inline-start: 2px solid var(--rubric-status-color);
         padding-inline-start: .5rem;
+    }
+
+    .tb-editor-heading[data-equipment-status='deleted'] :is(h2, p),
+    .tb-editor[data-equipment-status='deleted'] .tb-rubric-tabs button > span:first-child {
+        text-decoration: line-through;
     }
 
     .rubric-revision-title,

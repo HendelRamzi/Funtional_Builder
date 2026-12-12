@@ -158,8 +158,12 @@ trait ComposesDocument
                         $original = $this->revisionReference[$id]['tag'] ?? null;
                         $deleted = PrototypeRevisions::deletedId($this, $id);
                         $status = PrototypeRevisions::lineStatus($this, $state, $tag, $original, $deleted);
-                        $title = $status === 'added'
-                            ? view('filament.pages.partials.rubric-revision-title', ['title' => $tag, 'status' => $status, 'equipment' => true])->render()
+                        $title = in_array($status, ['added', 'deleted'], true)
+                            ? view('filament.pages.partials.rubric-revision-title', [
+                                'title' => $deleted ? ($original ?? $tag) : $tag,
+                                'status' => $status,
+                                'equipment' => true,
+                            ])->render()
                             : PrototypeRevisions::line($this, $state, $tag, $original, $deleted);
 
                         return new HtmlString(
