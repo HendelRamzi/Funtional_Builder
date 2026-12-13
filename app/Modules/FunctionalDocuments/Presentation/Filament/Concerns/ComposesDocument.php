@@ -128,7 +128,7 @@ trait ComposesDocument
         }
     }
 
-    public function form(Schema $schema): Schema
+    public function form(Schema $schema, bool $showSectionsLabel = true): Schema
     {
         $sections = [];
         foreach ($this->families as $family => $label) {
@@ -209,7 +209,7 @@ trait ComposesDocument
 
         return $schema->statePath('data')->columns(1)->components([
             Group::make([
-                PrototypeRevisions::collection(Builder::make('sections')->label('Sections')->blocks($sections)->blockNumbers(false)
+                PrototypeRevisions::collection(Builder::make('sections')->label('Sections')->hiddenLabel(! $showSectionsLabel)->blocks($sections)->blockNumbers(false)
                     ->addBetweenAction(fn (Action $action): Action => $action->hidden())
                     ->collapsible()->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
                     ->reorderable(false)->minItems(1)->addActionLabel('Ajouter une section')),

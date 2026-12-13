@@ -22,6 +22,7 @@ use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Database\Seeders\DocumentBuilderDemoSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -178,7 +179,12 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->call('create')->assertHasNoErrors();
         $document = FunctionalDocument::where('title', 'Fonctionnel réel')->firstOrFail();
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id])
-            ->assertSuccessful()->assertSet('data.sections', [])->assertSet('canEdit', true);
+            ->assertSuccessful()->assertSet('data.sections', [])->assertSet('canEdit', true)
+            ->assertSeeHtml('<h1 class="fi-header-heading">Fonctionnel réel</h1>')
+            ->assertSeeInOrder(['Révision A', 'Brouillon', 'Enregistrement manuel', 'Historique', 'Métadonnées'])
+            ->assertDontSee('Édition du brouillon')
+            ->assertFormFieldExists('sections', fn (Builder $field): bool => $field->isLabelHidden())
+            ->assertActionVisible('save')->assertActionVisible('history')->assertActionVisible('metadata');
         $page->callAction(TestAction::make('add')->schemaComponent('sections', 'form'), arguments: ['block' => 'valve'])
             ->assertDontSeeHtml('data-revision="added"')
             ->call('saveDocument')->assertHasNoErrors()->assertNotified('Brouillon enregistré');
@@ -374,6 +380,10 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $rid = $tree['sections'][0]['equipments'][0]['rubrics'][0]['id'];
         $revision = app(SaveRevision::class)->handle($revision, $user, 1, $state, [$rid => true]);
         app(RevisionWorkflow::class)->publish($revision, $user);
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id])
+            ->assertSeeInOrder(['Lecture seule', 'Commentaires accessibles', 'Nouvelle révision', 'Historique', 'Métadonnées'])
+            ->assertDontSee('Consultation du brouillon')
+            ->assertActionVisible('startRevision')->assertActionHidden('save');
         $next = app(RevisionWorkflow::class)->start($revision->document, $user);
         $this->assertFalse($next->entries()->where('element_id', $rid)->exists());
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id])

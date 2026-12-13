@@ -23,8 +23,10 @@ use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
+use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Enums\Width;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -81,7 +83,6 @@ class ComposeFunctionalDocument extends Page
         $draft = $revision !== null ? $this->record->revisions()->findOrFail($revision) : ($this->record->draft()->first() ?? $this->record->currentPublishedRevision);
         abort_unless($draft, 404);
         $this->revisionId = $draft->id;
-        $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         $this->loadSavedContent();
     }
 
@@ -102,7 +103,7 @@ class ComposeFunctionalDocument extends Page
         $referenceRevisionId = $draft->base_revision_id ?? $draft->initial_reference[0]['revision_id'] ?? $draft->id;
         $this->showRevisionChanges = (int) $referenceRevisionId !== $draft->id;
         $this->savedVersion = $draft->save_version;
-        $this->canEdit = $draft->status === 'draft';
+        $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         $this->families = app(GetEquipmentConfigurations::class)->families();
         $this->configurations = app(GetEquipmentConfigurations::class)->all();
         $this->catalogueTypeIds = array_keys($this->configurations);
@@ -136,7 +137,7 @@ class ComposeFunctionalDocument extends Page
 
     public function form(Schema $schema): Schema
     {
-        return $this->composerForm($schema)->disabled(! $this->canEdit);
+        return $this->composerForm($schema, showSectionsLabel: false)->disabled(! $this->canEdit);
     }
 
     protected function requiresCompleteContent(): bool
@@ -146,7 +147,27 @@ class ComposeFunctionalDocument extends Page
 
     public function getTitle(): string|Htmlable
     {
-        return ($this->draft()->metadata_snapshot['title'] ?? $this->getRecord()->title).' — Révision '.$this->draft()->label;
+        $revision = $this->draft();
+
+        return ($revision->metadata_snapshot['title'] ?? $this->getRecord()->title).' — Révision '.$revision->label;
+    }
+
+    #[Unexposed]
+    public function getHeader(): View
+    {
+        $revision = $this->draft();
+        $title = $revision->metadata_snapshot['title'] ?? $this->getRecord()->title;
+        [$secondary, $primary] = collect($this->getCachedHeaderActions())
+            ->partition(fn (Action $action): bool => in_array($action->getName(), ['history', 'metadata'], true));
+
+        return view('filament.pages.partials.functional-document-header', [
+            'title' => $title,
+            'breadcrumbs' => filament()->hasBreadcrumbs() ? [...$this->getResourceBreadcrumbs(), $title] : [],
+            'revisionLabel' => $revision->label,
+            'canEdit' => $this->canEdit,
+            'primaryActions' => $primary->all(),
+            'secondaryActions' => $secondary->all(),
+        ]);
     }
 
     protected function availableEquipmentTypes(string $family, array $types): array
@@ -265,11 +286,11 @@ class ComposeFunctionalDocument extends Page
     {
         return [
             Action::make('save')->label('Enregistrer')->action('saveDocument')->visible(fn (): bool => $this->canEdit),
-            Action::make('publish')->label('Publier la révision')->requiresConfirmation()->action('publishRevision')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'development' && auth()->user()->can('publishDevelopment', $this->draft())),
-            Action::make('submitPublication')->label('Demander la publication')->requiresConfirmation()->action('submitPublication')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'production' && auth()->user()->can('requestPublication', $this->draft())),
-            Action::make('startRevision')->label('Nouvelle révision')->requiresConfirmation()->action('startRevision')->visible(fn (): bool => ! $this->getRecord()->draft()->exists() && auth()->user()->can('startRevision', $this->getRecord())),
-            Action::make('history')->label('Historique')->schema([Select::make('revision')->label('Révision')->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => 'Brouillon', 'submitted' => 'En attente', 'published' => 'Publiée'][$revision->status]])->all())->required()])->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
-            Action::make('metadata')->label('Métadonnées')->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
+            Action::make('publish')->label('Publier la révision')->color('gray')->outlined()->requiresConfirmation()->action('publishRevision')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'development' && auth()->user()->can('publishDevelopment', $this->draft())),
+            Action::make('submitPublication')->label('Demander la publication')->color('gray')->outlined()->requiresConfirmation()->action('submitPublication')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'production' && auth()->user()->can('requestPublication', $this->draft())),
+            Action::make('startRevision')->label('Nouvelle révision')->icon('heroicon-o-plus')->requiresConfirmation()->action('startRevision')->visible(fn (): bool => ! $this->getRecord()->draft()->exists() && auth()->user()->can('startRevision', $this->getRecord())),
+            Action::make('history')->label('Historique')->icon('heroicon-o-clock')->color('gray')->link()->schema([Select::make('revision')->label('Révision')->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => 'Brouillon', 'submitted' => 'En attente', 'published' => 'Publiée'][$revision->status]])->all())->required()])->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
+            Action::make('metadata')->label('Métadonnées')->icon('heroicon-o-circle-stack')->color('gray')->link()->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
         ];
     }
 
