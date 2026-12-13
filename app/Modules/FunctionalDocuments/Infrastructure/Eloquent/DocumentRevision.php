@@ -32,6 +32,14 @@ class DocumentRevision extends Model
         return $this->belongsTo(self::class, 'base_revision_id');
     }
 
+    public function hasComparisonReference(): bool
+    {
+        // Le manifeste d'une révision source supprimée garde l'identifiant de celle-ci.
+        $referenceId = $this->base_revision_id ?? $this->initial_reference[0]['revision_id'] ?? $this->id;
+
+        return (int) $referenceId !== $this->id;
+    }
+
     public function entries(): HasMany
     {
         return $this->hasMany(RevisionElement::class, 'revision_id')->orderBy('position')->orderBy('element_id');

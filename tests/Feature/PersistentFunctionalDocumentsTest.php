@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\DocumentBuilderDemo;
 use App\Models\User;
+use App\Modules\ContentConfiguration\Application\SyncEquipmentRubrics;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Application\DocumentComments;
@@ -231,7 +232,8 @@ class PersistentFunctionalDocumentsTest extends TestCase
     {
         [$draft, $user, $state] = $this->documentExample();
         app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
-        $reference = $draft->fresh()->initial_reference;
+        app(RevisionWorkflow::class)->publish($draft, $user);
+        $draft = app(RevisionWorkflow::class)->start($draft->document, $user);
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
         $section = array_key_first($page->get('data.sections'));
         $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
@@ -242,7 +244,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->call('saveDocument')->assertHasNoErrors();
         $this->assertDatabaseMissing('revision_elements', ['revision_id' => $draft->id, 'element_id' => $id]);
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])
-            ->assertDontSeeHtml(['data-rubric-status="deleted"', 'data-revision="deleted"']);
+            ->assertSeeHtml('data-rubric-status="deleted"');
         $section = array_key_first($page->get('data.sections'));
         $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
         $path = "sections.$section.data.equipments.$equipment.rubrics";
@@ -250,7 +252,69 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $page->callAction(TestAction::make('restoreContent')->schemaComponent($path, 'form'), arguments: ['item' => $rubric])
             ->call('saveDocument')->assertHasNoErrors()->assertDontSee('data-revision="deleted"', false);
         $this->assertDatabaseHas('revision_elements', ['revision_id' => $draft->id, 'element_id' => $id]);
-        $this->assertSame($reference, $draft->fresh()->initial_reference);
+    }
+
+    public function test_first_revision_deletes_saved_elements_immediately_and_does_not_reload_them(): void
+    {
+        [$draft, $user, $state] = $this->documentExample();
+        app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        $section = array_key_first($page->get('data.sections'));
+        $equipments = "sections.$section.data.equipments";
+        $equipment = array_key_first($page->get("data.$equipments"));
+        $rubrics = "$equipments.$equipment.rubrics";
+        $rubric = array_key_first($page->get("data.$rubrics"));
+        $rubricId = $page->get("data.$rubrics.$rubric.data._tracking_id");
+
+        $page->callAction(TestAction::make('delete')->schemaComponent($rubrics, 'form'), arguments: ['item' => $rubric])
+            ->assertSet("data.$rubrics.$rubric", null)->assertSet('revisionDeleted', [])
+            ->call('saveDocument')->assertHasNoErrors();
+        $this->assertDatabaseMissing('revision_elements', ['revision_id' => $draft->id, 'element_id' => $rubricId]);
+
+        $section = array_key_first($page->get('data.sections'));
+        $equipments = "sections.$section.data.equipments";
+        $equipment = array_key_first($page->get("data.$equipments"));
+        $page->callAction(TestAction::make('delete')->schemaComponent($equipments, 'form'), arguments: ['item' => $equipment])
+            ->assertSet("data.$equipments", [])->assertSet('revisionDeleted', [])
+            ->call('saveDocument')->assertHasNoErrors();
+
+        $section = array_key_first($page->get('data.sections'));
+        $page->assertSet("data.sections.$section.data.equipments", []);
+        $page->callAction(TestAction::make('delete')->schemaComponent('sections', 'form'), arguments: ['item' => $section])
+            ->assertSet('data.sections', [])->call('saveDocument')->assertHasNoErrors();
+
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])
+            ->assertSet('data.sections', [])->assertSet('revisionDeleted', []);
+    }
+
+    public function test_new_catalogue_rubric_can_be_added_without_reopening_the_functional(): void
+    {
+        [$draft, $user, $state] = $this->documentExample();
+        app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
+        $type = Equipment::where('code', 'VALVE_DEMO')->firstOrFail();
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        $section = array_key_first($page->get('data.sections'));
+        $equipments = "sections.$section.data.equipments";
+        $saved = array_key_first($page->get("data.$equipments"));
+        $page->callAction(TestAction::make('add')->schemaComponent($equipments, 'form'), data: ['equipment_type_id' => $type->id])
+            ->assertHasNoErrors();
+        $new = array_key_last($page->get("data.$equipments"));
+        $page->set("data.$equipments.$new.tag", 'XV-NEW');
+
+        $rubric = Rubric::factory()->create(['label' => 'Rubrique créée pendant la saisie']);
+        app(SyncEquipmentRubrics::class)->handle($type, [...$type->rubrics->modelKeys(), $rubric->id]);
+        $page->call('refreshDocumentStatus')->assertSee($rubric->label)->assertSet("data.$equipments.$new.tag", 'XV-NEW');
+        foreach ([$saved, $new] as $equipment) {
+            $page->callAction(TestAction::make('add')->schemaComponent("$equipments.$equipment.rubrics", 'form'),
+                arguments: ['block' => 'rubric_'.$rubric->id])->assertHasNoActionErrors();
+        }
+        $page->call('saveDocument')->assertHasNoErrors();
+        $rows = app(RevisionContent::class)->read($draft->fresh())->sections[0]['equipments'];
+        $this->assertCount(2, $rows);
+        foreach ($rows as $equipment) {
+            $this->assertContains($rubric->id, array_column($equipment['type']['rubrics'], 'id'));
+            $this->assertContains((string) $rubric->id, array_column($equipment['rubrics'], 'source_key'));
+        }
     }
 
     public function test_catalogue_changes_and_removal_do_not_change_the_saved_form(): void
@@ -360,6 +424,8 @@ class PersistentFunctionalDocumentsTest extends TestCase
     {
         [$revision,$user,$state] = $this->documentExample();
         $revision = app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
+        app(RevisionWorkflow::class)->publish($revision, $user);
+        $revision = app(RevisionWorkflow::class)->start($revision->document, $user);
         $content = app(RevisionContent::class);
         $tree = $content->read($revision)->toArray();
         $sid = $tree['sections'][0]['id'];
@@ -367,12 +433,12 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $rid = $tree['sections'][0]['equipments'][0]['rubrics'][0]['id'];
         $form = $content->formState($tree);
         $form['sections'][$sid]['data']['equipments'][$eid]['description'] = 'Dernière description';
-        $revision = app(SaveRevision::class)->handle($revision, $user, 1, $form, [$rid => true]);
-        $revision = app(SaveRevision::class)->handle($revision, $user, 2, $form, [$eid => true, $rid => true]);
+        $revision = app(SaveRevision::class)->handle($revision, $user, 0, $form, [$rid => true]);
+        $revision = app(SaveRevision::class)->handle($revision, $user, 1, $form, [$eid => true, $rid => true]);
         $tree = $content->read($revision)->toArray();
         $this->assertSame('Dernière description', $tree['sections'][0]['equipments'][0]['description']);
         $form = $content->formState($tree);
-        $revision = app(SaveRevision::class)->handle($revision, $user, 3, $form, [$rid => true]);
+        $revision = app(SaveRevision::class)->handle($revision, $user, 2, $form, [$rid => true]);
         $equipment = $content->read($revision)->sections[0]['equipments'][0];
         $this->assertNull($equipment['deleted_at']);
         $this->assertNotNull($equipment['rubrics'][0]['deleted_at']);
@@ -405,6 +471,8 @@ class PersistentFunctionalDocumentsTest extends TestCase
     {
         [$revision,$user,$state] = $this->documentExample();
         $revision = app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
+        app(RevisionWorkflow::class)->publish($revision, $user);
+        $revision = app(RevisionWorkflow::class)->start($revision->document, $user);
         $content = app(RevisionContent::class);
         $tree = $content->read($revision)->toArray();
         $sid = $tree['sections'][0]['id'];
@@ -415,11 +483,11 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $copy['tag'] = 'XV-NEW';
         $copy['rubrics'] = [];
         $form['sections'][$sid]['data']['equipments'][$eid] = $copy;
-        $revision = app(SaveRevision::class)->handle($revision, $user, 1, $form, []);
-        $revision = app(SaveRevision::class)->handle($revision, $user, 2, $form, [$sid => true]);
+        $revision = app(SaveRevision::class)->handle($revision, $user, 0, $form, []);
+        $revision = app(SaveRevision::class)->handle($revision, $user, 1, $form, [$sid => true]);
         $tree = $content->read($revision)->toArray();
         $this->assertContains($eid, array_column($tree['sections'][0]['equipments'], 'id'));
-        $revision = app(SaveRevision::class)->handle($revision, $user, 3, $content->formState($tree), []);
+        $revision = app(SaveRevision::class)->handle($revision, $user, 2, $content->formState($tree), []);
         $this->assertDatabaseHas('revision_elements', ['revision_id' => $revision->id, 'element_id' => $eid]);
     }
 }

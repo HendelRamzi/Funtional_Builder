@@ -26,4 +26,17 @@ final class GetEquipmentConfigurations
     {
         return EquipmentFamily::options();
     }
+
+    public function withNewRubrics(array $snapshot, ?array $current): array
+    {
+        if ($current === null || $snapshot['family'] !== $current['family']) {
+            return $snapshot;
+        }
+
+        $snapshot['rubrics'] = array_values(
+            array_column($snapshot['rubrics'], null, 'id') + array_column($current['rubrics'], null, 'id'),
+        );
+
+        return $snapshot;
+    }
 }

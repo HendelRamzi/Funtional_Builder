@@ -69,7 +69,8 @@ final class RevisionContent
                 }
             }
         }
-        $catalogue = app(GetEquipmentConfigurations::class)->all();
+        $configurations = app(GetEquipmentConfigurations::class);
+        $catalogue = $configurations->all();
         $seen = [];
         $families = [];
         $tags = [];
@@ -109,7 +110,9 @@ final class RevisionContent
                 }
                 $rubrics = [];
                 $origins = [];
-                $allowed = array_column($type['rubrics'], null, 'id');
+                $snapshotRubrics = array_column($type['rubrics'], null, 'id');
+                $availableType = $configurations->withNewRubrics($type, $catalogue[$source] ?? null);
+                $allowed = array_column($availableType['rubrics'], null, 'id');
                 $order = array_flip(array_keys($allowed));
                 foreach ($item['rubrics'] ?? [] as $rubric) {
                     $values = $rubric['data'] ?? [];
@@ -128,6 +131,7 @@ final class RevisionContent
                     $rubrics[] = ['id' => $rubricId, 'source_key' => $sourceRubric, 'definition' => $definition, 'content' => $content, ...$rubricStatus];
                 }
                 usort($rubrics, fn ($a, $b): int => ($order[$a['source_key']] ?? PHP_INT_MAX) <=> ($order[$b['source_key']] ?? PHP_INT_MAX));
+                $type['rubrics'] = array_values($snapshotRubrics + array_intersect_key($allowed, $origins));
                 $equipments[] = ['id' => $equipmentId, 'source_key' => $source, 'type' => $type, 'tag' => $tag ?: null, 'description' => $description ?: null, 'rubrics' => $rubrics, ...$equipmentStatus];
             }
             // L'ordre alphabétique reste déterministe, y compris en cas de tags provisoirement vides.
@@ -137,10 +141,10 @@ final class RevisionContent
         if ($complete) {
             $this->ensure($families !== [], 'Ajoutez au moins une section active.');
         }
-        // Un élément enregistré ne disparaît pas silencieusement d'un payload.
-        foreach ($old as $id => $node) {
-            if (! isset($seen[$id])) {
-                $this->ensure(! isset($this->index(app(RevisionStore::class)->reference($draft))[$id]), 'Un élément initial absent doit être supprimé explicitement.');
+        if ($draft->hasComparisonReference()) {
+            $reference = $this->index(app(RevisionStore::class)->reference($draft));
+            foreach (array_keys(array_diff_key($old, $seen)) as $id) {
+                $this->ensure(! isset($reference[$id]), 'Un élément initial absent doit être supprimé explicitement.');
             }
         }
 

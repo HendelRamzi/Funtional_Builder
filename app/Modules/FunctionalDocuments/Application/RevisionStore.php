@@ -20,7 +20,7 @@ final class RevisionStore
     public function read(DocumentRevision $revision, bool $withDeletions = true): DocumentContent
     {
         $tree = $this->manifestTree($revision->entries()->get()->toArray(), $revision->metadata_snapshot);
-        if ($withDeletions) {
+        if ($withDeletions && $revision->hasComparisonReference()) {
             $reference = $this->reference($revision);
             $events = $revision->changes()->where('operation', 'deleted')->get()->keyBy('element_id');
             $removedVersions = DocumentElementVersion::whereIn('id', $events->pluck('previous_version_id')->filter())->with('definition')->get()->keyBy('id');

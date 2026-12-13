@@ -94,19 +94,29 @@ class ComposeFunctionalDocument extends Page
         return $revision;
     }
 
+    public function hydrate(): void
+    {
+        $this->refreshEquipmentCatalogue();
+    }
+
+    private function refreshEquipmentCatalogue(): void
+    {
+        $this->configurations = app(GetEquipmentConfigurations::class)->all();
+        $this->catalogueTypeIds = array_keys($this->configurations);
+        foreach ($this->frozenTypes as $type) {
+            $this->configurations[$type['id']] ??= $type;
+        }
+    }
+
     private function loadSavedContent(): void
     {
         $draft = $this->draft();
         $content = app(RevisionContent::class);
         $tree = $content->read($draft)->toArray();
-        // Après suppression de la révision source, son manifeste garde son identifiant.
-        $referenceRevisionId = $draft->base_revision_id ?? $draft->initial_reference[0]['revision_id'] ?? $draft->id;
-        $this->showRevisionChanges = (int) $referenceRevisionId !== $draft->id;
+        $this->showRevisionChanges = $draft->hasComparisonReference();
         $this->savedVersion = $draft->save_version;
         $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         $this->families = app(GetEquipmentConfigurations::class)->families();
-        $this->configurations = app(GetEquipmentConfigurations::class)->all();
-        $this->catalogueTypeIds = array_keys($this->configurations);
         $this->savedTargets = array_fill_keys(array_keys($content->index($tree)), true);
         $this->equipmentCopies = [];
         $this->frozenTypes = [];
@@ -114,15 +124,17 @@ class ComposeFunctionalDocument extends Page
         foreach ($tree['sections'] as $section) {
             foreach ($section['equipments'] as $equipment) {
                 $this->frozenTypes[$equipment['id']] = $equipment['type'];
-                $this->configurations[$equipment['source_key']] ??= $equipment['type'];
                 foreach ($equipment['rubrics'] as $rubric) {
                     $this->frozenRubrics[$rubric['id']] = $rubric['definition'];
                 }
             }
         }
+        $this->refreshEquipmentCatalogue();
         $this->revisionDeleted = [];
         $this->form->fill($content->formState($tree));
-        $this->revisionReference = PrototypeRevisions::reference($content->formState(app(RevisionStore::class)->reference($draft)));
+        $this->revisionReference = $this->showRevisionChanges
+            ? PrototypeRevisions::reference($content->formState(app(RevisionStore::class)->reference($draft)))
+            : [];
         $interface = PrototypeRevisions::reference($this->data);
         foreach ($content->index($tree) as $id => $node) {
             if (($node['deleted_individually'] ?? false) && isset($interface[$id])) {
@@ -177,7 +189,10 @@ class ComposeFunctionalDocument extends Page
 
     protected function configurationForEquipment(string $id, int|string|null $source): ?array
     {
-        return $this->frozenTypes[$id] ?? $this->configurations[$source] ?? null;
+        $current = $this->configurations[$source] ?? null;
+        $snapshot = $this->frozenTypes[$id] ?? null;
+
+        return $snapshot === null ? $current : app(GetEquipmentConfigurations::class)->withNewRubrics($snapshot, $current);
     }
 
     public function rubricDefinition(int $id, ?string $trackingId = null): array

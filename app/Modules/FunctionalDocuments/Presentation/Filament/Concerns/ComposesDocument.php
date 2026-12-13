@@ -305,6 +305,7 @@ trait ComposesDocument
     private function rubrics(string $family): Builder
     {
         return PrototypeRevisions::collection(CatalogueRubricBuilder::make('rubrics')
+            ->extraAttributes(['data-document-rubric-picker' => ''])
             ->cataloguePositions(fn (): array => $this->rubricPickerPositions ??= Rubric::query()->inCatalogueOrder()
                 ->pluck('id')->values()->mapWithKeys(fn (int $id, int $index): array => ['rubric_'.$id => $index])->all())
             ->hiddenLabel()->blocks(function (Get $get) use ($family): array {

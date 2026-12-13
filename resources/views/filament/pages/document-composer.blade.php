@@ -5,6 +5,7 @@
         <div hidden wire:poll.60s="refreshDocumentStatus"
              x-data="{ baseline: JSON.stringify($wire.data), deletionBaseline: JSON.stringify($wire.revisionDeleted) }"
              x-on:document-saved.window="baseline = JSON.stringify($wire.data); deletionBaseline = JSON.stringify($wire.revisionDeleted)"
+             x-on:focus.window="$wire.refreshDocumentStatus()"
              x-on:beforeunload.window="if (baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) { $event.preventDefault(); $event.returnValue = ''; }"
              x-on:livewire:navigate.window="if ((baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) &amp;&amp; ! window.confirm('Des modifications ne sont pas enregistrées. Quitter sans sauvegarder ?')) { $event.preventDefault(); }">
         </div>
@@ -48,7 +49,11 @@
                     <x-filament::button color="gray" outlined x-on:click="query = ''">Tout afficher</x-filament::button>
                 </x-filament::section>
             </div>
-            <form wire:submit="validateDocument">
+            <form wire:submit="validateDocument"
+                @if (method_exists($this, 'saveDocument'))
+                    x-on:click="if ($event.target.closest('[data-document-rubric-picker] .fi-fo-builder-block-picker > .fi-dropdown-trigger')) $wire.refreshDocumentStatus()"
+                @endif
+            >
                 {{ $this->form }}
                 <div style="margin-top: 1.5rem;">
                     <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="validateDocument">
