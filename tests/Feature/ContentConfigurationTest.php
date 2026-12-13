@@ -48,7 +48,9 @@ class ContentConfigurationTest extends TestCase
 
     public function test_an_unused_list_proposal_does_not_block_submission(): void
     {
-        $page = Livewire::test(RubricForm::class, ['definition' => $this->definition(['bullet_list'])]);
+        $definition = $this->definition(['bullet_list']);
+        $definition['groups'][0]['required'] = false;
+        $page = Livewire::test(RubricForm::class, ['definition' => $definition]);
         $page->call('submit')->assertHasNoErrors()->assertDispatched('rubric-content-submitted',
             fn (string $event, array $params): bool => $params['content']['body'][0]['data']['items'] === []);
     }

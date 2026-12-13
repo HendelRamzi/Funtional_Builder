@@ -315,9 +315,16 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $this->get(FunctionalDocumentResource::getUrl('index'))->assertRedirect('/admin/login');
     }
 
-    public function test_the_real_builder_can_add_and_save_an_incomplete_equipment_and_rubric(): void
+    public function test_the_real_builder_can_save_an_incomplete_equipment_with_an_empty_optional_rubric(): void
     {
         [$draft, $user] = $this->documentExample();
+        $rubric = Equipment::where('code', 'VALVE_DEMO')->firstOrFail()->rubrics->first();
+        $definition = $rubric->definition;
+        foreach ($definition['groups'] as &$group) {
+            $group['required'] = false;
+        }
+        unset($group);
+        $rubric->update(['definition' => $definition]);
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
         $page->callAction(TestAction::make('add')->schemaComponent('sections', 'form'), arguments: ['block' => 'valve']);
         $section = array_key_first($page->get('data.sections'));

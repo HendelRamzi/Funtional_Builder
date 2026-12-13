@@ -3,6 +3,7 @@
 namespace App\Modules\ContentConfiguration\Presentation\Filament;
 
 use App\Filament\Support\CollapseActions;
+use App\Modules\ContentConfiguration\Application\ListGroupContent;
 use App\Modules\ContentConfiguration\Domain\BlockType;
 use App\Modules\ContentConfiguration\Domain\RubricDefinition;
 use Closure;
@@ -33,7 +34,7 @@ final class RubricFormGenerator
         $fields = [];
         foreach ($definition->groups as $group) {
             // Le compilateur garantit un unique format pour chaque groupe.
-            $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems);
+            $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems, $group['required']);
             $field = Builder::make('content.'.$group['key'])->label($group['label'] ?? 'Contenu')
                 ->hiddenLabel(blank($group['label']))
                 ->blocks([$block])->blockNumbers(false)->collapsible($group['allowed_blocks'][0] !== BlockType::NestedList->value)
@@ -44,7 +45,7 @@ final class RubricFormGenerator
                 // Le groupe possède son bloc fixe ; seuls les éléments des listes sont répétables.
                 ->default([])
                 ->afterStateHydrated(function (Builder $component, ?array $state) use ($group): void {
-                    if (! empty($state) || ! $group['required']) {
+                    if (! empty($state) || (! $group['required'] && $group['allowed_blocks'][0] === 'paragraph')) {
                         return;
                     }
                     $key = (string) Str::uuid();
@@ -54,7 +55,12 @@ final class RubricFormGenerator
                 ->addable(false)->deletable(false)->reorderable(false)->maxItems(1)
                 ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
                 ->minItems($group['required'] ? 1 : 0)
-                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($group): void {
+                ->rule(fn (Builder $component): Closure => function (string $attribute, mixed $value, Closure $fail) use ($group, $component): void {
+                    $deleted = property_exists($component->getLivewire(), 'revisionDeleted') ? $component->getLivewire()->revisionDeleted : [];
+                    if ($group['required'] && $group['allowed_blocks'][0] !== 'paragraph'
+                        && ! ListGroupContent::hasContent($value ?? [], $deleted)) {
+                        $fail('Ajoutez au moins un élément à cette liste obligatoire.');
+                    }
                     foreach ($value ?? [] as $block) {
                         if (! is_array($block) || ! in_array($block['type'] ?? null, $group['allowed_blocks'], true)) {
                             $fail('Ce format de contenu n’est pas autorisé pour ce groupe.');
@@ -85,30 +91,30 @@ final class RubricFormGenerator
     }
 
     /** Les schémas sont construits uniquement à partir du catalogue développé. */
-    private function block(BlockType $type, int $depth, int $textLimit, string $itemFormat, bool $retainedItems): Block
+    private function block(BlockType $type, int $depth, int $textLimit, string $itemFormat, bool $retainedItems, bool $required): Block
     {
         $fields = match ($type) {
             BlockType::Paragraph => [Textarea::make('text')->label('Texte')->required()->rows(4)->maxLength($textLimit)],
             BlockType::BulletList => match ($itemFormat) {
-                'alarms' => [TextInput::make('unit')->label('Unité commune aux alarmes')->default('%')->required()->maxLength(30)->live(onBlur: true), $this->alarms($retainedItems)],
-                'parameters' => [$this->structuredItems('P', $textLimit)],
-                'timers' => [$this->structuredItems('T', $textLimit)],
-                default => [$this->listItems($textLimit)],
+                'alarms' => [TextInput::make('unit')->label('Unité commune aux alarmes')->default('%')->required(fn (Get $get): bool => $required || ! empty($get('alarms')))->maxLength(30)->live(onBlur: true), $this->alarms($retainedItems)],
+                'parameters' => [$this->structuredItems('P', $textLimit, $required)],
+                'timers' => [$this->structuredItems('T', $textLimit, $required)],
+                default => [$this->listItems($textLimit, $required)],
             },
-            BlockType::NumberedList => [$this->listItems($textLimit)],
-            BlockType::NestedList => [$this->nestedItems(1, $depth, $textLimit)],
+            BlockType::NumberedList => [$this->listItems($textLimit, $required)],
+            BlockType::NestedList => [$this->nestedItems(1, $depth, $textLimit, $required)],
         };
 
         return Block::make($type->value)->label($type->label())->schema($fields);
     }
 
     /** Les codes sont recalculés par le serveur selon l'ordre propre à cette liste. */
-    private function structuredItems(string $prefix, int $textLimit): Repeater
+    private function structuredItems(string $prefix, int $textLimit, bool $required): Repeater
     {
         return Repeater::make('items')->label('Éléments')->meta('code_prefix', $prefix)->schema([
             TextInput::make('value')->label('Valeur')->required()->maxLength($textLimit),
             Textarea::make('description')->label('Description')->required()->maxLength($textLimit),
-        ])->minItems(1)->defaultItems(1)->reorderableWithButtons()
+        ])->minItems($required ? 1 : 0)->defaultItems($required ? 1 : 0)->reorderableWithButtons()
             ->mutateDehydratedStateUsing(function (array $state) use ($prefix): array {
                 $items = array_values($state);
                 foreach ($items as $index => &$item) {
@@ -120,16 +126,16 @@ final class RubricFormGenerator
             });
     }
 
-    private function listItems(int $textLimit): Repeater
+    private function listItems(int $textLimit, bool $required): Repeater
     {
         return AutomaticListItems::configure(Repeater::make('items')->label('Éléments')->schema([
             AutomaticListItems::text(TextInput::make('text')->label('Texte')->maxLength($textLimit)),
             AutomaticListItems::marker(),
-        ])->minItems(1));
+        ])->minItems($required ? 1 : 0));
     }
 
     /** Seule la profondeur configurée génère des sous-listes supplémentaires. */
-    private function nestedItems(int $level, int $depth, int $textLimit): Repeater
+    private function nestedItems(int $level, int $depth, int $textLimit, bool $required): Repeater
     {
         $text = AutomaticListItems::text(TextInput::make('text')->label('Texte de l’élément')->hiddenLabel()
             ->placeholder('Texte de l’élément')->maxLength($textLimit));
@@ -149,14 +155,14 @@ final class RubricFormGenerator
         }
         $fields = [$text, Hidden::make('show_bullet')->default(true), AutomaticListItems::marker()];
         if ($level < $depth) {
-            $fields[] = $this->nestedItems($level + 1, $depth, $textLimit);
+            $fields[] = $this->nestedItems($level + 1, $depth, $textLimit, $required);
         }
 
         return AutomaticListItems::configure(Repeater::make($level === 1 ? 'items' : 'children')->hiddenLabel()->schema($fields)
             ->extraAttributes(['class' => 'document-nested-items'.($level > 1 ? ' document-nested-children' : '')])
             ->hidden(fn (Repeater $component): bool => $level > 1 && empty($component->getRawState()))
             ->dehydratedWhenHidden()
-            ->minItems($level === 1 ? 1 : 0)
+            ->minItems($level === 1 && $required ? 1 : 0)
             ->collapsible(false)->addActionLabel($level === 1 ? 'Ajouter un élément' : 'Ajouter un sous-élément')
             ->addBetweenAction(fn (Action $action): Action => $action->hidden()));
     }

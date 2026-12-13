@@ -211,7 +211,7 @@ class ConnectedDocumentBuilderTest extends TestCase
     {
         $this->prepareExample();
         $type = Equipment::where('code', 'VALVE_DEMO')->firstOrFail();
-        $page = Livewire::test(DocumentBuilderDemo::class)->assertDontSee('<span data-rubric-title>', false);
+        $page = Livewire::test(DocumentBuilderDemo::class)->assertDontSee('data-rubric-status="added"', false);
         $section = array_key_first($page->get('data.sections'));
         $path = 'sections.'.$section.'.data.equipments';
         $page->callAction(TestAction::make('add')->schemaComponent($path, 'form'), data: ['equipment_type_id' => $type->id])->assertHasNoActionErrors();
@@ -227,7 +227,7 @@ class ConnectedDocumentBuilderTest extends TestCase
         unset($rubricData['_tracking_id']);
         $page->callAction(TestAction::make('add')->schemaComponent($path.'.'.$equipmentKey.'.rubrics', 'form'), arguments: ['block' => 'rubric_'.$first->id], data: $rubricData)
             ->assertHasNoActionErrors()
-            ->assertSee('<span data-rubric-title>', false)
+            ->assertSee('data-rubric-status="added"', false)
             ->assertSee('Ajouté');
         $this->assertCount(1, $page->get('data.'.$path.'.'.$equipmentKey.'.rubrics'));
         $this->assertDatabaseCount('equipments', 1);

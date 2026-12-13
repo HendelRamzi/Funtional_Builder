@@ -4,6 +4,7 @@ namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\ContentConfiguration\Application\ListGroupContent;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\FunctionalDocuments\Domain\DocumentContent;
@@ -200,7 +201,7 @@ final class RevisionContent
                 if ($block['type'] === 'paragraph') {
                     $values = ['text' => $this->text($data['text'] ?? null, $group['max_text_length'], $complete)];
                 } elseif ($group['item_format'] === 'alarms') {
-                    $unit = $this->text($data['unit'] ?? null, 30, $complete);
+                    $unit = $this->text($data['unit'] ?? null, 30, $complete && ($group['required'] || ListGroupContent::hasContent([$block], $deleted)));
                     $alarms = [];
                     $codes = [];
                     foreach ($data['alarms'] ?? [] as $alarm) {
@@ -223,6 +224,7 @@ final class RevisionContent
                         $alarms[] = ['id' => $alarmId, 'code' => $code, 'value' => is_numeric($value) ? $value + 0 : null, 'delay' => is_numeric($delay) ? $delay + 0 : null, ...$status];
                     }
                     $this->ensure(count($codes) <= 4, 'Quatre alarmes actives au maximum.');
+                    $this->ensure(! $complete || ! $group['required'] || $codes !== [], 'Ajoutez au moins une alarme active à la liste obligatoire.');
                     $values = ['unit' => $unit, 'alarms' => $alarms];
                 } else {
                     $values = ['items' => $this->items($data['items'] ?? [], $group, $deleted, $old, $user, $seen, $complete, $parentDeleted)];
@@ -264,7 +266,7 @@ final class RevisionContent
             }
             $result[] = ['id' => $id, ...$value, ...$status];
         }
-        if ($complete && ! $parent && $level === 1) {
+        if ($complete && $group['required'] && ! $parent && $level === 1) {
             $this->ensure($position >= 1, 'Ajoutez au moins un élément actif à la liste.');
         }
 

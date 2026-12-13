@@ -9,6 +9,9 @@
 @endphp
 <div style="display: grid; gap: 1.5rem; padding: 1.25rem; line-height: 1.75; overflow-wrap: anywhere;">
     @foreach ($definition['groups'] ?? [] as $group)
+        {{-- Un groupe facultatif vide disparaît ; les lignes barrées restent consultables. --}}
+        @continue(! $group['required'] && $group['allowed_blocks'][0] !== 'paragraph'
+            && ! \App\Modules\ContentConfiguration\Application\ListGroupContent::hasContent($content[$group['key']] ?? [], includeDeleted: true))
         <div style="display: grid; gap: .625rem; min-width: 0;">
             @if (filled($group['label']))
                 <h4 style="font-weight: 600; line-height: 1.5;">{{ PrototypeRevisions::rubricLine($this, ['_tracking_id' => $rubricId], $group['label'], parentDeleted: $deleted, rubricAdded: true) }}</h4>

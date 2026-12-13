@@ -87,7 +87,8 @@ class RubricForm
                                     ->options(['text' => 'Texte libre', 'alarms' => 'Alarmas', 'parameters' => 'Parámetros', 'timers' => 'Timers'])
                                     ->default('text')->required()->live()
                                     ->visible(fn (Get $get): bool => $get('block_type') === 'bullet_list'),
-                                Toggle::make('required')->label('Contenu obligatoire')->default(true)->live(),
+                                Toggle::make('required')->label('Contenu obligatoire')->default(true)->live()
+                                    ->helperText('Activé : la liste doit contenir au moins un élément. Désactivé : une liste vide et son sous-titre ne sont pas affichés.'),
                                 TextInput::make('max_depth')->label('Profondeur maximale')->integer()
                                     ->minValue(1)->maxValue(BlockRegistry::MAX_LIST_DEPTH)->default(2)->required()->live(debounce: 400)
                                     ->visible(fn (Get $get): bool => $get('block_type') === 'nested_list'),
