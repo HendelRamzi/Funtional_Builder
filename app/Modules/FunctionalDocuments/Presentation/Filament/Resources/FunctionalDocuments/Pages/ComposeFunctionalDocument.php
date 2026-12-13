@@ -8,6 +8,7 @@ use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\FunctionalDocuments\Application\DocumentComments;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
 use App\Modules\FunctionalDocuments\Application\RevisionStore;
+use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
@@ -74,6 +75,12 @@ class ComposeFunctionalDocument extends Page
 
     #[Locked]
     public array $catalogueTypeIds = [];
+
+    #[Locked]
+    public array $validationErrors = [];
+
+    #[Locked]
+    public array $validationWarnings = [];
 
     public function mount(int|string $record, ?int $revision = null): void
     {
@@ -143,6 +150,7 @@ class ComposeFunctionalDocument extends Page
         }
         $this->revisionDeletedLocations = PrototypeRevisions::locations($this->data, 'data', $this->revisionDeleted);
         $this->revisionModalSnapshots = [];
+        $this->validationErrors = $this->validationWarnings = [];
         $this->savedFingerprint = $this->fingerprint();
         $this->refreshComments();
     }
@@ -245,7 +253,14 @@ class ComposeFunctionalDocument extends Page
     {
         abort_unless($this->canEdit, 403);
         $this->protectRevisionDeletions();
-        app(SaveRevision::class)->handle($this->draft(), auth()->user(), $this->savedVersion, $this->data, $this->revisionDeleted, $this->equipmentCopies);
+        $this->resetValidation();
+        $report = new RevisionValidationReport;
+        try {
+            app(SaveRevision::class)->handle($this->draft(), auth()->user(), $this->savedVersion, $this->data, $this->revisionDeleted, $this->equipmentCopies, $report);
+        } finally {
+            $this->validationErrors = $report->errors;
+            $this->validationWarnings = [];
+        }
         $this->loadSavedContent();
         Notification::make()->title('Brouillon enregistré')->success()->send();
         $this->dispatch('document-saved');
@@ -253,8 +268,33 @@ class ComposeFunctionalDocument extends Page
 
     public function validateDocument(): void
     {
-        app(RevisionContent::class)->fromForm($this->draft(), $this->data, $this->revisionDeleted, auth()->user(), complete: true, copies: $this->equipmentCopies);
+        $this->resetValidation();
+        $report = new RevisionValidationReport;
+        try {
+            app(RevisionContent::class)->fromForm($this->draft(), $this->data, $this->revisionDeleted, auth()->user(), complete: true, copies: $this->equipmentCopies, report: $report);
+        } finally {
+            $this->validationErrors = $report->errors;
+            $this->validationWarnings = $report->warnings;
+        }
         Notification::make()->title('Contenu complet et valide')->success()->send();
+    }
+
+    public function locateValidationIssue(string $severity, int $index): void
+    {
+        $this->draft();
+        $issue = ($severity === 'warning' ? $this->validationWarnings : $this->validationErrors)[$index] ?? null;
+        if (! isset($issue['equipmentKey'])) {
+            return;
+        }
+
+        $rubric = $issue['rubricKey'] ?? null;
+        $openRubric = $rubric !== null && $this->canEdit
+            && data_get($this->data, $issue['rubricsPath'].'.'.$rubric) !== null;
+        if ($openRubric) {
+            $this->mountAction('edit', ['item' => $rubric], ['schemaComponent' => 'form.'.$issue['rubricsPath']]);
+        }
+
+        $this->dispatch('document-validation-focus', equipment: $issue['equipmentKey'], target: $issue['target'], modal: $openRubric);
     }
 
     public function refreshDocumentStatus(): void

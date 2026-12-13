@@ -9,14 +9,13 @@
              x-on:beforeunload.window="if (baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) { $event.preventDefault(); $event.returnValue = ''; }"
              x-on:livewire:navigate.window="if ((baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) &amp;&amp; ! window.confirm('Des modifications ne sont pas enregistrées. Quitter sans sauvegarder ?')) { $event.preventDefault(); }">
         </div>
-        @error('document')
-            <p role="alert" style="color: #dc2626;">{{ $message }}</p>
-        @enderror
     @endif
     {{-- Le filtre ne modifie jamais l'état du formulaire : les cartes restent montées. --}}
-    <div x-data="@include('filament.pages.partials.document-navigation-state')" x-on:form-validation-error.window="query = ''" class="document-workspace">
+    <div x-data="@include('filament.pages.partials.document-navigation-state')" x-on:form-validation-error.window="query = ''"
+        x-on:document-validation-focus.window="focusValidationIssue($event.detail)" class="document-workspace">
         <style>
             .document-workspace { display: grid; gap: 1.5rem; align-items: start; }
+            .document-validation-summary { grid-column: 1 / -1; }
             .document-structure { min-width: 0; }
             .document-index-desktop { display: none; }
             .document-index-list { max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 1rem; }
@@ -36,6 +35,10 @@
             }
             @media (prefers-reduced-motion: reduce) { .document-equipment-target { scroll-behavior: auto; } }
         </style>
+
+        @if (method_exists($this, 'saveDocument'))
+            @include('filament.pages.partials.document-validation-summary')
+        @endif
 
         <div class="document-index-mobile">
             <x-filament::button color="gray" outlined icon="heroicon-o-list-bullet" x-on:click="$dispatch('open-modal', { id: 'document-index-mobile' })">

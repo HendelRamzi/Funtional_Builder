@@ -81,6 +81,38 @@
             this.highlightTimer = setTimeout(() => card.classList.remove('document-equipment-highlight'), 1800);
         }));
     },
+    focusValidationIssue({ equipment, target, modal }) {
+        this.query = '';
+        this.filter();
+        const card = this.card(equipment);
+        const openParents = (element) => {
+            for (let parent = element; parent; parent = parent.parentElement) {
+                if (parent.matches('li.fi-fo-repeater-item, li.fi-fo-builder-item, .fi-section')) {
+                    parent.dispatchEvent(new CustomEvent('expand'));
+                }
+            }
+        };
+        openParents(card);
+        const selector = target ? '[data-document-validation-field=' + CSS.escape(target) + ']' : null;
+        let attempts = 0;
+        const focus = () => {
+            const scope = modal ? document.querySelector('.fi-modal-open') : card;
+            const wrapper = selector ? scope?.querySelector(selector) : scope;
+            openParents(wrapper);
+            const field = wrapper?.querySelector('input:not([type=hidden]), textarea, select, [role=combobox]')
+                ?? wrapper?.querySelector('.fi-modal-heading');
+            if (field && field.getClientRects().length) {
+                field.setAttribute('tabindex', field.getAttribute('tabindex') ?? '0');
+                field.focus();
+                field.scrollIntoView({ block: 'center' });
+            } else if (++attempts < 30) {
+                requestAnimationFrame(focus);
+            } else if (!modal) {
+                this.navigate(equipment);
+            }
+        };
+        this.$nextTick(() => requestAnimationFrame(focus));
+    },
     observeVisible() {
         this.intersection?.disconnect();
         this.intersection = new IntersectionObserver(entries => {

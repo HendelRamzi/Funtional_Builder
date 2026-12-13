@@ -13,18 +13,18 @@ final class SaveRevision
 {
     public function __construct(private RevisionContent $content, private RevisionStore $store) {}
 
-    public function handle(DocumentRevision $revision, User $user, int $version, array $state, array $deleted, array $copies = []): DocumentRevision
+    public function handle(DocumentRevision $revision, User $user, int $version, array $state, array $deleted, array $copies = [], ?RevisionValidationReport $report = null): DocumentRevision
     {
         Gate::forUser($user)->authorize('update', $revision->fresh());
 
-        return DB::transaction(function () use ($revision, $user, $version, $state, $deleted, $copies): DocumentRevision {
+        return DB::transaction(function () use ($revision, $user, $version, $state, $deleted, $copies, $report): DocumentRevision {
             $changed = DocumentRevision::whereKey($revision->id)->where('status', 'draft')->where('save_version', $version)->update(['save_version' => $version + 1]);
             if ($changed !== 1) {
                 throw ValidationException::withMessages(['document' => 'Cette revision a change ou est en lecture seule. Votre saisie est conservee.']);
             }
             $revision = $revision->fresh();
             $old = $this->content->index($this->store->read($revision)->toArray());
-            $tree = $this->content->fromForm($revision, $state, $deleted, $user, copies: $copies)->toArray();
+            $tree = $this->content->fromForm($revision, $state, $deleted, $user, copies: $copies, report: $report)->toArray();
             foreach ($this->content->index($tree) as $id => $node) {
                 if (($node['deleted_at'] ?? null) && ($old[$id]['deleted_at'] ?? null)) {
                     foreach (['text', 'value', 'description', 'show_bullet', 'delay', 'tag', 'code', 'unit'] as $field) {

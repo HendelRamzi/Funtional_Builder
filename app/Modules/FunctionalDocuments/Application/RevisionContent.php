@@ -23,14 +23,17 @@ final class RevisionContent
 
     private array $parents = [];
 
+    private RevisionValidationReport $validation;
+
     public function read(DocumentRevision $draft): DocumentContent
     {
         return app(RevisionStore::class)->read($draft);
     }
 
     /** Le schéma des éléments déjà enregistrés vient de leur snapshot, jamais du catalogue courant. */
-    public function fromForm(DocumentRevision $draft, array $state, array $deleted, User $user, bool $complete = false, array $copies = []): DocumentContent
+    public function fromForm(DocumentRevision $draft, array $state, array $deleted, User $user, bool $complete = false, array $copies = [], ?RevisionValidationReport $report = null): DocumentContent
     {
+        $this->validation = $report ?? new RevisionValidationReport;
         $state = NormalizeListInput::clean($state);
         Validator::make($state, [
             'sections' => ['present', 'array'], 'sections.*' => ['array'],
@@ -75,7 +78,7 @@ final class RevisionContent
         $families = [];
         $tags = [];
         $sections = [];
-        foreach ($state['sections'] ?? [] as $section) {
+        foreach ($state['sections'] ?? [] as $sectionKey => $section) {
             $data = $section['data'] ?? [];
             $id = $this->identity($data, $draft, $seen, 'section');
             $family = $section['type'] ?? '';
@@ -87,7 +90,7 @@ final class RevisionContent
                 $families[$family] = true;
             }
             $equipments = [];
-            foreach ($data['equipments'] ?? [] as $item) {
+            foreach ($data['equipments'] ?? [] as $equipmentKey => $item) {
                 $equipmentId = $this->identity($item, $draft, $seen, 'equipment', 'section_id', $id);
                 $source = (string) ($item['equipment_type_id'] ?? '');
                 $copied = $old[$copies[$equipmentId] ?? ''] ?? null;
@@ -97,13 +100,23 @@ final class RevisionContent
                 $equipmentStatus = $this->deletion($equipmentId, $deleted, $old, $user, (bool) $status['deleted_at']);
                 $tag = trim((string) ($item['tag'] ?? ''));
                 $description = (string) ($item['description'] ?? '');
-                $this->ensure(mb_strlen($tag) <= 255 && mb_strlen($description) <= 20000, 'Tag ou description trop long.');
+                $equipmentContext = [
+                    'tag' => $tag !== '' ? $tag : 'Équipement sans tag',
+                    'equipmentId' => $equipmentId, 'equipmentKey' => (string) $equipmentKey,
+                    'rubricsPath' => "sections.$sectionKey.data.equipments.$equipmentKey.rubrics",
+                ];
+                $this->validation->context = $equipmentContext;
+                $this->validation->check(mb_strlen($tag) <= 255, 'Tag trop long.', 'tag', 'Tag');
+                $this->validation->check(mb_strlen($description) <= 20000, 'Description trop longue.', 'description', 'Description');
                 if (! $equipmentStatus['deleted_at']) {
                     if ($complete) {
-                        $this->ensure($tag !== '' && trim($description) !== '', 'Renseignez le tag et la description de chaque équipement.');
+                        $this->validation->check($tag !== '', 'Le tag est obligatoire.', 'tag', 'Tag');
+                        if (blank($description)) {
+                            $this->validation->warn('Non renseignée (facultatif).', 'description', 'Description');
+                        }
                     }
                     $normalized = mb_strtolower($tag);
-                    $this->ensure($tag === '' || ! isset($tags[$normalized]), 'Ce tag est déjà utilisé.');
+                    $this->validation->check($tag === '' || ! isset($tags[$normalized]), 'Ce tag est déjà utilisé.', 'tag', 'Tag');
                     if ($tag !== '') {
                         $tags[$normalized] = true;
                     }
@@ -114,7 +127,7 @@ final class RevisionContent
                 $availableType = $configurations->withNewRubrics($type, $catalogue[$source] ?? null);
                 $allowed = array_column($availableType['rubrics'], null, 'id');
                 $order = array_flip(array_keys($allowed));
-                foreach ($item['rubrics'] ?? [] as $rubric) {
+                foreach ($item['rubrics'] ?? [] as $rubricKey => $rubric) {
                     $values = $rubric['data'] ?? [];
                     $rubricId = $this->identity($values, $draft, $seen, 'rubric', 'equipment_id', $equipmentId);
                     $sourceRubric = (string) Str::after($rubric['type'] ?? '', 'rubric_');
@@ -127,6 +140,9 @@ final class RevisionContent
                         $this->ensure(! isset($origins[$sourceRubric]), 'Une seule occurrence active de la rubrique est autorisée.');
                         $origins[$sourceRubric] = true;
                     }
+                    $this->validation->context = [
+                        ...$equipmentContext, 'rubric' => $definition['label'], 'rubricKey' => (string) $rubricKey,
+                    ];
                     $content = $this->groups($values['content'] ?? [], $definition, $deleted, $old, $user, $seen, $complete && ! $rubricStatus['deleted_at'], (bool) $rubricStatus['deleted_at']);
                     $rubrics[] = ['id' => $rubricId, 'source_key' => $sourceRubric, 'definition' => $definition, 'content' => $content, ...$rubricStatus];
                 }
@@ -138,8 +154,9 @@ final class RevisionContent
             usort($equipments, fn ($a, $b): int => strnatcasecmp($a['tag'] ?? '', $b['tag'] ?? '') ?: strcmp($a['id'], $b['id']));
             $sections[] = ['id' => $id, 'family' => $family, 'label' => $old[$id]['label'] ?? EquipmentFamily::options()[$family], 'equipments' => $equipments, ...$status];
         }
+        $this->validation->context = [];
         if ($complete) {
-            $this->ensure($families !== [], 'Ajoutez au moins une section active.');
+            $this->validation->check($families !== [], 'Ajoutez au moins une section active.');
         }
         if ($draft->hasComparisonReference()) {
             $reference = $this->index(app(RevisionStore::class)->reference($draft));
@@ -147,6 +164,8 @@ final class RevisionContent
                 $this->ensure(! isset($reference[$id]), 'Un élément initial absent doit être supprimé explicitement.');
             }
         }
+
+        $this->validation->throwIfInvalid();
 
         return new DocumentContent($sections, metadata: $this->metadata($draft));
     }
@@ -197,15 +216,24 @@ final class RevisionContent
         $this->ensure(array_diff(array_keys($content), $keys) === [], 'Groupe de contenu inconnu.');
         foreach ($definition['groups'] as $group) {
             $blocks = array_values($content[$group['key']] ?? []);
-            $this->ensure(count($blocks) <= 1 && (! $complete || ! $group['required'] || count($blocks) === 1), 'La structure du groupe doit être respectée.');
+            $this->ensure(count($blocks) <= 1, 'La structure du groupe doit être respectée.');
+            $paragraph = $group['allowed_blocks'][0] === 'paragraph';
+            if ($complete && ! $group['required']
+                && ($paragraph ? blank($blocks[0]['data']['text'] ?? null) : ! ListGroupContent::hasContent($blocks, $deleted))) {
+                $row = $paragraph ? ($blocks[0]['data']['_tracking_id'] ?? null) : null;
+                $this->validation->warn('Non renseigné (facultatif).', $row !== null ? 'text' : null,
+                    $group['label'] ?? 'Contenu', $row);
+            }
+            $this->validation->check(! $complete || ! $group['required'] || count($blocks) === 1,
+                'Renseignez le contenu de ce groupe.', label: $group['label'] ?? 'Contenu');
             foreach ($blocks as $block) {
                 $this->ensure(($block['type'] ?? '') === $group['allowed_blocks'][0], 'Format de bloc non autorisé.');
                 $data = $block['data'] ?? [];
                 $id = $this->identity($data, new DocumentRevision, $seen);
-                if ($block['type'] === 'paragraph') {
-                    $values = ['text' => $this->text($data['text'] ?? null, $group['max_text_length'], $complete)];
+                if ($paragraph) {
+                    $values = ['text' => $this->text($data['text'] ?? null, $group['max_text_length'], $complete && $group['required'], 'text', 'Texte', $id)];
                 } elseif ($group['item_format'] === 'alarms') {
-                    $unit = $this->text($data['unit'] ?? null, 30, $complete && ($group['required'] || ListGroupContent::hasContent([$block], $deleted)));
+                    $unit = $this->text($data['unit'] ?? null, 30, $complete && ($group['required'] || ListGroupContent::hasContent([$block], $deleted)), 'unit', 'Unité', $id);
                     $alarms = [];
                     $codes = [];
                     foreach ($data['alarms'] ?? [] as $alarm) {
@@ -215,20 +243,20 @@ final class RevisionContent
                         $code = $alarm['code'] ?? null;
                         $value = $alarm['value'] ?? null;
                         $delay = ($alarm['delay_enabled'] ?? filled($alarm['delay'] ?? null)) ? ($alarm['delay'] ?? null) : null;
-                        $this->ensure(! $active || $code === null || in_array($code, ['AH', 'AL', 'WH', 'WL'], true), 'Code d’alarme invalide.');
-                        $this->ensure(! $active || $code === null || ! isset($codes[$code]), 'Code d’alarme dupliqué.');
-                        if ($active && $code !== null) {
+                        $validCode = in_array($code, ['AH', 'AL', 'WH', 'WL'], true);
+                        $this->validation->check(! $active || ($code === null ? ! $complete : $validCode), 'Choisissez un type d’alarme valide.', 'code', 'Type', $alarmId);
+                        if ($active && $validCode) {
+                            $this->validation->check(! isset($codes[$code]), 'Code d’alarme dupliqué.', 'code', 'Type', $alarmId);
                             $codes[$code] = true;
                         }
-                        $this->ensure(! $active || blank($value) || is_numeric($value), 'La valeur d’alarme doit être numérique.');
-                        $this->ensure(! $active || blank($delay) || (is_numeric($delay) && $delay >= 1), 'Le retard doit être supérieur ou égal à 1 s.');
-                        if ($complete && $active) {
-                            $this->ensure(filled($code) && filled($value), 'Complétez les alarmes.');
-                        }
+                        $this->validation->check(! $active || (blank($value) ? ! $complete : is_numeric($value)),
+                            'La valeur d’alarme doit être numérique.', 'value', 'Valeur', $alarmId);
+                        $this->validation->check(! $active || blank($delay) || (is_numeric($delay) && $delay >= 1),
+                            'Le retard doit être supérieur ou égal à 1 s.', 'delay', 'Durée du retard', $alarmId);
                         $alarms[] = ['id' => $alarmId, 'code' => $code, 'value' => is_numeric($value) ? $value + 0 : null, 'delay' => is_numeric($delay) ? $delay + 0 : null, ...$status];
                     }
-                    $this->ensure(count($codes) <= 4, 'Quatre alarmes actives au maximum.');
-                    $this->ensure(! $complete || ! $group['required'] || $codes !== [], 'Ajoutez au moins une alarme active à la liste obligatoire.');
+                    $this->validation->check(! $complete || ! $group['required'] || $codes !== [],
+                        'Ajoutez au moins une alarme active à la liste obligatoire.', label: $group['label'] ?? 'Alarmes');
                     $values = ['unit' => $unit, 'alarms' => $alarms];
                 } else {
                     $values = ['items' => $this->items($data['items'] ?? [], $group, $deleted, $old, $user, $seen, $complete, $parentDeleted)];
@@ -256,10 +284,10 @@ final class RevisionContent
             $required = $complete && $active;
             if (in_array($group['item_format'], ['parameters', 'timers'], true)) {
                 $value = ['code' => ! $active && isset($old[$id]['code']) ? $old[$id]['code'] : ($group['item_format'] === 'parameters' ? 'P' : 'T').str_pad((string) $position, 2, '0', STR_PAD_LEFT),
-                    'value' => $this->text($item['value'] ?? null, $group['max_text_length'], $required),
-                    'description' => $this->text($item['description'] ?? null, $group['max_text_length'], $required)];
+                    'value' => $this->text($item['value'] ?? null, $group['max_text_length'], $required, 'value', 'Valeur', $id),
+                    'description' => $this->text($item['description'] ?? null, $group['max_text_length'], $required, 'description', 'Description', $id)];
             } else {
-                $value = ['text' => $this->text($item['text'] ?? null, $group['max_text_length'], $required)];
+                $value = ['text' => $this->text($item['text'] ?? null, $group['max_text_length'], $required, 'text', 'Texte', $id)];
                 if ($nested) {
                     $value['show_bullet'] = (bool) ($item['show_bullet'] ?? true);
                 }
@@ -271,18 +299,22 @@ final class RevisionContent
             $result[] = ['id' => $id, ...$value, ...$status];
         }
         if ($complete && $group['required'] && ! $parent && $level === 1) {
-            $this->ensure($position >= 1, 'Ajoutez au moins un élément actif à la liste.');
+            $this->validation->check($position >= 1, 'Ajoutez au moins un élément actif à la liste.', label: $group['label'] ?? 'Éléments');
         }
 
         return $result;
     }
 
-    private function text(mixed $value, int $limit, bool $required): ?string
+    private function text(mixed $value, int $limit, bool $required, string $field, string $label, string $row): ?string
     {
-        $this->ensure($value === null || is_string($value), 'Valeur textuelle attendue.');
-        $this->ensure(mb_strlen($value ?? '') <= $limit && (! $required || filled($value)), 'Texte manquant ou trop long.');
+        $this->validation->check($value === null || is_string($value), 'Valeur textuelle attendue.', $field, $label, $row);
+        $text = is_string($value) ? $value : null;
+        if ($value === $text) {
+            $this->validation->check(mb_strlen($text ?? '') <= $limit && (! $required || filled($text)),
+                'Texte manquant ou trop long.', $field, $label, $row);
+        }
 
-        return $value;
+        return $text;
     }
 
     private function ensure(bool $condition, string $message): void

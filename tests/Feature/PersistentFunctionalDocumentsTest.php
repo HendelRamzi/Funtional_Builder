@@ -404,6 +404,42 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $page->call('validateDocument')->assertHasErrors(['document']);
     }
 
+    public function test_validation_lists_contextual_errors_and_nonblocking_empty_descriptions(): void
+    {
+        [$draft, $user, $state] = $this->documentExample();
+        app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        $section = array_key_first($page->get('data.sections'));
+        $equipmentKey = array_key_first($page->get("data.sections.$section.data.equipments"));
+        $equipment = "data.sections.$section.data.equipments.$equipmentKey";
+        $rubric = array_key_last($page->get("$equipment.rubrics"));
+        $group = "$equipment.rubrics.$rubric.data.content.body";
+        $block = array_key_first($page->get($group));
+        $alarms = "$group.$block.data.alarms";
+        [$first, $second] = array_keys($page->get($alarms));
+        $firstId = $page->get("$alarms.$first._tracking_id");
+
+        $page->set("$equipment.description", '')
+            ->set("$alarms.$first.value", 'abc')->set("$alarms.$second.value", 'def')
+            ->call('validateDocument')->assertHasErrors(['document'])
+            ->assertSee('2 erreurs à corriger')->assertSee('XV-101 · Alarmas / Valeur')
+            ->assertSee('1 champ facultatif vide')->assertSee('XV-101 · Description')
+            ->call('locateValidationIssue', 'error', 0)
+            ->assertSet('mountedActions.0.name', 'edit')
+            ->assertDispatched('document-validation-focus', equipment: $equipmentKey, target: $firstId.':value', modal: true);
+        $this->assertStringContainsString('data-document-validation-field="'.$firstId.':value"', $page->getMountedActionModalHtml());
+        $page->call('unmountAction');
+
+        $page->set("$alarms.$second.value", 15)->call('validateDocument')
+            ->assertHasErrors(['document'])->assertSee('1 erreur à corriger');
+
+        $page->set("$alarms.$first.value", 100)->call('validateDocument')
+            ->assertHasNoErrors()->assertDontSee('erreur à corriger')
+            ->assertSee('1 champ facultatif vide')->assertNotified('Contenu complet et valide');
+        $page->call('saveDocument')->assertHasNoErrors();
+        $this->assertNull(app(RevisionContent::class)->read($draft->fresh())->sections[0]['equipments'][0]['description']);
+    }
+
     public function test_full_rubrics_are_shared_when_a_new_revision_has_no_content_changes(): void
     {
         [$revision,$user,$state] = $this->documentExample();

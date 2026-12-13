@@ -12,6 +12,7 @@ use App\Modules\ContentConfiguration\Presentation\Filament\Resources\Rubrics\Pag
 use App\Modules\ContentConfiguration\Presentation\Filament\Resources\Rubrics\Pages\EditRubric;
 use App\Modules\ContentConfiguration\Presentation\Livewire\RubricForm;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
+use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
@@ -121,8 +122,10 @@ class OptionalRubricContentTest extends TestCase
     public function test_complete_server_validation_accepts_an_empty_optional_group(): void
     {
         [$revision, $actor, $state] = $this->documentExample(false);
-        $tree = app(RevisionContent::class)->fromForm($revision, $state, [], $actor, complete: true);
+        $report = new RevisionValidationReport;
+        $tree = app(RevisionContent::class)->fromForm($revision, $state, [], $actor, complete: true, report: $report);
         $this->assertSame([], $tree->sections[0]['equipments'][0]['rubrics'][0]['content']['paro'][0]['data']['items']);
+        $this->assertSame(['Paro (OR)'], array_column($report->warnings, 'label'));
     }
 
     public function test_an_optional_alarm_group_without_rows_does_not_require_a_unit(): void

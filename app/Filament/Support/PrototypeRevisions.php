@@ -138,6 +138,12 @@ final class PrototypeRevisions
     public static function field(Field $field, bool $neutralText = false): Field
     {
         $field->rule('exclude', fn (Field $component): bool => self::deleted($component));
+        $field->extraAttributes(function (Field $component): array {
+            $rowPath = (string) str($component->getStatePath())->beforeLast('.');
+            $id = data_get($component->getLivewire(), $rowPath.'._tracking_id');
+
+            return $id ? ['data-document-validation-field' => $id.':'.$component->getName()] : [];
+        }, merge: true);
         if ($field instanceof Textarea || $field instanceof TextInput) {
             $field->readOnly(fn (Field $component): bool => self::deleted($component))
                 ->extraInputAttributes(function (Field $component) use ($neutralText): array {
