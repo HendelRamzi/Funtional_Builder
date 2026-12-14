@@ -68,10 +68,20 @@ class AuthorizationWorkflowTest extends TestCase
     {
         [$manager,$engineer,$project,$document] = $this->documentExample();
         $revision = app(SaveRevision::class)->handle($document->draft, $engineer, 0, ['sections' => []], []);
-        app(RevisionWorkflow::class)->publish($revision, $engineer);
+        app(RevisionWorkflow::class)->publish($revision, $engineer, publicationComment: 'Révision validée.');
         app(StartProduction::class)->handle($project, $manager);
         $revision = app(RevisionWorkflow::class)->start($document, $engineer);
-        $request = app(RevisionWorkflow::class)->submit($revision, $engineer);
+        $this->actingAs($engineer);
+        $composer = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id]);
+        $composer->callAction('submitPublication', data: ['publication_comment' => ''])
+            ->assertHasFormErrors(['publication_comment' => 'required']);
+        $this->assertSame('draft', $revision->fresh()->status);
+
+        $composer->fillForm(['publication_comment' => 'Vérification des sécurités terminée.'])
+            ->callMountedAction()->assertHasNoErrors();
+        $request = WorkflowRequest::where('subject_id', $revision->id)->firstOrFail();
+        $this->assertSame('Vérification des sécurités terminée.', $request->message);
+        $this->assertNull($revision->fresh()->publication_comment);
         $this->assertSame($manager->id, $request->assignee_id);
         foreach ([$engineer, User::factory()->projectManager()->create()] as $unauthorized) {
             try {
@@ -84,6 +94,7 @@ class AuthorizationWorkflowTest extends TestCase
         app(RequestWorkflow::class)->decide($request, $manager, 'approved');
         $this->assertSame('published', $revision->fresh()->status);
         $this->assertSame('1', $document->fresh()->currentPublishedRevision->label);
+        $this->assertSame('Vérification des sécurités terminée.', $revision->fresh()->publication_comment);
     }
 
     public function test_engineers_cannot_bypass_production_permissions_using_internal_publication_flags(): void
@@ -144,7 +155,7 @@ class AuthorizationWorkflowTest extends TestCase
         [$manager,$engineer,$project,$document] = $this->documentExample();
         app(StartProduction::class)->handle($project, $manager);
         $revision = app(RevisionWorkflow::class)->start($document, $engineer);
-        $request = app(RevisionWorkflow::class)->submit($revision, $engineer);
+        $request = app(RevisionWorkflow::class)->submit($revision, $engineer, 'Révision prête à publier.');
         try {
             app(RequestWorkflow::class)->decide($request, $manager, 'cancelled');
             $this->fail('Retrait reserve a l auteur.');
@@ -160,7 +171,7 @@ class AuthorizationWorkflowTest extends TestCase
         [$manager,$engineer,$project,$document] = $this->documentExample();
         app(StartProduction::class)->handle($project, $manager);
         $revision = app(RevisionWorkflow::class)->start($document, $engineer);
-        $request = app(RevisionWorkflow::class)->submit($revision, $engineer);
+        $request = app(RevisionWorkflow::class)->submit($revision, $engineer, 'Révision prête à publier.');
         app(AssignDocumentEngineers::class)->handle($document, $manager, []);
         $this->assertFalse($engineer->can('view', $request));
         $this->assertSame(0, app(AccessScope::class)->requests(WorkflowRequest::query(), $engineer)->count());

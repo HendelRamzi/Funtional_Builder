@@ -14,6 +14,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
@@ -67,6 +68,15 @@ class DocumentRevisionResource extends Resource
         ])->recordUrl(fn (DocumentRevision $record): string => static::composerUrl($record))
             ->recordActions([
                 Action::make('open')->label('Ouvrir')->icon(Heroicon::ArrowTopRightOnSquare)->url(fn (DocumentRevision $record): string => static::composerUrl($record)),
+                Action::make('motivos')->label('Motivos')->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
+                    ->visible(fn (DocumentRevision $record): bool => $record->status === 'published' && filled($record->publication_comment))
+                    ->authorize('view')
+                    ->modalHeading(fn (DocumentRevision $record): string => 'Motivos — Révision '.$record->label)
+                    ->modalContent(fn (DocumentRevision $record): View => view('filament.pages.partials.revision-publication-comment', [
+                        'comment' => $record->publication_comment,
+                    ]))
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Fermer'),
                 DeleteAction::make()
                     ->recordTitle(fn (DocumentRevision $record): string => $record->document->title.' — Révision '.$record->label)
                     ->modalDescription('Suppression définitive de cette révision et de ses commentaires. Les autres révisions sont conservées.')

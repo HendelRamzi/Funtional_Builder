@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\FunctionalSectionSettings;
+use App\Filament\Pages\FunctionalSettings;
 use App\Filament\Pages\Settings;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
@@ -30,13 +31,17 @@ class FunctionalSectionSettingsTest extends TestCase
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs(User::factory()->engineer()->create());
-        Livewire::test(Settings::class)->assertSee(FunctionalSectionSettings::getUrl(), false);
-        $page = Livewire::test(FunctionalSectionSettings::class);
+        Livewire::test(Settings::class)->assertSee(FunctionalSettings::getUrl(), false);
+        $settings = Livewire::test(FunctionalSettings::class)
+            ->assertSee('Modifier les sections')
+            ->assertSee(FunctionalSectionSettings::getUrl(), false);
         $this->assertSame(
-            [Settings::getUrl(), FunctionalSectionSettings::getUrl()],
-            array_map(fn (NavigationItem $item): ?string => $item->getUrl(), $page->instance()->getSubNavigation()),
+            [Settings::getUrl(), FunctionalSettings::getUrl()],
+            array_map(fn (NavigationItem $item): ?string => $item->getUrl(), $settings->instance()->getSubNavigation()),
         );
-        $page->assertSeeInOrder(['Valves', 'Moteurs', 'Controladores', 'Indicadores', 'Otros'])
+        $page = Livewire::test(FunctionalSectionSettings::class)
+            ->assertActionHasUrl('back', FunctionalSettings::getUrl())
+            ->assertSeeInOrder(['Valves', 'Moteurs', 'Controladores', 'Indicadores', 'Otros'])
             ->callTableAction('create', data: ['label' => 'Otros'])->assertHasFormErrors(['label' => 'unique']);
 
         $page->fillForm(['label' => ' Sécurité '])->callMountedTableAction()->assertHasNoErrors();
@@ -62,6 +67,7 @@ class FunctionalSectionSettingsTest extends TestCase
     {
         $this->actingAs(User::factory()->projectManager()->create());
 
+        $this->get(FunctionalSettings::getUrl(panel: 'admin'))->assertForbidden();
         $this->get(FunctionalSectionSettings::getUrl(panel: 'admin'))->assertForbidden();
     }
 
@@ -96,7 +102,7 @@ class FunctionalSectionSettingsTest extends TestCase
         $content = app(RevisionContent::class);
         $savedSection = $content->read($revision->fresh())->sections[0];
         $this->assertSame(['motor-01', 'valve-01'], array_column($savedSection['equipments'], 'tag'));
-        $workflow->publish($revision, $admin);
+        $workflow->publish($revision, $admin, publicationComment: 'Révision validée.');
 
         $section->update(['label' => 'Servicios']);
         $draft = $workflow->start($document, $admin);

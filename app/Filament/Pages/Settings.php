@@ -29,7 +29,7 @@ class Settings extends Page
     #[Unexposed]
     public static function getNavigationItemActiveRoutePattern(): array
     {
-        return [Settings::getRouteName(), FunctionalSectionSettings::getRouteName()];
+        return [Settings::getRouteName(), FunctionalSettings::getRouteName(), FunctionalSectionSettings::getRouteName()];
     }
 
     #[Unexposed]
@@ -42,13 +42,29 @@ class Settings extends Page
                 ->isActiveWhen(fn (): bool => static::class === self::class),
             NavigationItem::make('Functionales')
                 ->icon(Heroicon::OutlinedDocumentText)
-                ->url(FunctionalSectionSettings::getUrl())
-                ->isActiveWhen(fn (): bool => static::class === FunctionalSectionSettings::class),
+                ->url(FunctionalSettings::getUrl())
+                ->isActiveWhen(fn (): bool => static::class === FunctionalSettings::class),
         ];
     }
 
-    public function hasRubrics(): bool
+    protected function getViewData(): array
     {
-        return Rubric::query()->exists();
+        return [
+            'category' => 'Rubriques',
+            'settings' => [
+                [
+                    'title' => 'Ordonner les rubriques',
+                    'description' => 'Définissez l’ordre commun du catalogue et du menu « Ajouter une rubrique ».',
+                    'icon' => Heroicon::OutlinedBarsArrowUp,
+                    'url' => Rubric::query()->exists() ? RubricCatalogueOrder::getUrl() : null,
+                ],
+                [
+                    'title' => 'Temporizadores',
+                    'description' => 'Personnalisez le texte du retard d’activation des alarmes.',
+                    'icon' => Heroicon::OutlinedClock,
+                    'url' => Temporizadores::getUrl(),
+                ],
+            ],
+        ];
     }
 }

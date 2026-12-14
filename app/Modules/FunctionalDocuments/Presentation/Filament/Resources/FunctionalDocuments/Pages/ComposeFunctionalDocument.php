@@ -20,6 +20,7 @@ use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
@@ -317,17 +318,17 @@ class ComposeFunctionalDocument extends Page
         $this->refreshComments();
     }
 
-    public function publishRevision(): void
+    private function publishRevision(string $comment): void
     {
         $this->assertSaved();
-        app(RevisionWorkflow::class)->publish($this->draft(), auth()->user());
+        app(RevisionWorkflow::class)->publish($this->draft(), auth()->user(), publicationComment: $comment);
         $this->loadSavedContent();
     }
 
-    public function submitPublication(): void
+    private function submitPublication(string $comment): void
     {
         $this->assertSaved();
-        app(RevisionWorkflow::class)->submit($this->draft(), auth()->user());
+        app(RevisionWorkflow::class)->submit($this->draft(), auth()->user(), $comment);
         $this->loadSavedContent();
         Notification::make()->title('Demande de publication envoyée')->success()->send();
     }
@@ -355,12 +356,30 @@ class ComposeFunctionalDocument extends Page
     {
         return [
             Action::make('save')->label('Enregistrer')->action('saveDocument')->visible(fn (): bool => $this->canEdit),
-            Action::make('publish')->label('Publier la révision')->color('gray')->outlined()->requiresConfirmation()->action('publishRevision')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'development' && auth()->user()->can('publishDevelopment', $this->draft())),
-            Action::make('submitPublication')->label('Demander la publication')->color('gray')->outlined()->requiresConfirmation()->action('submitPublication')->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'production' && auth()->user()->can('requestPublication', $this->draft())),
+            Action::make('publish')->label('Publier la révision')->color('gray')->outlined()
+                ->schema([$this->publicationCommentField()])
+                ->modalSubmitActionLabel('Publier')
+                ->action(fn (array $data) => $this->publishRevision($data['publication_comment']))
+                ->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'development' && auth()->user()->can('publishDevelopment', $this->draft())),
+            Action::make('submitPublication')->label('Demander la publication')->color('gray')->outlined()
+                ->schema([$this->publicationCommentField()])
+                ->modalSubmitActionLabel('Envoyer la demande')
+                ->action(fn (array $data) => $this->submitPublication($data['publication_comment']))
+                ->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'production' && auth()->user()->can('requestPublication', $this->draft())),
             Action::make('startRevision')->label('Nouvelle révision')->icon('heroicon-o-plus')->requiresConfirmation()->action('startRevision')->visible(fn (): bool => ! $this->getRecord()->draft()->exists() && auth()->user()->can('startRevision', $this->getRecord())),
             Action::make('history')->label('Historique')->icon('heroicon-o-clock')->color('gray')->link()->schema([Select::make('revision')->label('Révision')->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => 'Brouillon', 'submitted' => 'En attente', 'published' => 'Publiée'][$revision->status]])->all())->required()])->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
             Action::make('metadata')->label('Métadonnées')->icon('heroicon-o-circle-stack')->color('gray')->link()->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
         ];
+    }
+
+    private function publicationCommentField(): Textarea
+    {
+        return Textarea::make('publication_comment')
+            ->label('Motif de publication')
+            ->rows(4)
+            ->required()
+            ->trim()
+            ->maxLength(RevisionWorkflow::PUBLICATION_COMMENT_MAX_LENGTH);
     }
 
     private function storedTarget(array $target): array

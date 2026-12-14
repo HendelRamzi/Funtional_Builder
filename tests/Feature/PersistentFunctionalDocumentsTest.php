@@ -232,7 +232,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
     {
         [$draft, $user, $state] = $this->documentExample();
         app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
-        app(RevisionWorkflow::class)->publish($draft, $user);
+        app(RevisionWorkflow::class)->publish($draft, $user, publicationComment: 'Révision validée.');
         $draft = app(RevisionWorkflow::class)->start($draft->document, $user);
         $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
         $section = array_key_first($page->get('data.sections'));
@@ -474,7 +474,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $revision = app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
         $before = $revision->entries()->pluck('element_version_id', 'element_id')->all();
         $count = DocumentElementVersion::count();
-        app(RevisionWorkflow::class)->publish($revision, $user);
+        app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: 'Révision validée.');
         $next = app(RevisionWorkflow::class)->start($revision->document, $user);
         $after = $next->entries()->pluck('element_version_id', 'element_id')->all();
         $this->assertSame($before, $after);
@@ -488,7 +488,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
     {
         [$revision,$user,$state] = $this->documentExample();
         $revision = app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
-        app(RevisionWorkflow::class)->publish($revision, $user);
+        app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: 'Révision validée.');
         $revision = app(RevisionWorkflow::class)->start($revision->document, $user);
         $content = app(RevisionContent::class);
         $tree = $content->read($revision)->toArray();
@@ -516,7 +516,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $tree = app(RevisionContent::class)->read($revision)->toArray();
         $rid = $tree['sections'][0]['equipments'][0]['rubrics'][0]['id'];
         $revision = app(SaveRevision::class)->handle($revision, $user, 1, $state, [$rid => true]);
-        app(RevisionWorkflow::class)->publish($revision, $user);
+        app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: 'Révision validée.');
         Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id])
             ->assertSeeInOrder(['Lecture seule', 'Commentaires accessibles', 'Nouvelle révision', 'Historique', 'Métadonnées'])
             ->assertDontSee('Consultation du brouillon')
@@ -535,7 +535,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
     {
         [$revision,$user,$state] = $this->documentExample();
         $revision = app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
-        app(RevisionWorkflow::class)->publish($revision, $user);
+        app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: 'Révision validée.');
         $revision = app(RevisionWorkflow::class)->start($revision->document, $user);
         $content = app(RevisionContent::class);
         $tree = $content->read($revision)->toArray();

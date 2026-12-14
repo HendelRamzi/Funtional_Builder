@@ -1,21 +1,4 @@
 <x-filament-panels::page>
-    @php
-        $settings = [
-            [
-                'title' => 'Ordonner les rubriques',
-                'description' => 'Définissez l’ordre commun du catalogue et du menu « Ajouter une rubrique ».',
-                'icon' => 'heroicon-o-bars-arrow-up',
-                'url' => $this->hasRubrics() ? \App\Filament\Pages\RubricCatalogueOrder::getUrl() : null,
-            ],
-            [
-                'title' => 'Temporizadores',
-                'description' => 'Personnalisez le texte du retard d’activation des alarmes.',
-                'icon' => 'heroicon-o-clock',
-                'url' => \App\Filament\Pages\Temporizadores::getUrl(),
-            ],
-        ];
-    @endphp
-
     <style>
         .settings-category > h2 {
             margin-block-end: 1rem;
@@ -57,8 +40,8 @@
         }
     </style>
 
-    <section class="settings-category" aria-labelledby="settings-rubrics">
-        <h2 id="settings-rubrics">Rubriques</h2>
+    <section class="settings-category" aria-labelledby="settings-category-heading">
+        <h2 id="settings-category-heading">{{ $category }}</h2>
 
         <div class="settings-actions">
             @foreach ($settings as $setting)

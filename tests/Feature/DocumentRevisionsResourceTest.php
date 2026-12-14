@@ -47,6 +47,33 @@ class DocumentRevisionsResourceTest extends TestCase
             ->assertSuccessful()->assertSet('revisionId', $published->id)->assertSet('canEdit', false);
     }
 
+    public function test_publishing_requires_a_comment_and_motivos_shows_the_saved_text(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $draft = DocumentRevision::factory()->create();
+        $historical = DocumentRevision::factory()->create(['status' => 'published']);
+        $comment = "Correction de la séquence.\n<Contrôles vérifiés>";
+        $composer = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+
+        $composer->callAction('publish', data: ['publication_comment' => '   '])
+            ->assertHasFormErrors(['publication_comment' => 'required']);
+        $this->assertSame('draft', $draft->fresh()->status);
+
+        $composer->fillForm(['publication_comment' => " $comment "])->callMountedAction()->assertHasNoErrors();
+        $draft->refresh();
+        $this->assertSame('published', $draft->status);
+        $this->assertSame($comment, $draft->publication_comment);
+
+        Livewire::test(ListDocumentRevisions::class)
+            ->assertTableActionHidden('motivos', $historical)
+            ->assertTableActionVisible('motivos', $draft)
+            ->assertDontSee('Correction de la séquence.')
+            ->mountTableAction('motivos', $draft->getKey())
+            ->assertMountedActionModalSee('Correction de la séquence.')
+            ->assertMountedActionModalSeeHtml('&lt;Contrôles vérifiés&gt;');
+    }
+
     public function test_revision_list_requires_authentication(): void
     {
         $this->get(DocumentRevisionResource::getUrl('index'))->assertRedirect('/admin/login');

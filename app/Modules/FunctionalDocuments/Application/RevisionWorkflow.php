@@ -13,11 +13,14 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /** Publications et nouvelles revisions partagent leurs contenus immuables. */
 final class RevisionWorkflow
 {
+    public const int PUBLICATION_COMMENT_MAX_LENGTH = 5000;
+
     public function start(FunctionalDocument $document, User $actor): DocumentRevision
     {
         Gate::forUser($actor)->authorize('startRevision', $document->fresh());
@@ -55,9 +58,9 @@ final class RevisionWorkflow
         return $revision;
     }
 
-    public function publish(DocumentRevision $revision, User $actor, bool $fromRequest = false, bool $productionTransition = false): DocumentRevision
+    public function publish(DocumentRevision $revision, User $actor, bool $fromRequest = false, bool $productionTransition = false, ?string $publicationComment = null): DocumentRevision
     {
-        return DB::transaction(function () use ($revision, $actor, $fromRequest, $productionTransition): DocumentRevision {
+        return DB::transaction(function () use ($revision, $actor, $fromRequest, $productionTransition, $publicationComment): DocumentRevision {
             $revision = $revision->fresh();
             $document = $revision->document;
             if ($productionTransition) {
@@ -67,7 +70,17 @@ final class RevisionWorkflow
             }
             $this->ensure($revision->status === ($fromRequest ? 'submitted' : 'draft'), 'Cette revision ne peut plus etre publiee.');
             $this->ensure($productionTransition || $fromRequest || $document->project->lifecycle !== 'production', 'Envoyez une demande de publication pour ce projet.');
-            $this->ensure(DocumentRevision::whereKey($revision->id)->where('status', $revision->status)->where('save_version', $revision->save_version)->update(['status' => 'published', 'published_by' => $actor->id, 'published_at' => now()]) === 1, 'La revision a change.');
+            // Les mises en production automatiques et les demandes antérieures peuvent ne pas avoir de motif.
+            $comment = $fromRequest || $productionTransition
+                ? (filled($publicationComment) ? trim($publicationComment) : null)
+                : $this->requirePublicationComment($publicationComment);
+
+            $this->ensure(DocumentRevision::whereKey($revision->id)->where('status', $revision->status)->where('save_version', $revision->save_version)->update([
+                'status' => 'published',
+                'published_by' => $actor->id,
+                'published_at' => now(),
+                'publication_comment' => $comment,
+            ]) === 1, 'La revision a change.');
             $document->update(['current_published_revision_id' => $revision->id]);
 
             return $revision->fresh();
@@ -81,6 +94,7 @@ final class RevisionWorkflow
             Gate::forUser($actor)->authorize('requestPublication', $revision);
             $this->ensure($revision->document->project->manager?->is_active && $revision->document->project->manager->hasRole(ApplicationRole::ProjectManager->value), 'Affectez un chef de projet actif avant l’envoi.');
             $this->ensure($revision->document->project->lifecycle === 'production', 'Les demandes concernent les revisions en production.');
+            $message = $this->requirePublicationComment($message);
             $this->ensure(DocumentRevision::whereKey($revision->id)->where('status', 'draft')->where('save_version', $revision->save_version)->update(['status' => 'submitted']) === 1, 'La revision est en lecture seule.');
             $request = WorkflowRequest::create(['type' => 'revision.publish', 'subject_type' => 'document_revision', 'subject_id' => (string) $revision->id, 'requester_id' => $actor->id, 'assignee_id' => $revision->document->project->project_manager_id, 'status' => 'pending', 'submitted_at' => now(), 'message' => $message, 'payload' => ['save_version' => $revision->save_version, 'type_label' => 'Publication de révision', 'subject_label' => $revision->document->title.' — Révision '.$revision->label]]);
             RequestEvent::create(['request_id' => $request->id, 'event' => 'submitted', 'new_status' => 'pending', 'actor_id' => $actor->id, 'comment' => $message]);
@@ -91,6 +105,15 @@ final class RevisionWorkflow
 
             return $request;
         });
+    }
+
+    private function requirePublicationComment(?string $comment): string
+    {
+        return Validator::make(
+            ['publication_comment' => trim($comment ?? '')],
+            ['publication_comment' => ['required', 'string', 'max:'.self::PUBLICATION_COMMENT_MAX_LENGTH]],
+            attributes: ['publication_comment' => 'motif de publication'],
+        )->validate()['publication_comment'];
     }
 
     private function ensure(bool $condition, string $message): void

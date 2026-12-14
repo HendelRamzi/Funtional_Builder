@@ -57,7 +57,7 @@ class DocumentDeletionTest extends TestCase
     public function test_deleting_a_functional_removes_its_whole_graph_but_keeps_other_documents_and_the_project(): void
     {
         [$actor, $document, $revision] = $this->example();
-        app(RevisionWorkflow::class)->publish($revision, $actor);
+        app(RevisionWorkflow::class)->publish($revision, $actor, publicationComment: 'Révision validée.');
         $next = app(RevisionWorkflow::class)->start($document, $actor);
         $other = FunctionalDocument::factory()->create(['project_id' => $document->project_id]);
         $document->engineers()->attach($actor, ['assigned_by' => $actor->id]);
@@ -84,7 +84,7 @@ class DocumentDeletionTest extends TestCase
     public function test_deleting_a_published_base_keeps_its_successors_reference_and_shared_versions(): void
     {
         [$actor, $document, $revision] = $this->example();
-        app(RevisionWorkflow::class)->publish($revision, $actor);
+        app(RevisionWorkflow::class)->publish($revision, $actor, publicationComment: 'Révision validée.');
         $next = app(RevisionWorkflow::class)->start($document, $actor);
         $store = app(RevisionStore::class);
         $before = $store->reference($next);
@@ -108,9 +108,9 @@ class DocumentDeletionTest extends TestCase
     public function test_deleting_the_current_publication_selects_the_previous_one_and_deleting_the_last_leaves_none(): void
     {
         [$actor, $document, $revision] = $this->example();
-        app(RevisionWorkflow::class)->publish($revision, $actor);
+        app(RevisionWorkflow::class)->publish($revision, $actor, publicationComment: 'Révision validée.');
         $next = app(RevisionWorkflow::class)->start($document, $actor);
-        app(RevisionWorkflow::class)->publish($next, $actor);
+        app(RevisionWorkflow::class)->publish($next, $actor, publicationComment: 'Révision validée.');
 
         app(DeleteDocument::class)->handle($next, $actor);
         $this->assertSame($revision->id, $document->fresh()->current_published_revision_id);
@@ -123,7 +123,7 @@ class DocumentDeletionTest extends TestCase
     public function test_a_version_only_used_by_an_initial_reference_is_kept(): void
     {
         [$actor, $document, $revision] = $this->example();
-        app(RevisionWorkflow::class)->publish($revision, $actor);
+        app(RevisionWorkflow::class)->publish($revision, $actor, publicationComment: 'Révision validée.');
         $next = app(RevisionWorkflow::class)->start($document, $actor);
         $reference = app(RevisionStore::class)->reference($next);
         DB::table('revision_elements')->where('revision_id', $next->id)->delete();

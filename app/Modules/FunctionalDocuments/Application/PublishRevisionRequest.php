@@ -24,7 +24,7 @@ final class PublishRevisionRequest implements RequestHandler
         if ($revision->save_version !== ($request->payload['save_version'] ?? null)) {
             throw ValidationException::withMessages(['request' => 'La version soumise a change.']);
         }
-        app(RevisionWorkflow::class)->publish($revision, $actor, true);
+        app(RevisionWorkflow::class)->publish($revision, $actor, fromRequest: true, publicationComment: $request->message);
     }
 
     public function revert(WorkflowRequest $request, User $actor): void

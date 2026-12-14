@@ -112,7 +112,7 @@ class UserAdministrationTest extends TestCase
         app(AssignDocumentEngineers::class)->handle($document, $old, [$engineer->id]);
         app(StartProduction::class)->handle($project, $old);
         $revision = app(RevisionWorkflow::class)->start($document, $engineer);
-        $request = app(RevisionWorkflow::class)->submit($revision, $engineer);
+        $request = app(RevisionWorkflow::class)->submit($revision, $engineer, 'Révision prête à publier.');
         $project->load('manager');
         Notification::fake([DatabaseNotification::class]);
         app(SaveProject::class)->handle($admin, ['name' => $project->name, 'code' => $project->code, 'project_manager_id' => $new->id], $project);

@@ -69,13 +69,29 @@ class RevisionWorkflowTest extends TestCase
         $this->assertSame([], app(RevisionStore::class)->read($revision)->sections);
     }
 
+    public function test_publication_without_a_motive_leaves_the_revision_unpublished(): void
+    {
+        [$user, $document, $revision] = $this->example();
+
+        try {
+            app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: '   ');
+            $this->fail('Une publication manuelle exige un motif.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('publication_comment', $exception->errors());
+        }
+
+        $this->assertSame('draft', $revision->fresh()->status);
+        $this->assertNull($revision->fresh()->publication_comment);
+        $this->assertNull($document->fresh()->current_published_revision_id);
+    }
+
     public function test_new_revisions_reuse_unchanged_versions_and_preserve_the_base(): void
     {
         [$user,$document,$revision,$state] = $this->example();
         $revision = app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
         $reference = $revision->initial_reference;
         $old = $revision->entries()->first()->element_version_id;
-        app(RevisionWorkflow::class)->publish($revision, $user);
+        app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: 'Révision validée.');
         $next = app(RevisionWorkflow::class)->start($document, $user);
         $this->assertSame('B', $next->label);
         $this->assertSame($revision->id, $next->base_revision_id);
@@ -88,7 +104,7 @@ class RevisionWorkflowTest extends TestCase
     {
         [$user,$document,$revision,$state] = $this->example();
         app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
-        app(RevisionWorkflow::class)->publish($revision, $user);
+        app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: 'Révision validée.');
         $b = app(RevisionWorkflow::class)->start($document, $user);
         app(StartProduction::class)->handle($document->project, $user);
         $zero = $document->fresh()->currentPublishedRevision;
@@ -105,7 +121,7 @@ class RevisionWorkflowTest extends TestCase
         app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
         app(StartProduction::class)->handle($document->project, $user);
         $revision = app(RevisionWorkflow::class)->start($document, $user);
-        $request = app(RevisionWorkflow::class)->submit($revision, $user);
+        $request = app(RevisionWorkflow::class)->submit($revision, $user, 'Révision prête à publier.');
         $this->assertSame('submitted', $revision->fresh()->status);
         try {
             app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
@@ -114,7 +130,7 @@ class RevisionWorkflowTest extends TestCase
         }
         app(RequestWorkflow::class)->decide($request, $user, 'rejected', 'A completer');
         $this->assertSame('draft', $revision->fresh()->status);
-        $again = app(RevisionWorkflow::class)->submit($revision, $user);
+        $again = app(RevisionWorkflow::class)->submit($revision, $user, 'Révision prête à publier.');
         app(RequestWorkflow::class)->decide($again, $user, 'approved');
         $this->assertSame('published', $revision->fresh()->status);
         $this->assertSame($revision->id, $document->fresh()->current_published_revision_id);
@@ -169,7 +185,7 @@ class RevisionWorkflowTest extends TestCase
         app(StartProduction::class)->handle($document->project, $user);
         $official = $document->fresh()->current_published_revision_id;
         $revision = app(RevisionWorkflow::class)->start($document, $user);
-        $request = app(RevisionWorkflow::class)->submit($revision, $user);
+        $request = app(RevisionWorkflow::class)->submit($revision, $user, 'Révision prête à publier.');
         $revision->update(['save_version' => 99]);
         try {
             app(RequestWorkflow::class)->decide($request, $user, 'approved');
