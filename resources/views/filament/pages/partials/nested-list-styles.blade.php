@@ -13,4 +13,9 @@
     .document-nested-children:has(> .fi-fo-repeater-items) { margin-inline-start: .75rem; padding-inline-start: .75rem; border-inline-start: 2px solid rgb(128 128 128 / .25); }
     /* Les actions d'un descendant ne réduisent pas la largeur à chaque niveau. */
     .document-nested-children { margin-inline-end: -4.5rem; }
+    .document-list-deleted small { color: var(--danger-600); padding-inline-start: .35rem; }
+    .dark .document-list-deleted small { color: var(--danger-400); }
+    .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header .document-list-deleted) > .fi-fo-repeater-item-content { display: none; }
+    .document-nested-items > .fi-fo-repeater-items > .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header .document-list-deleted) > .fi-fo-repeater-item-header { position: static; }
+    .document-nested-items > .fi-fo-repeater-items > .fi-fo-repeater-item:has(> .fi-fo-repeater-item-header .document-list-deleted) > .fi-fo-repeater-item-header > .fi-fo-repeater-item-header-label { display: block; }
 </style>

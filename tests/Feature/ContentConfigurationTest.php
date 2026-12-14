@@ -6,6 +6,7 @@ use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
 use App\Modules\ContentConfiguration\Domain\BlockRegistry;
 use App\Modules\ContentConfiguration\Domain\InitialRubricDefinitions;
 use App\Modules\ContentConfiguration\Presentation\Livewire\RubricForm;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -37,11 +38,17 @@ class ContentConfigurationTest extends TestCase
         $this->assertCount(2, $page->get($path));
         $page->set($path.'.'.$next.'.text', 'Deuxième ligne');
         $this->assertCount(3, $page->get($path));
+        $proposal = array_key_last($page->get($path));
+        $page->set($path.'.'.$key.'.text', 'Première ligne révisée');
+        $this->assertSame([$key, $next, $proposal], array_keys($page->get($path)));
+        $page->callAction(TestAction::make('reorder')->schemaComponent("content.body.$block.data.items", 'form'),
+            arguments: ['items' => [$proposal, $next, $key]])->assertHasNoErrors();
+        $this->assertSame([$next, $key, $proposal], array_keys($page->get($path)));
         $page->call('submit')->assertHasNoErrors()
             ->assertDispatched('rubric-content-submitted', function (string $event, array $params): bool {
                 $rows = $params['content']['body'][0]['data']['items'];
 
-                return count($rows) === 2 && array_column($rows, 'text') === ['Première ligne complétée', 'Deuxième ligne']
+                return count($rows) === 2 && array_column($rows, 'text') === ['Deuxième ligne', 'Première ligne révisée']
                     && ! str_contains(json_encode($params['content']), '_placeholder');
             });
     }

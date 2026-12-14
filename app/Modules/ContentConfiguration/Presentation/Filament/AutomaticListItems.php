@@ -40,7 +40,7 @@ final class AutomaticListItems
                 'x-on:input' => "if (\$event.target.value?.trim()) \$el.dataset.listPlaceholder = 'false'",
             ])
             ->afterStateUpdated(function (TextInput $component, ?string $state): void {
-                if (blank($state) || $component->isDisabled() || $component->isReadOnly()) {
+                if ($component->isDisabled() || $component->isReadOnly()) {
                     return;
                 }
                 $list = $component->getContainer()->getParentComponent();
@@ -49,18 +49,11 @@ final class AutomaticListItems
                 if (! isset($items[$key])) {
                     return;
                 }
-                $items[$key]['_placeholder'] = false;
-                $keys = array_keys($items);
-                $position = array_search($key, $keys, true) + 1;
-                $next = $keys[$position] ?? null;
-                if ($next !== null && NormalizeListInput::isPlaceholder($items[$next])) {
-                    $list->rawState($items);
-
-                    return;
+                if (filled($state)) {
+                    $items[$key]['_placeholder'] = false;
                 }
-                $list->rawState(array_slice($items, 0, $position, true)
-                    + [(string) Str::uuid() => self::proposal()]
-                    + array_slice($items, $position, null, true));
+
+                self::ensureProposal($list, $items);
             });
     }
 
@@ -79,16 +72,23 @@ final class AutomaticListItems
         return data_get($field->getLivewire(), $field->getContainer()->getStatePath(), []) ?? [];
     }
 
-    private static function ensureProposal(Repeater $list): void
+    private static function ensureProposal(Repeater $list, ?array $items = null): void
     {
         if ($list->isDisabled() || ! $list->isAddable()) {
             return;
         }
-        $items = $list->getRawState() ?? [];
-        if (($list->getName() === 'children' && $items === []) || ($items !== [] && NormalizeListInput::isPlaceholder(end($items)))) {
+        $items ??= $list->getRawState() ?? [];
+        if ($list->getName() === 'children' && $items === []) {
             return;
         }
-        $items[(string) Str::uuid()] = self::proposal();
-        $list->rawState($items);
+
+        $proposals = array_filter($items, NormalizeListInput::isPlaceholder(...));
+        $rows = array_diff_key($items, $proposals);
+        $filled = array_filter($rows, fn (array $row): bool => filled($row['text'] ?? null));
+        $blank = array_diff_key($rows, $filled);
+
+        // Une ligne existante vidée reste une donnée à corriger, pas une proposition à supprimer.
+        $trailing = $blank !== [] ? $blank : array_slice($proposals, -1, 1, true);
+        $list->rawState($filled + ($trailing ?: [(string) Str::uuid() => self::proposal()]));
     }
 }

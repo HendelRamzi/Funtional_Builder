@@ -88,6 +88,12 @@ class ConnectedDocumentBuilderTest extends TestCase
         $this->assertTrue($children[$second]['_placeholder']);
         $page->set($childrenPath.'.'.$second.'.text', 'Autre condition enfant');
         $this->assertCount(3, $page->get($childrenPath));
+        $proposal = array_key_last($page->get($childrenPath));
+        $page->set($childrenPath.'.'.$child.'.text', 'Condition enfant modifiée');
+        $this->assertSame([$child, $second, $proposal], array_keys($page->get($childrenPath)));
+        $page->callAction(TestAction::make('reorder')->schemaComponent($list.'.'.$row.'.children', 'mountedActionSchema0'),
+            arguments: ['items' => [$proposal, $second, $child]])->assertHasNoErrors();
+        $this->assertSame([$second, $child, $proposal], array_keys($page->get($childrenPath)));
         $page->callAction(TestAction::make('addChild')->schemaComponent($list.'.'.$row.'.children.'.$child.'.text', 'mountedActionSchema0'));
         $grandchildren = $page->get($childrenPath.'.'.$child.'.children');
         $this->assertCount(1, $grandchildren);

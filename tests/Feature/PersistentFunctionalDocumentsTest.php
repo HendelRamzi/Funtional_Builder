@@ -287,6 +287,34 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->assertSet('data.sections', [])->assertSet('revisionDeleted', []);
     }
 
+    public function test_removing_a_parent_line_in_the_first_revision_removes_its_children_after_saving(): void
+    {
+        [$draft, $user, $state] = $this->documentExample();
+        app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        $section = array_key_first($page->get('data.sections'));
+        $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
+        $rubrics = "sections.$section.data.equipments.$equipment.rubrics";
+        $rubric = array_key_first($page->get("data.$rubrics"));
+        $page->mountAction(TestAction::make('edit')->schemaComponent($rubrics, 'form'), arguments: ['item' => $rubric]);
+        $block = array_key_first($page->get('mountedActions.0.data.content.abrir'));
+        $list = "content.abrir.$block.data.items";
+        $items = $page->get("mountedActions.0.data.$list");
+        $parent = array_key_first(array_filter($items, fn (array $row): bool => ! empty($row['children'])));
+        $parentId = $items[$parent]['_tracking_id'];
+        $childId = reset($items[$parent]['children'])['_tracking_id'];
+
+        $page->callAction(TestAction::make('delete')->schemaComponent($list, 'mountedActionSchema0'), arguments: ['item' => $parent])
+            ->assertSet("mountedActions.0.data.$list.$parent", null)
+            ->call('callMountedAction')->assertHasNoErrors()
+            ->call('saveDocument')->assertHasNoErrors();
+
+        $content = app(RevisionContent::class);
+        $saved = $content->index($content->read($draft->fresh())->toArray());
+        $this->assertArrayNotHasKey($parentId, $saved);
+        $this->assertArrayNotHasKey($childId, $saved);
+    }
+
     public function test_new_catalogue_rubric_can_be_added_without_reopening_the_functional(): void
     {
         [$draft, $user, $state] = $this->documentExample();

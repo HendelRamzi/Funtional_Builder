@@ -106,7 +106,18 @@ final class PrototypeRevisions
             }
             $names = array_map(fn (Component $child): ?string => $child instanceof Field ? $child->getName() : null, $children);
             if (in_array('text', $names, true)) {
-                $component->itemLabel(fn (array $state, Repeater $component): HtmlString => self::line($component->getLivewire(), $state, $state['text'] ?? 'Nouvel élément', $component->getLivewire()->revisionReference[$state['_tracking_id'] ?? '']['text'] ?? null, self::deleted($component)));
+                $component->itemLabel(function (array $state, Repeater $component): HtmlString {
+                    $page = $component->getLivewire();
+                    $id = $state['_tracking_id'] ?? '';
+                    $original = $page->revisionReference[$id]['text'] ?? null;
+                    $label = self::line($page, $state, $state['text'] ?? 'Nouvel élément', $original, self::deleted($component));
+
+                    if ($component->getMeta('automatic_text_items') && isset($page->revisionDeleted[$id])) {
+                        return new HtmlString('<span class="document-list-deleted">'.$label.' <small>Supprimé</small></span>');
+                    }
+
+                    return $label;
+                });
             }
         }
         if ($component instanceof Field && ! $component instanceof Hidden && ! $component instanceof Builder && ! $component instanceof Repeater) {
