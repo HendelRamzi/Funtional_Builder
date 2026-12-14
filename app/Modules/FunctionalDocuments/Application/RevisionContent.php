@@ -11,6 +11,7 @@ use App\Modules\FunctionalDocuments\Domain\DocumentContent;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElement;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElementVersion;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\RevisionElement;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -75,19 +76,23 @@ final class RevisionContent
         $configurations = app(GetEquipmentConfigurations::class);
         $catalogue = $configurations->all();
         $seen = [];
-        $families = [];
+        $sectionLabels = DocumentSectionType::query()->pluck('label', 'code')->all();
+        $activeSections = [];
         $tags = [];
         $sections = [];
         foreach ($state['sections'] ?? [] as $sectionKey => $section) {
             $data = $section['data'] ?? [];
             $id = $this->identity($data, $draft, $seen, 'section');
-            $family = $section['type'] ?? '';
-            $this->ensure(array_key_exists($family, EquipmentFamily::options()), 'Famille inconnue.');
-            $this->ensure(! isset($old[$id]) || $old[$id]['family'] === $family, 'La famille existante ne peut pas être remplacée.');
+            $code = $section['type'];
+            $existing = $old[$id] ?? null;
+            $this->ensure($existing === null || ($existing['family'] ?? null) === $code, 'Le type de la section existante ne peut pas être remplacé.');
+            $this->ensure(isset($sectionLabels[$code]) || $existing !== null, 'Cette section est inconnue ou a été retirée du catalogue.');
+            // Seules les sections d’origine sont associées à une famille d’équipements.
+            $family = EquipmentFamily::tryFrom($code)?->value;
             $status = $this->deletion($id, $deleted, $old, $user);
             if (! $status['deleted_at']) {
-                $this->ensure(! isset($families[$family]), 'Une seule section active par famille est autorisée.');
-                $families[$family] = true;
+                $this->ensure(! isset($activeSections[$code]), 'Une seule section active de chaque type est autorisée.');
+                $activeSections[$code] = true;
             }
             $equipments = [];
             foreach ($data['equipments'] ?? [] as $equipmentKey => $item) {
@@ -96,7 +101,7 @@ final class RevisionContent
                 $copied = $old[$copies[$equipmentId] ?? ''] ?? null;
                 $this->ensure($copied === null || isset($copied['type']), 'Origine de copie invalide.');
                 $type = $old[$equipmentId]['type'] ?? $copied['type'] ?? $catalogue[$source] ?? null;
-                $this->ensure($type !== null && $type['family'] === $family && (string) $type['id'] === $source, 'Type incompatible avec la section.');
+                $this->ensure($type !== null && ($family === null || $type['family'] === $family) && (string) $type['id'] === $source, 'Type incompatible avec la section.');
                 $equipmentStatus = $this->deletion($equipmentId, $deleted, $old, $user, (bool) $status['deleted_at']);
                 $tag = trim((string) ($item['tag'] ?? ''));
                 $description = (string) ($item['description'] ?? '');
@@ -152,11 +157,11 @@ final class RevisionContent
             }
             // L'ordre alphabétique reste déterministe, y compris en cas de tags provisoirement vides.
             usort($equipments, fn ($a, $b): int => strnatcasecmp($a['tag'] ?? '', $b['tag'] ?? '') ?: strcmp($a['id'], $b['id']));
-            $sections[] = ['id' => $id, 'family' => $family, 'label' => $old[$id]['label'] ?? EquipmentFamily::options()[$family], 'equipments' => $equipments, ...$status];
+            $sections[] = ['id' => $id, 'family' => $code, 'label' => $sectionLabels[$code] ?? $existing['label'], 'equipments' => $equipments, ...$status];
         }
         $this->validation->context = [];
         if ($complete) {
-            $this->validation->check($families !== [], 'Ajoutez au moins une section active.');
+            $this->validation->check($activeSections !== [], 'Ajoutez au moins une section active.');
         }
         if ($draft->hasComparisonReference()) {
             $reference = $this->index(app(RevisionStore::class)->reference($draft));

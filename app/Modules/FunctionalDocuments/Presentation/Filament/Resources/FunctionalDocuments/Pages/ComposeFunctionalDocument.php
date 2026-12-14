@@ -12,6 +12,7 @@ use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Concerns\ComposesDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use Filament\Actions\Action;
@@ -76,6 +77,10 @@ class ComposeFunctionalDocument extends Page
     #[Locked]
     public array $catalogueTypeIds = [];
 
+    /** @var array<string, string> */
+    #[Locked]
+    public array $activeSections = [];
+
     #[Locked]
     public array $validationErrors = [];
 
@@ -123,12 +128,16 @@ class ComposeFunctionalDocument extends Page
         $this->showRevisionChanges = $draft->hasComparisonReference();
         $this->savedVersion = $draft->save_version;
         $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
-        $this->families = app(GetEquipmentConfigurations::class)->families();
+        $this->activeSections = DocumentSectionType::query()->orderBy('id')->pluck('label', 'code')->all();
+        $this->families = $this->activeSections;
         $this->savedTargets = array_fill_keys(array_keys($content->index($tree)), true);
         $this->equipmentCopies = [];
         $this->frozenTypes = [];
         $this->frozenRubrics = [];
         foreach ($tree['sections'] as $section) {
+            if ($draft->status !== 'draft' || ! isset($this->families[$section['family']])) {
+                $this->families[$section['family']] = $section['label'];
+            }
             foreach ($section['equipments'] as $equipment) {
                 $this->frozenTypes[$equipment['id']] = $equipment['type'];
                 foreach ($equipment['rubrics'] as $rubric) {
@@ -190,7 +199,12 @@ class ComposeFunctionalDocument extends Page
         ]);
     }
 
-    protected function availableEquipmentTypes(string $family, array $types): array
+    protected function canAddSection(string $sectionCode): bool
+    {
+        return isset($this->activeSections[$sectionCode]);
+    }
+
+    protected function availableEquipmentTypes(array $types): array
     {
         return array_intersect_key($types, array_flip($this->catalogueTypeIds));
     }

@@ -27,13 +27,23 @@ class Settings extends Page
     }
 
     #[Unexposed]
+    public static function getNavigationItemActiveRoutePattern(): array
+    {
+        return [Settings::getRouteName(), FunctionalSectionSettings::getRouteName()];
+    }
+
+    #[Unexposed]
     public function getSubNavigation(): array
     {
         return [
             NavigationItem::make('Rubriques')
                 ->icon(Heroicon::OutlinedListBullet)
-                ->url(static::getUrl())
-                ->isActiveWhen(fn (): bool => true),
+                ->url(Settings::getUrl())
+                ->isActiveWhen(fn (): bool => static::class === self::class),
+            NavigationItem::make('Functionales')
+                ->icon(Heroicon::OutlinedDocumentText)
+                ->url(FunctionalSectionSettings::getUrl())
+                ->isActiveWhen(fn (): bool => static::class === FunctionalSectionSettings::class),
         ];
     }
 

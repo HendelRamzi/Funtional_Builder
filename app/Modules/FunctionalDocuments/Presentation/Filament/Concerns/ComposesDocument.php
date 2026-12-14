@@ -7,6 +7,7 @@ use App\Filament\Support\PrototypeRevisions;
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
+use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\CatalogueRubricBuilder;
 use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
@@ -131,9 +132,11 @@ trait ComposesDocument
     public function form(Schema $schema, bool $showSectionsLabel = true): Schema
     {
         $sections = [];
-        foreach ($this->families as $family => $label) {
-            $types = collect($this->configurations)->where('family', $family)->pluck('label', 'id')->all();
-            $sections[] = Block::make($family)->label(function (?array $state) use ($label): HtmlString {
+        foreach ($this->families as $sectionCode => $label) {
+            $family = EquipmentFamily::tryFrom($sectionCode)?->value;
+            $configurations = collect($this->configurations);
+            $types = ($family === null ? $configurations : $configurations->where('family', $family))->pluck('label', 'id')->all();
+            $sections[] = Block::make($sectionCode)->label(function (?array $state) use ($label): HtmlString {
                 if ($state === null) {
                     return new HtmlString(e($label));
                 }
@@ -141,7 +144,7 @@ trait ComposesDocument
                 $title = PrototypeRevisions::line($this, $state, $label, deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? ''));
 
                 return new HtmlString('<span class="document-section-title">'.$title.'</span>');
-            })->maxItems(PrototypeRevisions::blockLimit(...))->schema([
+            })->maxItems(fn (Block $block): int => $this->canAddSection($sectionCode) ? PrototypeRevisions::blockLimit($block) : 0)->schema([
                 PrototypeRevisions::identity(),
                 PrototypeRevisions::collection(Repeater::make('equipments')->hiddenLabel()->schema([
                     PrototypeRevisions::identity(),
@@ -151,7 +154,7 @@ trait ComposesDocument
                     Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($types))]),
                     $this->rubrics($family),
                 ])->columns(2)->defaultItems(0)->reorderable(false)
-                    ->extraAttributes(['data-document-equipment-list' => $family, 'data-document-family-label' => $label])
+                    ->extraAttributes(['data-document-equipment-list' => $sectionCode, 'data-document-family-label' => $label])
                     // Métadonnées échappées pour une navigation indépendante des données Livewire.
                     ->itemLabel(function (array $state, string $key): HtmlString {
                         $counts = $this->commentCounts($key, aggregate: true);
@@ -182,14 +185,14 @@ trait ComposesDocument
                         ->modalHeading('Ajouter un équipement — '.$label)
                         ->modalSubmitActionLabel('Ajouter')
                         ->schema([
-                            Select::make('equipment_type_id')->label('Type d’équipement')->options($this->availableEquipmentTypes($family, $types))
+                            Select::make('equipment_type_id')->label('Type d’équipement')->options($this->availableEquipmentTypes($types))
                                 ->required()->searchable()
-                                ->helperText($types === [] ? 'Aucun type configuré pour cette famille.' : 'Choisissez le type pour charger ses rubriques.'),
+                                ->helperText($types === [] ? 'Aucun type d’équipement disponible.' : 'Choisissez le type pour charger ses rubriques.'),
                         ])
                         ->action(function (array $data, Repeater $component) use ($family): void {
                             $configuration = $this->configurations[$data['equipment_type_id']] ?? null;
-                            if (! $configuration || $configuration['family'] !== $family) {
-                                throw ValidationException::withMessages(['equipment_type_id' => 'Ce type n’appartient pas à cette famille.']);
+                            if (! $configuration || ($family !== null && $configuration['family'] !== $family)) {
+                                throw ValidationException::withMessages(['equipment_type_id' => 'Ce type d’équipement est incompatible avec cette section.']);
                             }
                             $item = [
                                 '_tracking_id' => (string) Str::uuid(),
@@ -212,7 +215,8 @@ trait ComposesDocument
                 PrototypeRevisions::collection(Builder::make('sections')->label('Sections')->hiddenLabel(! $showSectionsLabel)->blocks($sections)->blockNumbers(false)
                     ->addBetweenAction(fn (Action $action): Action => $action->hidden())
                     ->collapsible()->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
-                    ->reorderable(false)->minItems(1)->addActionLabel('Ajouter une section')),
+                    ->reorderable(false)->minItems(1)->addActionLabel('Ajouter une section'))
+                    ->addable(fn (Builder $component): bool => $component->getBlockPickerBlocks() !== []),
             ])->columnSpanFull(),
         ]);
     }
@@ -302,7 +306,7 @@ trait ComposesDocument
     protected function rememberEquipmentCopy(array $ids): void {}
 
     /** La sélection et les schémas viennent du catalogue, jamais de constantes du document. */
-    private function rubrics(string $family): Builder
+    private function rubrics(?string $family): Builder
     {
         return PrototypeRevisions::collection(CatalogueRubricBuilder::make('rubrics')
             ->extraAttributes(['data-document-rubric-picker' => ''])
@@ -310,7 +314,7 @@ trait ComposesDocument
                 ->pluck('id')->values()->mapWithKeys(fn (int $id, int $index): array => ['rubric_'.$id => $index])->all())
             ->hiddenLabel()->blocks(function (Get $get) use ($family): array {
                 $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
-                if (! $configuration || $configuration['family'] !== $family) {
+                if (! $configuration || ($family !== null && $configuration['family'] !== $family)) {
                     return [];
                 }
 
@@ -364,7 +368,12 @@ trait ComposesDocument
         return true;
     }
 
-    protected function availableEquipmentTypes(string $family, array $types): array
+    protected function canAddSection(string $sectionCode): bool
+    {
+        return true;
+    }
+
+    protected function availableEquipmentTypes(array $types): array
     {
         return $types;
     }
