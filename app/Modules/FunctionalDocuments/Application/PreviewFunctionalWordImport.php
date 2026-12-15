@@ -111,8 +111,9 @@ final class PreviewFunctionalWordImport
             }
             if ($line['heading'] === 2) {
                 [$tag, $description] = array_pad(preg_split('/\s+/u', $line['text'], 2), 2, null);
-                if ($section === 'otros' && preg_match('/^(pulsador)\h*[:–—]\h*(.*)$/isuD', $line['text'], $pulsador)) {
-                    [, $tag, $description] = $pulsador;
+                if (preg_match('/^([a-z]+)\h*[:–—]\h*(.*)$/isuD', $line['text'], $heading)
+                    && EquipmentTag::usesDescription($section, $heading[1])) {
+                    [, $tag, $description] = $heading;
                 }
                 $equipment = count($parsed[$section]);
                 $parsed[$section][] = [

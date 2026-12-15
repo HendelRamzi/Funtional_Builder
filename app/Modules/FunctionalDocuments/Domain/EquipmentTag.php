@@ -6,6 +6,8 @@ use Illuminate\Support\Str;
 
 final class EquipmentTag
 {
+    private const array DESCRIPTION_TAGS = ['pulsador', 'secuencia', 'selector'];
+
     public static function key(string $section, ?string $tag, ?string $description): ?string
     {
         $tag = mb_strtolower(trim($tag ?? ''));
@@ -13,9 +15,9 @@ final class EquipmentTag
             return null;
         }
 
-        if (self::isPulsador($section, $tag) && ($description = Str::squish($description ?? '')) !== '') {
+        if (self::usesDescription($section, $tag) && ($description = Str::squish($description ?? '')) !== '') {
             // La description peut dépasser la taille de l'index MySQL.
-            return 'otros:pulsador:'.hash('sha256', mb_strtolower($description));
+            return $section.':'.$tag.':'.hash('sha256', mb_strtolower($description));
         }
 
         return $tag;
@@ -23,13 +25,13 @@ final class EquipmentTag
 
     public static function label(string $section, string $tag, ?string $description): string
     {
-        return self::isPulsador($section, $tag) && ($description = Str::squish($description ?? '')) !== ''
+        return self::usesDescription($section, $tag) && ($description = Str::squish($description ?? '')) !== ''
             ? $tag.' · '.$description
             : $tag;
     }
 
-    private static function isPulsador(string $section, string $tag): bool
+    public static function usesDescription(string $section, string $tag): bool
     {
-        return $section === 'otros' && strcasecmp(trim($tag), 'pulsador') === 0;
+        return $section === 'otros' && in_array(strtolower(trim($tag)), self::DESCRIPTION_TAGS, true);
     }
 }

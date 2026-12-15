@@ -393,12 +393,12 @@ class FunctionalWordImportTest extends TestCase
         }
     }
 
-    public function test_pulsadores_in_otros_use_the_tag_and_description_as_their_unique_identity(): void
+    public function test_special_tags_in_otros_use_the_tag_and_description_as_their_unique_identity(): void
     {
         $admin = User::factory()->superAdmin()->create();
         $project = Project::factory()->create();
         app(SaveEquipment::class)->handle([
-            'code' => 'BOTON', 'label' => 'Pulsador', 'section_code' => 'otros', 'rubric_selection' => [],
+            'code' => 'OTROS', 'label' => 'Otros', 'section_code' => 'otros', 'rubric_selection' => [],
         ]);
         $word = new PhpWord;
         $word->addTitleStyle(1, ['bold' => true]);
@@ -407,6 +407,10 @@ class FunctionalWordImportTest extends TestCase
         $body->addTitle('Otros', 1);
         $body->addTitle('Pulsador Arranque común', 2);
         $body->addTitle('PULSADOR: Paro línea', 2);
+        $body->addTitle('Secuencia Arranque común', 2);
+        $body->addTitle('SECUENCIA — Paro línea', 2);
+        $body->addTitle('Selector habilitar P3CA1XV01', 2);
+        $body->addTitle('SELECTOR:habilitar P3CA1XV02', 2);
 
         $file = tmpfile();
         try {
@@ -419,27 +423,35 @@ class FunctionalWordImportTest extends TestCase
 
             $duplicate = [...$lines, [...$lines[2], 'text' => 'pulsador  PARO   LÍNEA']];
             $this->assertContains('Tag en double « pulsador · PARO LÍNEA ».', $parser->review($duplicate)['warnings']);
-            $ordinary = [$lines[0], [...$lines[1], 'text' => 'Selector A'], [...$lines[2], 'text' => 'Selector B']];
-            $this->assertContains('Tag en double « Selector ».', $parser->review($ordinary)['warnings']);
-            $outside = [[...$lines[0], 'text' => 'Válvulas'], $lines[1], [...$lines[2], 'text' => 'Pulsador Paro línea']];
-            $this->assertContains('Tag en double « Pulsador ».', $parser->review($outside)['warnings']);
+            $duplicate = [...$lines, [...$lines[4], 'text' => 'secuencia paro LÍNEA'], [...$lines[6], 'text' => 'selector habilitar  P3CA1XV02']];
+            $warnings = $parser->review($duplicate)['warnings'];
+            $this->assertContains('Tag en double « secuencia · paro LÍNEA ».', $warnings);
+            $this->assertContains('Tag en double « selector · habilitar P3CA1XV02 ».', $warnings);
+            $ordinary = [$lines[0], [...$lines[1], 'text' => 'XV-100 A'], [...$lines[2], 'text' => 'XV-100 B']];
+            $this->assertContains('Tag en double « XV-100 ».', $parser->review($ordinary)['warnings']);
+            $outside = [[...$lines[0], 'text' => 'Válvulas'], $lines[5], [...$lines[6], 'text' => 'Selector habilitar P3CA1XV02']];
+            $this->assertContains('Tag en double « Selector ».', $parser->review($outside)['warnings']);
 
-            $document = app(ImportFunctionalDocument::class)->handle($admin, $project->id, 'Pulsadores', (string) Str::uuid(), $preview['state'], []);
+            $document = app(ImportFunctionalDocument::class)->handle($admin, $project->id, 'Otros', (string) Str::uuid(), $preview['state'], []);
             $revision = $document->revisions()->sole();
             $content = app(RevisionContent::class);
             $tree = $content->read($revision);
-            $equipment = collect($tree->sections[0]['equipments'])->keyBy('description');
-            $this->assertSame('Pulsador', $equipment['Arranque común']['tag']);
-            $this->assertSame('PULSADOR', $equipment['Paro línea']['tag']);
-            $this->assertCount(2, $revision->entries()->whereNotNull('normalized_tag')->pluck('normalized_tag')->unique());
+            $equipment = collect($tree->sections[0]['equipments'])->keyBy('tag');
+            $this->assertSame('Arranque común', $equipment['Pulsador']['description']);
+            $this->assertSame('Paro línea', $equipment['PULSADOR']['description']);
+            $this->assertSame('Arranque común', $equipment['Secuencia']['description']);
+            $this->assertSame('Paro línea', $equipment['SECUENCIA']['description']);
+            $this->assertSame('habilitar P3CA1XV01', $equipment['Selector']['description']);
+            $this->assertSame('habilitar P3CA1XV02', $equipment['SELECTOR']['description']);
+            $this->assertCount(6, $revision->entries()->whereNotNull('normalized_tag')->pluck('normalized_tag')->unique());
 
             $state = $content->formState($tree->toArray());
-            $equipmentPath = 'sections.'.array_key_first($state['sections']).'.data.equipments.'.$equipment['Arranque común']['id'];
-            data_set($state, $equipmentPath.'.description', str_repeat('Arranque ', 40));
+            $equipmentPath = 'sections.'.array_key_first($state['sections']).'.data.equipments.'.$equipment['Selector']['id'];
+            data_set($state, $equipmentPath.'.description', str_repeat('Habilitar ', 40));
             $revision = app(SaveRevision::class)->handle($revision, $admin, $revision->save_version, $state, []);
             $this->assertSame(2, $revision->save_version);
 
-            data_set($state, $equipmentPath.'.description', '  PARO   LÍNEA ');
+            data_set($state, $equipmentPath.'.description', '  HABILITAR   P3CA1XV02 ');
             $this->expectException(ValidationException::class);
             $this->expectExceptionMessage('Cette combinaison de tag et de description est déjà utilisée.');
             app(SaveRevision::class)->handle($revision, $admin, $revision->save_version, $state, []);
