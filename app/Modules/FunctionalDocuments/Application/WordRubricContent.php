@@ -30,7 +30,10 @@ final class WordRubricContent
                 throw new \InvalidArgumentException('Le groupe ne correspond pas au type du bloc Word.');
             }
             if ($automatic === null || isset($corrections[$index])) {
-                $targets[$index] = array_map(fn (array $group): string => $group['label'] ?? $group['key'], $compatible);
+                $targets[$index] = [
+                    'options' => array_map(fn (array $group): string => $group['label'] ?? $group['key'], $compatible),
+                    'title' => $block['title'],
+                ];
             }
             foreach ($block['lines'] as $line) {
                 $sources[$line['index']] = $key === null ? 'ambiguous' : (isset($corrections[$index]) ? 'corrected' : 'content');

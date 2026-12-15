@@ -1,8 +1,10 @@
 <div class="word-review" x-data
     x-on:word-import-review-line.window="$nextTick(() => {
-        const line = $el.querySelector('#word-review-line-' + $event.detail.line);
-        line?.querySelector('button')?.focus({ preventScroll: true });
-        line?.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const panel = $refs.importText;
+        const line = panel?.querySelector('#word-review-line-' + $event.detail.line);
+        if (!line) return;
+        line.querySelector('button')?.focus({ preventScroll: true });
+        panel.scrollTop += line.getBoundingClientRect().top - panel.getBoundingClientRect().top - (panel.clientHeight - line.offsetHeight) / 2;
     })"
     x-on:word-import-reveal-destination.window="$nextTick(() => {
         const panel = $refs.importTree;
@@ -32,7 +34,7 @@
             --wr-accent: var(--primary-500);
             --wr-selection: color-mix(in srgb, var(--wr-accent) 15%, transparent);
             --wr-pending: var(--warning-600);
-            --wr-pending-surface: color-mix(in srgb, var(--warning-400) 17%, transparent);
+            --wr-pending-surface: color-mix(in srgb, var(--warning-400) 10%, transparent);
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
             gap: 1rem;
@@ -47,7 +49,7 @@
             --wr-ink: var(--gray-100);
             --wr-selection: color-mix(in srgb, var(--wr-accent) 20%, transparent);
             --wr-pending: var(--warning-400);
-            --wr-pending-surface: color-mix(in srgb, var(--warning-400) 18%, transparent);
+            --wr-pending-surface: color-mix(in srgb, var(--warning-400) 12%, transparent);
         }
 
         .word-review-panel {
@@ -72,17 +74,18 @@
         .word-review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-inline-start: auto; }
         .word-review-scroll { max-height: 46vh; min-height: 14rem; overflow: auto; padding: .5rem; scrollbar-gutter: stable; }
         .word-review-lines { list-style: none; padding: 0; margin: 0; }
-        .word-review-line { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: baseline; border-inline-start: 3px solid transparent; border-radius: .375rem; }
+        .word-review-line { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; border-inline-start: 2px solid transparent; border-radius: .375rem; }
         .word-review-line[data-selected], .word-review-node[data-selected] { background: var(--wr-selection); }
         .word-review-line[data-selected] { border-inline-start-color: var(--wr-accent); }
-        .word-review-line[data-pending] { background: var(--wr-pending-surface); border-inline-start-color: var(--wr-pending); }
-        .word-review-line[data-pending][data-selected] { box-shadow: inset 0 0 0 1px var(--wr-pending); }
+        .word-review-line[data-pending] { border-inline-start-color: var(--wr-pending); }
+        .word-review-line[data-pending]:hover, .word-review-line[data-pending][data-selected] { background: var(--wr-pending-surface); }
         .word-review-number { padding-inline-start: .5rem; color: var(--wr-muted); font: .75rem ui-monospace, monospace; font-variant-numeric: tabular-nums; }
         .word-review-text { padding: .45rem .5rem; padding-inline-start: calc(.5rem + var(--wr-indent) * .55rem); overflow-wrap: anywhere; }
         .word-review-original { white-space: pre-line; }
         .word-review-text[data-structure] { font-weight: 550; }
-        .word-review-pick { display: block; width: 100%; text-align: start; border-radius: .25rem; cursor: pointer; }
-        .word-review-pick:hover { text-decoration: underline; text-underline-offset: .2em; }
+        .word-review-pick { display: flex; justify-content: space-between; align-items: center; gap: .5rem; width: 100%; text-align: start; border-radius: .25rem; cursor: pointer; }
+        .word-review-pick:hover > span:first-child { text-decoration: underline; text-underline-offset: .2em; }
+        .word-review-pending-label { flex: none; padding: .1rem .4rem; border-radius: .375rem; color: var(--wr-pending); background: var(--wr-pending-surface); font-size: .6875rem; font-weight: 500; white-space: nowrap; }
         .word-review-pick:focus-visible { outline: 2px solid var(--wr-accent); outline-offset: 3px; }
         .word-review-tree { padding: .25rem .4rem; overflow-wrap: anywhere; font-size: .875rem; }
         .word-review-node { display: flex; align-items: baseline; gap: .45rem; border-radius: .375rem; padding: .35rem .45rem; font-weight: 550; cursor: pointer; list-style: none; }
@@ -106,7 +109,7 @@
                 @endif
             </div>
         </div>
-        <div class="word-review-scroll">
+        <div class="word-review-scroll" x-ref="importText">
             <ol class="word-review-lines">
                 @foreach ($lines as $index => $line)
                     @php
@@ -115,6 +118,7 @@
                             'section' => 0,
                             'equipment' => 1,
                             'rubric', 'corrected' => 2,
+                            'ambiguous' => $line['heading'] === 3 ? 2 : 3 + min($line['depth'] ?? 0, 4),
                             default => 3 + min($line['depth'] ?? 0, 4),
                         };
                     @endphp
@@ -124,9 +128,9 @@
                         <div class="word-review-text" style="--wr-indent: {{ $indent }}" @if ($line['heading'] !== null) data-structure @endif>
                             @if (isset($targets[$index]))
                                 <button type="button" class="word-review-pick word-review-original" wire:click="selectWordImportLine({{ $index }})" @if ($index === $selectedSource) aria-current="true" @endif>
-                                    {{ $line['text'] ?: 'Titre Word vide' }}
+                                    <span>{{ $line['text'] ?: 'Titre Word vide' }}</span>
                                     @if (isset($pending[$index]))
-                                        <span class="sr-only">À vérifier</span>
+                                        <span class="word-review-pending-label">À vérifier</span>
                                     @endif
                                 </button>
                             @else

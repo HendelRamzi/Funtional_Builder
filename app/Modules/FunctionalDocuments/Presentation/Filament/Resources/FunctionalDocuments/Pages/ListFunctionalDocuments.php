@@ -8,6 +8,7 @@ use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\ReadFunctionalDocx;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
+use App\Modules\FunctionalDocuments\Application\WordRubricContent;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
@@ -61,6 +62,9 @@ class ListFunctionalDocuments extends ListRecords
     public ?int $wordImportReviewCursor = null;
 
     #[Locked]
+    public ?int $wordImportAppliedSource = null;
+
+    #[Locked]
     public string $wordImportTemplate = '';
 
     #[Locked]
@@ -90,7 +94,7 @@ class ListFunctionalDocuments extends ListRecords
                     TextInput::make('template')->label('Modèle Word')
                         ->trim()->maxLength(100)
                         ->datalist(fn (): array => app(WordImportRubricAliases::class)->templates(auth()->id()))
-                        ->helperText('Indiquez le même nom lors des prochains imports pour réutiliser vos alias de rubriques.'),
+                        ->helperText('Utilisez le même modèle pour retrouver ses alias. Sans modèle, vos alias personnels par défaut sont utilisés.'),
                 ])->action(fn (array $data) => $this->previewWordImport($data['document'], $data['template'] ?? '')),
             CreateAction::make(),
         ];
@@ -127,9 +131,10 @@ class ListFunctionalDocuments extends ListRecords
                         ->searchable()->live()->required()
                         ->afterStateUpdated(fn () => $this->dispatch('word-import-reveal-destination')),
                     Toggle::make('remember')->label('Mémoriser ce titre comme alias')
-                        ->helperText('Cet alias sera réutilisé dans la même section et pour ce modèle Word.')
-                        ->visible(fn (Get $get): bool => $this->wordImportTemplate !== ''
-                            && ($this->wordImportTargets[$get('source_line') ?? -1]['kind'] ?? null) === 'rubric'
+                        ->helperText(fn (): string => $this->wordImportTemplate === ''
+                            ? 'Réutiliser ce titre dans la même section lors des imports sans modèle.'
+                            : 'Réutiliser ce titre dans la même section pour ce modèle Word.')
+                        ->visible(fn (Get $get): bool => ($this->wordImportTargets[$get('source_line') ?? -1]['kind'] ?? null) === 'rubric'
                             && $get('destination') !== null && $get('destination') !== 'auto')->columnSpanFull(),
                 ])->columns(['md' => 2])->visible(fn (): bool => $this->wordImportSourceOptions() !== []),
             ])
@@ -145,14 +150,19 @@ class ListFunctionalDocuments extends ListRecords
             ->modalFooterActions(fn (Action $action): array => array_filter([
                 ...$action->getExtraModalFooterActions(), $action->getModalSubmitAction(), $action->getModalCancelAction(),
             ]))
-            ->modalSubmitActionLabel('Appliquer la correspondance')
+            ->modalSubmitActionLabel('Appliquer et continuer')
             ->modalCancelActionLabel('Fermer')
             ->action(function (array $data, Action $action): void {
                 $this->correctWordImportLine($data);
-                $this->wordImportReviewCursor = (int) $data['source_line'];
+                $source = (int) $data['source_line'];
+                $this->wordImportReviewCursor = $source;
                 $this->getMountedActionSchema()?->fill([]);
                 if ($data['destination'] !== 'auto') {
+                    $this->wordImportAppliedSource = $source;
                     $this->dispatch('word-import-reveal-destination');
+                    $this->advanceWordImportReview($source);
+                } elseif ($this->wordImportAppliedSource === $source) {
+                    $this->wordImportAppliedSource = null;
                 }
                 $action->halt();
             });
@@ -246,10 +256,10 @@ class ListFunctionalDocuments extends ListRecords
     private function selectedWordImportTarget(): ?array
     {
         $data = $this->mountedActions[0]['data'] ?? [];
-        $selected = $data['source_line'] ?? null;
-        $source = $selected ?? $this->wordImportReviewCursor ?? -1;
+        $destination = $data['destination'] ?? null;
+        $source = $destination !== null ? ($data['source_line'] ?? -1) : ($this->wordImportAppliedSource ?? -1);
         $target = $this->wordImportTargets[$source] ?? null;
-        $destination = $selected === null ? ($this->wordImportCorrections[$source] ?? null) : ($data['destination'] ?? null);
+        $destination ??= $this->wordImportCorrections[$source] ?? null;
         if ($target === null || ! isset($target['options'][$destination])) {
             return null;
         }
@@ -310,15 +320,54 @@ class ListFunctionalDocuments extends ListRecords
     public function nextWordImportReviewLine(): void
     {
         abort_unless(FunctionalDocumentResource::canCreate(), 403);
-        if ($this->getMountedAction()?->getName() !== 'wordImportPreview' || ($pending = $this->pendingWordImportTargets()) === []) {
+        if ($this->getMountedAction()?->getName() === 'wordImportPreview') {
+            $cursor = (int) (data_get($this->mountedActions, '0.data.source_line') ?? $this->wordImportReviewCursor ?? -1);
+            $this->advanceWordImportReview($cursor);
+        }
+    }
+
+    private function advanceWordImportReview(int $cursor): void
+    {
+        $pending = $this->pendingWordImportTargets();
+        if ($pending === []) {
             return;
         }
 
         ksort($pending, SORT_NUMERIC);
-        $cursor = (int) (data_get($this->mountedActions, '0.data.source_line') ?? $this->wordImportReviewCursor ?? -1);
         $next = array_key_first(array_filter($pending, fn (int $index): bool => $index > $cursor, ARRAY_FILTER_USE_KEY)) ?? array_key_first($pending);
         $this->selectWordImportLine($next);
         $this->dispatch('word-import-review-line', line: $next);
+    }
+
+    private function equivalentWordImportCorrections(int $source, string $destination): array
+    {
+        $target = $this->wordImportTargets[$source];
+        $title = WordRubricContent::label($target['title'] ?? '');
+        if ($title === '') {
+            return [];
+        }
+
+        $isRubric = $target['kind'] === 'rubric';
+        $usedEquipment = [$target['equipment'] ?? '' => true];
+        $corrections = [];
+        foreach ($this->pendingWordImportTargets() as $index => $candidate) {
+            if ($index === $source || $candidate['kind'] !== $target['kind']
+                || ! isset($candidate['options'][$destination]) || WordRubricContent::label($candidate['title'] ?? '') !== $title) {
+                continue;
+            }
+            if ($isRubric) {
+                $equipment = $candidate['equipment'] ?? '';
+                if (isset($usedEquipment[$equipment]) || ($candidate['formats'] ?? null) !== ($target['formats'] ?? null)) {
+                    continue;
+                }
+                $usedEquipment[$equipment] = true;
+            } elseif ($candidate['rubric'] !== $target['rubric']) {
+                continue;
+            }
+            $corrections[$index] = $destination;
+        }
+
+        return $corrections;
     }
 
     private function correctWordImportLine(array $data): void
@@ -334,22 +383,32 @@ class ListFunctionalDocuments extends ListRecords
 
         $target = $this->wordImportTargets[$source];
         $remember = (bool) ($data['remember'] ?? false);
-        if ($remember && ($this->wordImportTemplate === '' || $target['kind'] !== 'rubric' || $destination === 'auto')) {
-            throw ValidationException::withMessages([$path.'.remember' => 'Seul un titre de rubrique peut être mémorisé comme alias pour un modèle Word.']);
+        if ($remember && ($target['kind'] !== 'rubric' || $destination === 'auto')) {
+            throw ValidationException::withMessages([$path.'.remember' => 'Seul un titre de rubrique peut être mémorisé comme alias.']);
         }
 
         $corrections = $this->wordImportCorrections;
+        $equivalents = [];
         if ($destination === 'auto') {
             unset($corrections[$source]);
         } else {
             $corrections[$source] = (string) $destination;
+            $equivalents = $this->equivalentWordImportCorrections($source, (string) $destination);
         }
 
         $rules = app(WordImportRubricAliases::class);
+        $aliases = $rules->forTemplate(auth()->id(), $this->wordImportTemplate);
+        $import = app(PreviewFunctionalWordImport::class);
         try {
-            $result = app(PreviewFunctionalWordImport::class)->review(
-                $this->wordImportLines, $corrections, $rules->forTemplate(auth()->id(), $this->wordImportTemplate),
-            );
+            $result = $import->review($this->wordImportLines, $corrections + $equivalents, $aliases);
+            if ($destination !== 'auto' && ($result['sources'][$source] ?? null) !== 'corrected') {
+                throw new InvalidArgumentException('Cette destination est déjà utilisée pour cet équipement.');
+            }
+            $applied = array_filter($equivalents, fn (int $index): bool => ($result['sources'][$index] ?? null) === 'corrected', ARRAY_FILTER_USE_KEY);
+            $corrections += $applied;
+            if ($applied !== $equivalents) {
+                $result = $import->review($this->wordImportLines, $corrections, $aliases);
+            }
             $this->applyWordImportReview($result);
         } catch (InvalidArgumentException|UnexpectedValueException $exception) {
             throw ValidationException::withMessages([$path.'.destination' => $exception->getMessage()]);
@@ -358,6 +417,9 @@ class ListFunctionalDocuments extends ListRecords
         $this->wordImportCorrections = $corrections;
         if ($remember) {
             $rules->remember(auth()->id(), $this->wordImportTemplate, $target['section'], $target['title'], (int) $destination);
+        }
+        if ($applied !== []) {
+            Notification::make()->title((count($applied) + 1).' correspondances appliquées')->success()->send();
         }
     }
 
@@ -384,6 +446,7 @@ class ListFunctionalDocuments extends ListRecords
         $this->wordImportKey = null;
         $this->wordImportErrors = [];
         $this->wordImportReviewCursor = null;
+        $this->wordImportAppliedSource = null;
         $this->wordImportLines = $this->wordImportCorrections = $this->wordImportWarnings = [];
         $this->wordImportTemplate = trim($template);
         $file = tmpfile();

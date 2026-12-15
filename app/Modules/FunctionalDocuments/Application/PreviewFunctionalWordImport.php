@@ -184,18 +184,18 @@ final class PreviewFunctionalWordImport
                 }
                 $sources[$index] = 'ambiguous';
                 $warnings[] = $location.' — Rubrique inconnue ou indisponible « '.$rubric['title'].' ».';
-                $targets[$index] = $this->rubricTarget($allowed, $targetLocation, $rubric['title']);
+                $targets[$index] = $this->rubricTarget($allowed, $targetLocation, $rubric);
 
                 continue;
             }
             if (isset($corrections[$index])) {
                 $sources[$index] = 'corrected';
-                $targets[$index] = $this->rubricTarget($allowed, $targetLocation, $rubric['title']);
+                $targets[$index] = $this->rubricTarget($allowed, $targetLocation, $rubric);
             }
             if (isset($rubrics[$id])) {
                 $warnings[] = $location.' — Rubrique en double « '.$rubric['title'].' ».';
                 $sources[$index] = 'ambiguous';
-                $targets[$index] = $this->rubricTarget(array_diff_key($allowed, $rubrics), $targetLocation, $rubric['title']);
+                $targets[$index] = $this->rubricTarget(array_diff_key($allowed, $rubrics), $targetLocation, $rubric);
 
                 continue;
             }
@@ -203,8 +203,8 @@ final class PreviewFunctionalWordImport
             $definition = $allowed[$id];
             $review = $this->content->review($definition['groups'], $rubric['lines'], $corrections);
             $sources = array_replace($sources, $review['sources']);
-            foreach ($review['targets'] as $line => $options) {
-                $targets[$line] = ['kind' => 'group', 'options' => $options, ...$targetLocation, 'rubric' => $id];
+            foreach ($review['targets'] as $line => $target) {
+                $targets[$line] = ['kind' => 'group', ...$target, ...$targetLocation, 'rubric' => $id];
             }
             foreach ($review['warnings'] as $warning) {
                 $warnings[] = $location.' / '.$definition['label'].' — '.$warning;
@@ -215,6 +215,11 @@ final class PreviewFunctionalWordImport
                 ]];
             }
         }
+        foreach (array_keys($row['rubrics']) as $index) {
+            if (isset($targets[$index]) && ! isset($corrections[$index])) {
+                $targets[$index]['options'] = array_diff_key($targets[$index]['options'], $rubrics);
+            }
+        }
         uksort($rubrics, fn (int $a, int $b): int => $positions[$a] <=> $positions[$b]);
 
         return [
@@ -223,9 +228,17 @@ final class PreviewFunctionalWordImport
         ];
     }
 
-    private function rubricTarget(array $allowed, array $location, string $title): array
+    private function rubricTarget(array $allowed, array $location, array $rubric): array
     {
-        return ['kind' => 'rubric', 'options' => array_column($allowed, 'label', 'id'), ...$location, 'title' => $title];
+        $formats = [];
+        foreach ($rubric['lines'] as $line) {
+            if ($line['heading'] === null) {
+                $formats[($line['depth'] ?? 0) > 0 ? 'nested_list' : $line['kind']] = true;
+            }
+        }
+        ksort($formats);
+
+        return ['kind' => 'rubric', 'options' => array_column($allowed, 'label', 'id'), ...$location, 'title' => $rubric['title'], 'formats' => array_keys($formats)];
     }
 
     private function rubricId(string $title, array $titles, array $allowed, array $aliases, ?string $manual): ?int

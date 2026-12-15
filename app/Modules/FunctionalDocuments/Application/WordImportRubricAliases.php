@@ -9,15 +9,12 @@ final class WordImportRubricAliases
 {
     public function templates(int $userId): array
     {
-        return DB::table('word_import_rubric_aliases')->where('user_id', $userId)->distinct()->orderBy('template')->pluck('template')->all();
+        return DB::table('word_import_rubric_aliases')->where('user_id', $userId)->where('template', '!=', '')
+            ->distinct()->orderBy('template')->pluck('template')->all();
     }
 
     public function forTemplate(int $userId, string $template): array
     {
-        if ($template === '') {
-            return [];
-        }
-
         return DB::table('word_import_rubric_aliases')->where('user_id', $userId)->where('template', Str::lower($template))
             ->get(['section_code', 'title_hash', 'rubric_id'])->groupBy('section_code')
             ->map(fn ($aliases): array => $aliases->pluck('rubric_id', 'title_hash')->all())->all();

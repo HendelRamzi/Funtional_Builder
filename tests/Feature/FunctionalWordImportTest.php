@@ -197,6 +197,10 @@ class FunctionalWordImportTest extends TestCase
             'code' => 'VANNE-S', 'label' => 'Vanne de sécurité', 'section_code' => 'valve',
             'rubric_selection' => [['rubric_id' => $functioning->id], ['rubric_id' => $interlocks->id]],
         ]);
+        app(SaveEquipment::class)->handle([
+            'code' => 'MOTEUR-S', 'label' => 'Moteur de sécurité', 'section_code' => 'motor',
+            'rubric_selection' => [['rubric_id' => $interlocks->id]],
+        ]);
 
         $word = new PhpWord;
         foreach ([1, 2, 3] as $depth) {
@@ -209,9 +213,24 @@ class FunctionalWordImportTest extends TestCase
         $body->addText('XV-200 — Ouvrir si le niveau est bas');
         $body->addTitle('', 3);
         $body->addText('Contenu sous un titre vide');
-        $body->addTitle('Enclavamiento — Ligne nord', 3);
+        $body->addTitle('Enclavamiento (AND)', 3);
         $body->addListItem('Pression amont disponible', 0);
         $body->addTitle('Enclavamientos', 3);
+        $body->addTitle('XV-102 Vanne secondaire', 2);
+        $body->addTitle('ENCLAVAMIENTO (and)', 3);
+        $body->addListItem('Autre condition', 0);
+        $body->addTitle('XV-103 Vanne de secours', 2);
+        $body->addTitle('Enclavamiento (OR)', 3);
+        $body->addListItem('Condition différente', 0);
+        $body->addTitle('XV-104 Vanne déjà renseignée', 2);
+        $body->addTitle('Enclavamientos', 3);
+        $body->addListItem('Condition déjà reconnue', 0);
+        $body->addTitle('Enclavamiento (AND)', 3);
+        $body->addListItem('Doublon de rubrique', 0);
+        $body->addTitle('Motores', 1);
+        $body->addTitle('M-101 Moteur de transfert', 2);
+        $body->addTitle('Enclavamiento (AND)', 3);
+        $body->addListItem('Condition dans une autre section', 0);
 
         $file = tmpfile();
         try {
@@ -219,15 +238,15 @@ class FunctionalWordImportTest extends TestCase
             (new Word2007($word))->save($path);
             $upload = (new File('fonctionnel.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
             $page = Livewire::test(ListFunctionalDocuments::class)
-                ->callAction('importWord', data: ['document' => $upload, 'template' => 'Modèle automate'])
+                ->callAction('importWord', data: ['document' => $upload])
                 ->assertHasNoErrors()
                 ->assertActionMounted('wordImportPreview')
-                ->assertMountedActionModalSee('Enclavamiento — Ligne nord')
+                ->assertMountedActionModalSee('Enclavamiento (AND)')
                 ->assertMountedActionModalDontSee('Éléments à vérifier');
             $this->assertStringContainsString('Rubrique inconnue ou indisponible', implode(' ', $page->get('wordImportWarnings')));
             $before = json_decode($page->get('wordImportJson'), true, flags: JSON_THROW_ON_ERROR);
             $equipments = $before['sections'][0]['data']['equipments'];
-            $this->assertSame(['XV-101'], array_column($equipments, 'tag'));
+            $this->assertSame(['XV-101', 'XV-102', 'XV-103', 'XV-104'], array_column($equipments, 'tag'));
             $this->assertCount(1, $equipments[0]['rubrics']);
             $this->assertSame('XV-200 — Ouvrir si le niveau est bas', $equipments[0]['rubrics'][0]['data']['content']['body'][0]['data']['text']);
             $this->assertStringNotContainsString('Pression amont', $page->get('wordImportJson'));
@@ -240,22 +259,32 @@ class FunctionalWordImportTest extends TestCase
                 ->fillForm(['remember' => true])
                 ->callMountedAction()->assertHasNoErrors()
                 ->assertDispatched('word-import-reveal-destination')
+                ->assertDispatched('word-import-review-line', line: 13)
+                ->assertSet('mountedActions.0.data.source_line', '13')
                 ->assertMountedActionModalSeeHtml('data-word-review-destination="rubric"')
                 ->assertActionMounted('wordImportPreview')
-                ->assertSet('wordImportSources.6', 'corrected');
+                ->assertSet('wordImportSources.6', 'corrected')
+                ->assertSet('wordImportSources.10', 'corrected')
+                ->assertSet('wordImportSources.13', 'ambiguous')
+                ->assertSet('wordImportSources.18', 'ambiguous')
+                ->assertSet('wordImportSources.22', 'corrected');
 
             $after = json_decode($page->get('wordImportJson'), true, flags: JSON_THROW_ON_ERROR);
             $items = $after['sections'][0]['data']['equipments'][0]['rubrics'][1]['data']['content']['body'][0]['data']['items'];
             $this->assertSame('Pression amont disponible', $items[0]['text']);
+            $this->assertSame('Autre condition', $after['sections'][0]['data']['equipments'][1]['rubrics'][0]['data']['content']['body'][0]['data']['items'][0]['text']);
 
             $aliases = app(WordImportRubricAliases::class);
             $parser = app(PreviewFunctionalWordImport::class);
             $lines = $parser->read($path);
-            $learned = $parser->review($lines, aliases: $aliases->forTemplate($admin->id, 'Modèle automate'));
+            $learned = $parser->review($lines, aliases: $aliases->forTemplate($admin->id, ''));
             $other = $parser->review($lines, aliases: $aliases->forTemplate($admin->id, 'Autre modèle'));
             $this->assertCount(2, $learned['state']['sections'][0]['data']['equipments'][0]['rubrics']);
+            $this->assertCount(1, $learned['state']['sections'][0]['data']['equipments'][1]['rubrics']);
+            $this->assertSame('ambiguous', $learned['sources'][13]);
+            $this->assertSame('ambiguous', $learned['sources'][22]);
             $this->assertSame('ambiguous', $other['sources'][6]);
-            $this->assertSame([], $aliases->forTemplate(User::factory()->create()->id, 'Modèle automate'));
+            $this->assertSame([], $aliases->forTemplate(User::factory()->create()->id, ''));
             $this->assertDatabaseCount('functional_documents', 0);
         } finally {
             fclose($file);
@@ -296,6 +325,8 @@ class FunctionalWordImportTest extends TestCase
         $body->addListItem('Parada de emergencia', 0);
         $body->addTitle('Seconde liste à vérifier', 4);
         $body->addListItem('Parada manual', 0);
+        $body->addTitle('Liste à vérifier', 4);
+        $body->addListItem('Parada por sobrepresión', 0);
 
         $file = tmpfile();
         try {
@@ -327,11 +358,12 @@ class FunctionalWordImportTest extends TestCase
             $upload = (new File('setpoint.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
             $page = Livewire::test(ListFunctionalDocuments::class)
                 ->callAction('importWord', data: ['document' => $upload])
-                ->assertMountedActionModalSee('2 à vérifier')
+                ->assertMountedActionModalSee('3 à vérifier')
                 ->assertMountedActionModalDontSee('Équipement dans le sommaire')
                 ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 9)
                 ->assertSet('mountedActions.0.data.source_line', '9')
                 ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 11)
+                ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 13)
                 ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 9)
                 ->set('mountedActions.0.data.destination', 'stop')
                 ->assertDispatched('word-import-reveal-destination')
@@ -339,15 +371,18 @@ class FunctionalWordImportTest extends TestCase
                 ->callMountedAction()->assertHasNoErrors()
                 ->assertActionMounted('wordImportPreview')
                 ->assertSet('wordImportSources.9', 'corrected')
+                ->assertSet('wordImportSources.13', 'corrected')
                 ->assertMountedActionModalSeeHtml('data-word-review-destination="group"')
                 ->assertMountedActionModalSee('1 à vérifier')
-                ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 11)
+                ->assertDispatched('word-import-review-line', line: 11)
+                ->assertSet('mountedActions.0.data.source_line', '11')
                 ->fillForm(['destination' => 'start'])
                 ->callMountedAction()->assertHasNoErrors()
                 ->assertMountedActionModalDontSee('1 à vérifier')
                 ->call('nextWordImportReviewLine')->assertNotDispatched('word-import-review-line');
             $corrected = json_decode($page->get('wordImportJson'), true, flags: JSON_THROW_ON_ERROR);
-            $this->assertSame('Parada de emergencia', $corrected['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content']['stop'][0]['data']['items'][0]['text']);
+            $stopItems = $corrected['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content']['stop'][0]['data']['items'];
+            $this->assertSame(['Parada de emergencia', 'Parada por sobrepresión'], array_column($stopItems, 'text'));
 
             $page->call('selectWordImportLine', 9)
                 ->fillForm(['destination' => 'auto'])
