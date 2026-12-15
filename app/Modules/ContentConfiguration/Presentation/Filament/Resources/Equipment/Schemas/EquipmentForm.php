@@ -2,8 +2,9 @@
 
 namespace App\Modules\ContentConfiguration\Presentation\Filament\Resources\Equipment\Schemas;
 
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
+use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -21,7 +22,7 @@ class EquipmentForm
             ->components([
                 TextInput::make('code')->label('Code')->required()->maxLength(100)->unique(ignoreRecord: true),
                 TextInput::make('label')->label('Libellé')->required()->maxLength(255),
-                Select::make('family_code')->label('Famille')->options(EquipmentFamily::options())
+                Select::make('section_code')->label('Section')->options(fn (?Equipment $record): array => DocumentSectionType::options($record?->section_code))
                     ->required()->live()
                     ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
                         $selected = $get('rubric_selection') ?? [];
@@ -32,7 +33,7 @@ class EquipmentForm
                     ->columnSpanFull(),
                 CheckboxList::make('rubric_selection')->label('Rubriques proposées')
                     ->helperText('Les rubriques cochées s’ajoutent dans l’ordre de sélection.')
-                    ->options(fn (Get $get): array => self::rubricOptions($get('family_code')))
+                    ->options(fn (Get $get): array => self::rubricOptions($get('section_code')))
                     ->searchable()
                     ->columns(['md' => 3])
                     ->gridDirection(GridDirection::Row)
@@ -44,11 +45,11 @@ class EquipmentForm
             ]);
     }
 
-    private static function rubricOptions(?string $family): array
+    private static function rubricOptions(?string $sectionCode): array
     {
         return Rubric::query()
-            ->where(fn (Builder $query): Builder => $query->where('family_scope', 'all')
-                ->orWhereHas('families', fn (Builder $families): Builder => $families->where('family_code', $family)))
+            ->where(fn (Builder $query): Builder => $query->where('section_scope', 'all')
+                ->orWhereHas('sections', fn (Builder $sections): Builder => $sections->where('section_code', $sectionCode)))
             ->orderBy('label')->orderBy('id')->pluck('label', 'id')->all();
     }
 }

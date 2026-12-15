@@ -18,8 +18,7 @@ class EditRubric extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        $data['families'] = $this->getRecord()->families->pluck('family_code')
-            ->map(fn ($family): string => $family->value)->all();
+        $data['sections'] = $this->getRecord()->sections->pluck('section_code')->all();
         $data['definition']['groups'] = array_map(
             function (array $group): array {
                 $group['block_type'] = $group['allowed_blocks'][0];

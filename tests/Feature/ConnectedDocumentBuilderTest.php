@@ -6,7 +6,6 @@ use App\Filament\Pages\DocumentBuilderDemo;
 use App\Filament\Support\PrototypeRevisions;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SyncEquipmentRubrics;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use Database\Seeders\DocumentBuilderDemoSeeder;
@@ -277,7 +276,7 @@ class ConnectedDocumentBuilderTest extends TestCase
     public function test_a_motor_type_cannot_be_added_to_the_valves_section(): void
     {
         $this->prepareExample();
-        $motor = Equipment::factory()->forFamily(EquipmentFamily::Motor)->create();
+        $motor = Equipment::factory()->forSection('motor')->create();
         $page = Livewire::test(DocumentBuilderDemo::class);
         $section = array_key_first($page->get('data.sections'));
         $path = 'sections.'.$section.'.data.equipments';

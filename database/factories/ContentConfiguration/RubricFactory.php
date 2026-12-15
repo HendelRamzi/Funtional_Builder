@@ -2,7 +2,7 @@
 
 namespace Database\Factories\ContentConfiguration;
 
-use App\Modules\ContentConfiguration\Domain\FamilyScope;
+use App\Modules\ContentConfiguration\Domain\SectionScope;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -22,7 +22,7 @@ class RubricFactory extends Factory
     {
         return [
             'label' => fake()->words(3, true),
-            'family_scope' => FamilyScope::All,
+            'section_scope' => SectionScope::All,
             'definition' => ['groups' => [[
                 'key' => 'body', 'label' => 'Contenu', 'allowed_blocks' => ['paragraph'],
             ]]],

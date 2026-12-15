@@ -7,7 +7,6 @@ use App\Filament\Support\PrototypeRevisions;
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\CatalogueRubricBuilder;
 use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
@@ -42,7 +41,7 @@ trait ComposesDocument
 
     /** @var array<string, string> */
     #[Locked]
-    public array $families = [];
+    public array $sectionLabels = [];
 
     public array $data = [];
 
@@ -68,7 +67,7 @@ trait ComposesDocument
     public function mount(GetEquipmentConfigurations $catalogue): void
     {
         $this->configurations = $catalogue->all();
-        $this->families = $catalogue->families();
+        $this->sectionLabels = $catalogue->sections();
         $this->loadRevisionExample();
     }
 
@@ -132,10 +131,9 @@ trait ComposesDocument
     public function form(Schema $schema, bool $showSectionsLabel = true): Schema
     {
         $sections = [];
-        foreach ($this->families as $sectionCode => $label) {
-            $family = EquipmentFamily::tryFrom($sectionCode)?->value;
+        foreach ($this->sectionLabels as $sectionCode => $label) {
             $configurations = collect($this->configurations);
-            $types = ($family === null ? $configurations : $configurations->where('family', $family))->pluck('label', 'id')->all();
+            $types = $configurations->where('section_code', $sectionCode)->pluck('label', 'id')->all();
             $sections[] = Block::make($sectionCode)->label(function (?array $state) use ($label): HtmlString {
                 if ($state === null) {
                     return new HtmlString(e($label));
@@ -151,10 +149,10 @@ trait ComposesDocument
                     PrototypeRevisions::field(TextInput::make('tag')->label('Tag')->required($this->requiresCompleteContent())->live(debounce: 400), neutralText: true),
                     PrototypeRevisions::field(TextInput::make('description')->label('Description')->required($this->requiresCompleteContent())->live(onBlur: true), neutralText: true),
                     // Le type est choisi à l'ajout et ne se modifie pas dans la carte.
-                    Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($types))]),
-                    $this->rubrics($family),
+                    Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($this->configurations))]),
+                    $this->rubrics(),
                 ])->columns(2)->defaultItems(0)->reorderable(false)
-                    ->extraAttributes(['data-document-equipment-list' => $sectionCode, 'data-document-family-label' => $label])
+                    ->extraAttributes(['data-document-equipment-list' => $sectionCode, 'data-document-section-label' => $label])
                     // Métadonnées échappées pour une navigation indépendante des données Livewire.
                     ->itemLabel(function (array $state, string $key): HtmlString {
                         $counts = $this->commentCounts($key, aggregate: true);
@@ -176,7 +174,7 @@ trait ComposesDocument
                             '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'">'.$title.'</span>',
                         );
                     })
-                    ->cloneable()->cloneAction(fn (Action $action): Action => $this->duplicateEquipmentAction($action))
+                    ->cloneable()->cloneAction(fn (Action $action): Action => $this->duplicateEquipmentAction($action, $sectionCode))
                     ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
                     ->addActionLabel('Ajouter un équipement')->collapsible()->live()
                     ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
@@ -189,9 +187,9 @@ trait ComposesDocument
                                 ->required()->searchable()
                                 ->helperText($types === [] ? 'Aucun type d’équipement disponible.' : 'Choisissez le type pour charger ses rubriques.'),
                         ])
-                        ->action(function (array $data, Repeater $component) use ($family): void {
+                        ->action(function (array $data, Repeater $component) use ($sectionCode): void {
                             $configuration = $this->configurations[$data['equipment_type_id']] ?? null;
-                            if (! $configuration || ($family !== null && $configuration['family'] !== $family)) {
+                            if (! $configuration || $configuration['section_code'] !== $sectionCode) {
                                 throw ValidationException::withMessages(['equipment_type_id' => 'Ce type d’équipement est incompatible avec cette section.']);
                             }
                             $item = [
@@ -222,15 +220,17 @@ trait ComposesDocument
     }
 
     /** La copie possède ses propres identités ; les discussions restent sur l'original. */
-    private function duplicateEquipmentAction(Action $action): Action
+    private function duplicateEquipmentAction(Action $action, string $sectionCode): Action
     {
         return $action->label('Dupliquer cet équipement')->tooltip('Dupliquer cet équipement')
             ->icon(Heroicon::Square2Stack)->modalHeading('Dupliquer un équipement')
             ->modalSubmitActionLabel('Dupliquer')
-            ->authorize(function (array $arguments, Repeater $component): bool {
+            ->authorize(function (array $arguments, Repeater $component) use ($sectionCode): bool {
                 $row = ($component->getRawState() ?? [])[$arguments['item'] ?? ''] ?? null;
 
-                return $row !== null && ! $component->isDisabled() && ! PrototypeRevisions::deleted($component)
+                $type = $this->configurations[$row['equipment_type_id'] ?? ''] ?? null;
+
+                return $row !== null && ($type['section_code'] ?? $type['family'] ?? null) === $sectionCode && ! $component->isDisabled() && ! PrototypeRevisions::deleted($component)
                     && ! isset($this->revisionDeleted[$row['_tracking_id'] ?? '']);
             })
             ->schema([
@@ -312,14 +312,14 @@ trait ComposesDocument
     }
 
     /** La sélection et les schémas viennent du catalogue, jamais de constantes du document. */
-    private function rubrics(?string $family): Builder
+    private function rubrics(): Builder
     {
         return PrototypeRevisions::collection(CatalogueRubricBuilder::make('rubrics')
             ->extraAttributes(['data-document-rubric-picker' => ''])
             ->cataloguePositions($this->rubricCataloguePositions(...))
-            ->hiddenLabel()->blocks(function (Get $get) use ($family): array {
+            ->hiddenLabel()->blocks(function (Get $get): array {
                 $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
-                if (! $configuration || ($family !== null && $configuration['family'] !== $family)) {
+                if (! $configuration) {
                     return [];
                 }
 
@@ -459,12 +459,16 @@ trait ComposesDocument
     private function example(): array
     {
         $configuration = collect($this->configurations)->firstWhere('code', 'VALVE_DEMO');
+        $sectionCode = $configuration['section_code'] ?? array_key_first($this->sectionLabels);
+        if (! isset($this->sectionLabels[$sectionCode])) {
+            return ['sections' => []];
+        }
         $equipment = $configuration ? [[
             'tag' => 'XV-101', 'description' => 'Valve simple — arrivée d’eau',
             'equipment_type_id' => $configuration['id'],
             'rubrics' => $this->initialRubrics($configuration['rubrics'], true),
         ]] : [];
 
-        return ['sections' => [['type' => 'valve', 'data' => ['equipments' => $equipment]]]];
+        return ['sections' => [['type' => $sectionCode, 'data' => ['equipments' => $equipment]]]];
     }
 }

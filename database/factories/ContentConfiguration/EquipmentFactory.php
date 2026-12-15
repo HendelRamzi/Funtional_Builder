@@ -2,7 +2,6 @@
 
 namespace Database\Factories\ContentConfiguration;
 
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -23,13 +22,13 @@ class EquipmentFactory extends Factory
         return [
             'code' => fake()->unique()->bothify('equipment_########'),
             'label' => fake()->words(3, true),
-            'family_code' => EquipmentFamily::Valve,
+            'section_code' => 'valve',
         ];
     }
 
-    /** Permet aux tests de choisir explicitement la famille concernée. */
-    public function forFamily(EquipmentFamily $family): static
+    /** Permet aux tests de choisir explicitement la section concernée. */
+    public function forSection(string $sectionCode): static
     {
-        return $this->state(fn (): array => ['family_code' => $family]);
+        return $this->state(fn (): array => ['section_code' => $sectionCode]);
     }
 }

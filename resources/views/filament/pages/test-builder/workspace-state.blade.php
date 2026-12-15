@@ -63,7 +63,7 @@
             const key = this.key(sectionRow, list.dataset.documentEquipmentList + ':' + index);
             sectionRow.dataset.workspaceSection = key;
             const section = {
-                key, label: list.dataset.documentFamilyLabel, equipment: [],
+                key, label: list.dataset.documentSectionLabel, equipment: [],
                 canAddEquipment: Boolean(list.querySelector(':scope > .fi-fo-repeater-add button:not(:disabled)')),
             };
             for (const row of this.rows(list, 'repeater')) {

@@ -3,7 +3,7 @@
 namespace App\Modules\ContentConfiguration\Presentation\Filament\Resources\Rubrics\Schemas;
 
 use App\Modules\ContentConfiguration\Domain\BlockRegistry;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\CheckboxList;
@@ -43,24 +43,24 @@ class RubricForm
             TextInput::make('label')->label('Titre de la rubrique')->required()->maxLength(255)
                 ->live(debounce: 400),
 
-            Section::make('Familles concernées')
+            Section::make('Sections concernées')
                 ->collapsible()
-                ->description('Définissez les familles d’équipements qui pourront utiliser cette rubrique.')
+                ->description('Définissez les sections d’équipements qui pourront utiliser cette rubrique.')
                 ->schema([
                     // Le choix reste explicite et accessible, sans menu déroulant.
-                    Radio::make('family_scope')->label('À quelles familles s’applique cette rubrique ?')->options([
-                        'all' => 'Toutes les familles',
-                        'restricted' => 'Certaines familles',
+                    Radio::make('section_scope')->label('À quelles sections s’applique cette rubrique ?')->options([
+                        'all' => 'Toutes les sections',
+                        'restricted' => 'Certaines sections',
                     ])->descriptions([
-                        'all' => 'Disponible pour toutes les familles d’équipements.',
-                        'restricted' => 'Disponible uniquement pour les familles choisies ci-dessous.',
+                        'all' => 'Disponible pour toutes les sections d’équipements.',
+                        'restricted' => 'Disponible uniquement pour les sections choisies ci-dessous.',
                     ])->columns(1)
                         ->default('all')->required()->live()->in(['all', 'restricted']),
-                    CheckboxList::make('families')->label('Choisissez les familles autorisées')
-                        ->options(EquipmentFamily::options())
+                    CheckboxList::make('sections')->label('Choisissez les sections autorisées')
+                        ->options(DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all())
                         ->columns(['default' => 1, 'sm' => 2])->columnSpanFull()
-                        ->visible(fn (Get $get): bool => $get('family_scope') === 'restricted')
-                        ->required(fn (Get $get): bool => $get('family_scope') === 'restricted'),
+                        ->visible(fn (Get $get): bool => $get('section_scope') === 'restricted')
+                        ->required(fn (Get $get): bool => $get('section_scope') === 'restricted'),
                 ])->columnSpanFull(),
 
             Section::make('Structure et contenu')

@@ -4,9 +4,8 @@ namespace Tests\Feature;
 
 use App\Modules\ContentConfiguration\Application\SaveRubric;
 use App\Modules\ContentConfiguration\Application\SyncEquipmentRubrics;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
-use App\Modules\ContentConfiguration\Domain\FamilyScope;
 use App\Modules\ContentConfiguration\Domain\InitialRubricDefinitions;
+use App\Modules\ContentConfiguration\Domain\SectionScope;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use Database\Seeders\ContentConfigurationSeeder;
@@ -44,7 +43,7 @@ class ContentConfigurationPersistenceTest extends TestCase
         $this->seed(ContentConfigurationSeeder::class);
         $this->assertDatabaseCount('rubrics', 7);
         $this->assertDatabaseCount('equipments', 0);
-        $this->assertDatabaseCount('rubric_families', 2);
+        $this->assertDatabaseCount('rubric_sections', 2);
 
         $control = Rubric::where('label', 'Control')->firstOrFail();
         $control->update(['label' => 'Control personnalisé']);
@@ -58,20 +57,20 @@ class ContentConfigurationPersistenceTest extends TestCase
 
     #[TestWith(['Condiciones marcha-paro', ['Marcha (AND)', 'Paro (OR)'], 'motor'])]
     #[TestWith(['Condiciones abrir-cerrar', ['Abrir (AND)', 'Cerrar (OR)'], 'valve'])]
-    public function test_fixed_titles_and_required_lists_survive_database_round_trip(string $code, array $labels, string $family): void
+    public function test_fixed_titles_and_required_lists_survive_database_round_trip(string $code, array $labels, string $sectionCode): void
     {
         $rubric = $this->initialRubric($code)->fresh();
 
         $this->assertSame($labels, array_column($rubric->compiledDefinition()->groups, 'label'));
         $this->assertSame([true, true], array_column($rubric->definition['groups'], 'required'));
         $this->assertSame([['nested_list'], ['nested_list']], array_column($rubric->definition['groups'], 'allowed_blocks'));
-        $this->assertSame([$family], $rubric->families->pluck('family_code')->map(fn (EquipmentFamily $value): string => $value->value)->all());
+        $this->assertSame([$sectionCode], $rubric->sections->pluck('section_code')->all());
     }
 
     public function test_shared_rubrics_are_not_duplicated_and_order_is_specific_to_each_equipment(): void
     {
         $valve = Equipment::factory()->create();
-        $motor = Equipment::factory()->forFamily(EquipmentFamily::Motor)->create();
+        $motor = Equipment::factory()->forSection('motor')->create();
         $control = $this->initialRubric('Control');
         $alarms = $this->initialRubric('Alarmas');
 
@@ -84,11 +83,11 @@ class ContentConfigurationPersistenceTest extends TestCase
         $this->assertDatabaseCount('equipment_rubric', 4);
     }
 
-    #[TestWith(['Condiciones marcha-paro', EquipmentFamily::Valve])]
-    #[TestWith(['Condiciones abrir-cerrar', EquipmentFamily::Motor])]
-    public function test_incompatible_associations_are_rejected_without_losing_the_previous_selection(string $code, EquipmentFamily $family): void
+    #[TestWith(['Condiciones marcha-paro', 'valve'])]
+    #[TestWith(['Condiciones abrir-cerrar', 'motor'])]
+    public function test_incompatible_associations_are_rejected_without_losing_the_previous_selection(string $code, string $sectionCode): void
     {
-        $equipment = Equipment::factory()->forFamily($family)->create();
+        $equipment = Equipment::factory()->forSection($sectionCode)->create();
         $control = $this->initialRubric('Control');
         $incompatible = $this->initialRubric($code);
         app(SyncEquipmentRubrics::class)->handle($equipment, [$control->id]);
@@ -102,7 +101,7 @@ class ContentConfigurationPersistenceTest extends TestCase
         $this->assertSame([$control->id], $equipment->fresh()->rubrics->modelKeys());
     }
 
-    public function test_native_eloquent_attach_also_enforces_the_family_restriction(): void
+    public function test_native_eloquent_attach_also_enforces_the_section_restriction(): void
     {
         $valve = Equipment::factory()->create();
         $motorRubric = $this->initialRubric('Condiciones marcha-paro');
@@ -111,17 +110,17 @@ class ContentConfigurationPersistenceTest extends TestCase
         $valve->rubrics()->attach($motorRubric->id, ['position' => 0]);
     }
 
-    public function test_existing_equipment_cannot_be_changed_to_an_incompatible_family(): void
+    public function test_existing_equipment_cannot_be_changed_to_an_incompatible_section(): void
     {
-        $motor = Equipment::factory()->forFamily(EquipmentFamily::Motor)->create();
+        $motor = Equipment::factory()->forSection('motor')->create();
         app(SyncEquipmentRubrics::class)->handle($motor, [$this->initialRubric('Condiciones marcha-paro')->id]);
         try {
-            $motor->update(['family_code' => EquipmentFamily::Valve]);
-            $this->fail('Changement de famille incompatible accepté.');
+            $motor->update(['section_code' => 'valve']);
+            $this->fail('Changement de section incompatible accepté.');
         } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('family_code', $exception->errors());
+            $this->assertArrayHasKey('section_code', $exception->errors());
         }
-        $this->assertSame(EquipmentFamily::Motor, $motor->fresh()->family_code);
+        $this->assertSame('motor', $motor->fresh()->section_code);
     }
 
     public function test_restricting_a_used_rubric_is_atomic_and_cannot_exclude_its_equipment(): void
@@ -131,75 +130,75 @@ class ContentConfigurationPersistenceTest extends TestCase
         app(SyncEquipmentRubrics::class)->handle($valve, [$rubric->id]);
         $input = [
             'label' => $rubric->label, 'definition' => $rubric->definition,
-            'family_scope' => 'restricted', 'families' => ['motor'],
+            'section_scope' => 'restricted', 'sections' => ['motor'],
         ];
         try {
             app(SaveRubric::class)->handle($input, $rubric);
             $this->fail('Restriction incompatible acceptée.');
         } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('families', $exception->errors());
+            $this->assertArrayHasKey('sections', $exception->errors());
         }
-        $this->assertSame(FamilyScope::All, $rubric->fresh()->family_scope);
-        $this->assertDatabaseCount('rubric_families', 0);
+        $this->assertSame(SectionScope::All, $rubric->fresh()->section_scope);
+        $this->assertDatabaseCount('rubric_sections', 0);
         $this->assertDatabaseCount('equipment_rubric', 1);
     }
 
-    public function test_an_allowed_family_cannot_be_removed_directly_while_it_is_used(): void
+    public function test_an_allowed_section_cannot_be_removed_directly_while_it_is_used(): void
     {
         $rubric = $this->initialRubric('Condiciones marcha-paro');
-        $motor = Equipment::factory()->forFamily(EquipmentFamily::Motor)->create();
+        $motor = Equipment::factory()->forSection('motor')->create();
         app(SyncEquipmentRubrics::class)->handle($motor, [$rubric->id]);
         $this->expectException(ValidationException::class);
 
-        $rubric->families()->firstOrFail()->delete();
+        $rubric->sections()->firstOrFail()->delete();
     }
 
-    public function test_restrictions_can_be_updated_and_removed_without_leaving_obsolete_families(): void
+    public function test_restrictions_can_be_updated_and_removed_without_leaving_obsolete_sections(): void
     {
         $rubric = $this->initialRubric('Control');
         $input = [
             'label' => $rubric->label, 'definition' => $rubric->definition,
-            'family_scope' => 'restricted', 'families' => ['motor', 'valve'],
+            'section_scope' => 'restricted', 'sections' => ['motor', 'valve'],
         ];
         $restricted = app(SaveRubric::class)->handle($input, $rubric);
 
-        $this->assertTrue($restricted->allowsFamily(EquipmentFamily::Motor));
-        $this->assertTrue($restricted->allowsFamily(EquipmentFamily::Valve));
-        $this->assertFalse($restricted->allowsFamily(EquipmentFamily::Indicator));
-        $input['family_scope'] = 'all';
-        $input['families'] = [];
+        $this->assertTrue($restricted->allowsSection('motor'));
+        $this->assertTrue($restricted->allowsSection('valve'));
+        $this->assertFalse($restricted->allowsSection('indicator'));
+        $input['section_scope'] = 'all';
+        $input['sections'] = [];
         $unrestricted = app(SaveRubric::class)->handle($input, $restricted);
 
-        $this->assertTrue($unrestricted->allowsFamily(EquipmentFamily::Indicator));
-        $this->assertDatabaseCount('rubric_families', 0);
+        $this->assertTrue($unrestricted->allowsSection('indicator'));
+        $this->assertDatabaseCount('rubric_sections', 0);
     }
 
-    public function test_a_restricted_rubric_requires_at_least_one_known_family(): void
+    public function test_a_restricted_rubric_requires_at_least_one_known_section(): void
     {
         $input = app(InitialRubricDefinitions::class)->all()[0];
-        $input['families'] = [];
+        $input['sections'] = [];
         try {
             app(SaveRubric::class)->handle($input);
-            $this->fail('Restriction sans famille acceptée.');
+            $this->fail('Restriction sans section acceptée.');
         } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('families', $exception->errors());
+            $this->assertArrayHasKey('sections', $exception->errors());
         }
-        $input['families'] = ['unknown'];
+        $input['sections'] = ['unknown'];
         try {
             app(SaveRubric::class)->handle($input);
-            $this->fail('Famille inconnue acceptée.');
+            $this->fail('Section inconnue acceptée.');
         } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('families.0', $exception->errors());
+            $this->assertArrayHasKey('sections.0', $exception->errors());
         }
         $this->assertDatabaseCount('rubrics', 0);
     }
 
-    public function test_duplicate_allowed_families_are_rejected_by_the_database(): void
+    public function test_duplicate_allowed_sections_are_rejected_by_the_database(): void
     {
         $rubric = $this->initialRubric('Condiciones marcha-paro');
         $this->expectException(QueryException::class);
 
-        $rubric->families()->create(['family_code' => 'motor']);
+        $rubric->sections()->create(['section_code' => 'motor']);
     }
 
     public function test_associations_can_be_reordered_and_removed_without_deleting_the_shared_rubric(): void
@@ -259,7 +258,7 @@ class ContentConfigurationPersistenceTest extends TestCase
         DB::table('equipment_rubric')->insert(['equipment_id' => 999, 'rubric_id' => 999, 'position' => 0]);
     }
 
-    public function test_invalid_definitions_and_unknown_families_are_not_persisted(): void
+    public function test_invalid_definitions_and_unknown_sections_are_not_persisted(): void
     {
         $input = app(InitialRubricDefinitions::class)->all()[0];
         $input['definition']['groups'][0]['max_depth'] = 7;
@@ -270,10 +269,9 @@ class ContentConfigurationPersistenceTest extends TestCase
             $this->assertArrayHasKey('groups.0.max_depth', $exception->errors());
         }
         $this->assertDatabaseCount('rubrics', 0);
-        // Le cast enum natif refuse la famille dès l'affectation, avant l'enregistrement.
-        $this->expectException(\ValueError::class);
+        $this->expectException(ValidationException::class);
 
-        Equipment::factory()->create(['family_code' => 'unknown']);
+        Equipment::factory()->create(['section_code' => 'unknown']);
     }
 
     public function test_deleting_an_equipment_removes_only_its_associations(): void

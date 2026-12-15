@@ -21,13 +21,13 @@ final class SyncEquipmentRubrics
 
         DB::transaction(function () use ($equipment, $rubricIds): void {
             $stored = Equipment::query()->lockForUpdate()->findOrFail($equipment->getKey());
-            $rubrics = Rubric::with('families')->whereIn('id', $rubricIds)
+            $rubrics = Rubric::with('sections')->whereIn('id', $rubricIds)
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $associations = [];
             foreach ($rubricIds as $position => $id) {
                 $rubric = $rubrics->get($id);
-                if (! $rubric || ! $rubric->allowsFamily($stored->family_code)) {
-                    throw ValidationException::withMessages(['rubrics' => 'Une rubrique est introuvable ou interdite pour cette famille.']);
+                if (! $rubric || ! $rubric->allowsSection($stored->section_code)) {
+                    throw ValidationException::withMessages(['rubrics' => 'Une rubrique est introuvable ou interdite pour cette section.']);
                 }
                 $associations[$id] = ['position' => $position];
             }

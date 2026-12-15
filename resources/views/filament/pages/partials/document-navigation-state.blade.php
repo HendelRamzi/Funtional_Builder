@@ -14,8 +14,8 @@
     get groups() {
         const groups = new Map();
         for (const item of this.matchingItems) {
-            if (!groups.has(item.family)) groups.set(item.family, { key: item.family, label: item.familyLabel, items: [] });
-            groups.get(item.family).items.push(item);
+            if (!groups.has(item.sectionCode)) groups.set(item.sectionCode, { key: item.sectionCode, label: item.sectionLabel, items: [] });
+            groups.get(item.sectionCode).items.push(item);
         }
         return Array.from(groups.values());
     },
@@ -42,7 +42,7 @@
             const key = marker.dataset.documentEquipment;
             card.id = 'document-equipment-' + key;
             card.classList.add('document-equipment-target');
-            return { key, tag: marker.dataset.tag || '', description: marker.dataset.description || '', family: list.dataset.documentEquipmentList, familyLabel: list.dataset.documentFamilyLabel, openComments: Number(marker.dataset.commentsOpen || 0), resolvedComments: Number(marker.dataset.commentsResolved || 0) };
+            return { key, tag: marker.dataset.tag || '', description: marker.dataset.description || '', sectionCode: list.dataset.documentEquipmentList, sectionLabel: list.dataset.documentSectionLabel, openComments: Number(marker.dataset.commentsOpen || 0), resolvedComments: Number(marker.dataset.commentsResolved || 0) };
         }).filter(Boolean);
         this.filter();
         this.observeVisible();
@@ -55,7 +55,7 @@
         }
         for (const list of this.root.querySelectorAll('[data-document-equipment-list]')) {
             const section = list.closest('li.fi-fo-builder-item');
-            const hasMatches = this.matchingItems.some(item => item.family === list.dataset.documentEquipmentList);
+            const hasMatches = this.matchingItems.some(item => item.sectionCode === list.dataset.documentEquipmentList);
             section?.toggleAttribute('data-navigation-hidden', Boolean(this.query.trim()) && !hasMatches);
         }
         if (!matches.has(this.activeKey)) this.activeKey = null;

@@ -2,8 +2,8 @@
 
 namespace App\Modules\ContentConfiguration\Application;
 
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -19,7 +19,7 @@ final class SaveEquipment
         $data = Validator::make($input, [
             'code' => ['required', 'string', 'max:100', Rule::unique('equipments', 'code')->ignore($equipment?->getKey())],
             'label' => ['required', 'string', 'max:255'],
-            'family_code' => ['required', Rule::enum(EquipmentFamily::class)],
+            'section_code' => ['required', 'string', DocumentSectionType::assignmentRule($equipment?->section_code)],
             'rubric_selection' => ['present', 'array'],
             'rubric_selection.*' => ['array:rubric_id'],
             'rubric_selection.*.rubric_id' => ['required', 'integer', 'distinct'],
@@ -30,12 +30,12 @@ final class SaveEquipment
                 ? Equipment::query()->lockForUpdate()->findOrFail($equipment->getKey())
                 : new Equipment;
 
-            // Une nouvelle famille et sa nouvelle sélection sont validées ensemble.
-            if ($stored->exists && $stored->family_code->value !== $data['family_code']) {
+            // Une nouvelle section et sa nouvelle sélection sont validées ensemble.
+            if ($stored->exists && $stored->section_code !== $data['section_code']) {
                 $this->syncRubrics->handle($stored, []);
             }
             $stored->fill([
-                'code' => $data['code'], 'label' => $data['label'], 'family_code' => $data['family_code'],
+                'code' => $data['code'], 'label' => $data['label'], 'section_code' => $data['section_code'],
             ])->save();
             $this->syncRubrics->handle($stored, array_column(array_values($data['rubric_selection']), 'rubric_id'));
 

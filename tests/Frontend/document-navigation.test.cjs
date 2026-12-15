@@ -23,9 +23,9 @@ function card() {
 test('search matches partial tags, ignores case and resets without changing the equipment list', () => {
     const state = navigator();
     state.items = [
-        { key: 'a', tag: 'XV-101', family: 'valve', familyLabel: 'Valves' },
-        { key: 'b', tag: 'XV-102', family: 'valve', familyLabel: 'Valves' },
-        { key: 'c', tag: 'M-201', family: 'motor', familyLabel: 'Moteurs' },
+        { key: 'a', tag: 'XV-101', sectionCode: 'valve', sectionLabel: 'Valves' },
+        { key: 'b', tag: 'XV-102', sectionCode: 'valve', sectionLabel: 'Valves' },
+        { key: 'c', tag: 'M-201', sectionCode: 'motor', sectionLabel: 'Moteurs' },
     ];
     const original = JSON.stringify(state.items);
     state.query = ' xv-10 ';
@@ -44,12 +44,12 @@ test('search matches partial tags, ignores case and resets without changing the 
 test('filter hides only unmatched cards and sections, then restores them without rebuilding content', () => {
     const state = navigator();
     state.items = [
-        { key: 'a', tag: 'XV-101', family: 'valve' },
-        { key: 'b', tag: 'M-201', family: 'motor' },
+        { key: 'a', tag: 'XV-101', sectionCode: 'valve' },
+        { key: 'b', tag: 'M-201', sectionCode: 'motor' },
     ];
     const cards = { a: card(), b: card() };
     const sections = { valve: card(), motor: card() };
-    const lists = ['valve', 'motor'].map(family => ({ dataset: { documentEquipmentList: family }, closest: () => sections[family] }));
+    const lists = ['valve', 'motor'].map(code => ({ dataset: { documentEquipmentList: code }, closest: () => sections[code] }));
     state.root = { querySelector: selector => cards[selector.replace('#document-equipment-', '')], querySelectorAll: () => lists };
     state.activeKey = 'b';
     state.query = 'xv';
@@ -115,7 +115,7 @@ test('initialization waits for child refs and observers are released when the pa
 test('synchronization follows equipment additions, tag edits and deletions while a filter is active', () => {
     const state = navigator({ IntersectionObserver: class { observe() {} disconnect() {} } });
     const section = card();
-    const list = { dataset: { documentEquipmentList: 'valve', documentFamilyLabel: 'Valves' }, closest: () => section };
+    const list = { dataset: { documentEquipmentList: 'valve', documentSectionLabel: 'Valves' }, closest: () => section };
     function marker(key, tag) {
         const item = { ...card(), classList: { add() {} } };
         return {

@@ -2,9 +2,9 @@
 
 namespace App\Modules\ContentConfiguration\Application;
 
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
-use App\Modules\ContentConfiguration\Domain\FamilyScope;
+use App\Modules\ContentConfiguration\Domain\SectionScope;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -21,44 +21,44 @@ final class SaveRubric
         $data = Validator::make($input, [
             'label' => ['required', 'string', 'max:255'],
             'definition' => ['required', 'array:groups'],
-            'family_scope' => ['required', Rule::enum(FamilyScope::class)],
-            'families' => ['exclude_unless:family_scope,restricted', 'required', 'array', 'min:1'],
-            'families.*' => ['required', 'distinct', Rule::enum(EquipmentFamily::class)],
+            'section_scope' => ['required', Rule::enum(SectionScope::class)],
+            'sections' => ['exclude_unless:section_scope,restricted', 'required', 'array', 'min:1'],
+            'sections.*' => ['required', 'string', 'distinct', Rule::exists(DocumentSectionType::class, 'code')],
         ])->validate();
         $definition = $this->compiler->handle([
             'label' => $data['label'],
             'groups' => $data['definition']['groups'] ?? [],
         ]);
-        $families = $data['family_scope'] === FamilyScope::Restricted->value ? array_values($data['families']) : [];
+        $sections = $data['section_scope'] === SectionScope::Restricted->value ? array_values($data['sections']) : [];
 
-        return DB::transaction(function () use ($data, $definition, $families, $rubric): Rubric {
+        return DB::transaction(function () use ($data, $definition, $sections, $rubric): Rubric {
             $stored = $rubric?->exists
                 ? Rubric::query()->lockForUpdate()->findOrFail($rubric->getKey())
                 : new Rubric;
 
-            if ($stored->exists && $data['family_scope'] === FamilyScope::Restricted->value
-                && $stored->equipments()->whereNotIn('family_code', $families)->exists()) {
-                throw ValidationException::withMessages(['families' => 'La restriction exclut un équipement déjà associé.']);
+            if ($stored->exists && $data['section_scope'] === SectionScope::Restricted->value
+                && $stored->equipments()->whereNotIn('section_code', $sections)->exists()) {
+                throw ValidationException::withMessages(['sections' => 'La restriction exclut un équipement déjà associé.']);
             }
 
-            // L'identité est créée avant ses familles ; la transaction masque cette étape.
+            // L'identité est créée avant ses sections ; la transaction masque cette étape.
             if (! $stored->exists) {
                 $stored->fill([
                     'label' => $definition->label,
                     'definition' => ['groups' => $definition->groups],
                 ])->save();
             }
-            $stored->families()->delete();
-            foreach ($families as $family) {
-                $stored->families()->create(['family_code' => $family]);
+            $stored->sections()->delete();
+            foreach ($sections as $sectionCode) {
+                $stored->sections()->create(['section_code' => $sectionCode]);
             }
-            $stored->unsetRelation('families');
+            $stored->unsetRelation('sections');
             $stored->fill([
                 'label' => $definition->label,
-                'definition' => ['groups' => $definition->groups], 'family_scope' => $data['family_scope'],
+                'definition' => ['groups' => $definition->groups], 'section_scope' => $data['section_scope'],
             ])->save();
 
-            return $stored->load('families');
+            return $stored->load('sections');
         }, 3);
     }
 }

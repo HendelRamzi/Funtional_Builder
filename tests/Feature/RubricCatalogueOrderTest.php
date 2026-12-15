@@ -33,7 +33,7 @@ class RubricCatalogueOrderTest extends TestCase
         $startStop = Rubric::factory()->create(['label' => 'Condiciones paro-marcha']);
         $interlock = Rubric::factory()->create(['label' => 'Enclavamiento']);
         app(SaveEquipment::class)->handle([
-            'code' => 'VALVE_DEMO', 'label' => 'Valve test', 'family_code' => 'valve',
+            'code' => 'VALVE_DEMO', 'label' => 'Valve test', 'section_code' => 'valve',
             'rubric_selection' => [
                 ['rubric_id' => $alarm->id], ['rubric_id' => $startStop->id], ['rubric_id' => $interlock->id],
             ],
@@ -71,7 +71,7 @@ class RubricCatalogueOrderTest extends TestCase
         $this->actingAs($admin = User::factory()->superAdmin()->create());
         [$alarm, $interlock, $startStop] = Rubric::factory()->count(3)->create();
         $type = app(SaveEquipment::class)->handle([
-            'code' => 'V01', 'label' => 'Valve test', 'family_code' => 'valve',
+            'code' => 'V01', 'label' => 'Valve test', 'section_code' => 'valve',
             'rubric_selection' => [
                 ['rubric_id' => $alarm->id], ['rubric_id' => $interlock->id], ['rubric_id' => $startStop->id],
             ],

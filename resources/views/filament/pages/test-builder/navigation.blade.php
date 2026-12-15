@@ -10,8 +10,8 @@
                 </button>
             </x-slot>
             <x-filament::dropdown.list>
-                <template x-for="family in sections.filter(section => section.canAddEquipment)" :key="family.key">
-                    <x-filament::dropdown.list.item x-on:click="addEquipment(family.key); close()" x-text="family.label" />
+                <template x-for="section in sections.filter(section => section.canAddEquipment)" :key="section.key">
+                    <x-filament::dropdown.list.item x-on:click="addEquipment(section.key); close()" x-text="section.label" />
                 </template>
                 <x-filament::dropdown.list.item icon="heroicon-o-rectangle-group" x-on:click="manageSections(); close()">
                     Gérer les sections

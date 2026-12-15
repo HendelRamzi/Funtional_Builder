@@ -12,11 +12,11 @@ final class InitialRubricDefinitions
             $this->rubric('Condiciones marcha-paro', [
                 $this->group('marcha', 'Marcha (AND)', BlockType::NestedList),
                 $this->group('paro', 'Paro (OR)', BlockType::NestedList),
-            ], EquipmentFamily::Motor),
+            ], 'motor'),
             $this->rubric('Condiciones abrir-cerrar', [
                 $this->group('abrir', 'Abrir (AND)', BlockType::NestedList),
                 $this->group('cerrar', 'Cerrar (OR)', BlockType::NestedList),
-            ], EquipmentFamily::Valve),
+            ], 'valve'),
             $this->rubric('Enclavamientos', [
                 $this->group('body', null, BlockType::NestedList),
             ]),
@@ -40,15 +40,15 @@ final class InitialRubricDefinitions
      * @param  list<array<string, mixed>>  $groups
      * @return array<string, mixed>
      */
-    private function rubric(string $label, array $groups, ?EquipmentFamily $family = null): array
+    private function rubric(string $label, array $groups, ?string $sectionCode = null): array
     {
         $rubric = [
             'label' => $label,
-            'family_scope' => $family ? FamilyScope::Restricted->value : FamilyScope::All->value,
+            'section_scope' => $sectionCode ? SectionScope::Restricted->value : SectionScope::All->value,
             'definition' => ['groups' => $groups],
         ];
-        if ($family) {
-            $rubric['families'] = [$family->value];
+        if ($sectionCode) {
+            $rubric['sections'] = [$sectionCode];
         }
 
         return $rubric;

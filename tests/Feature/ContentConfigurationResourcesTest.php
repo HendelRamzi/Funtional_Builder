@@ -6,7 +6,6 @@ use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\ContentConfiguration\Application\SaveRubric;
 use App\Modules\ContentConfiguration\Application\SyncEquipmentRubrics;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Domain\InitialRubricDefinitions;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
@@ -33,17 +32,17 @@ class ContentConfigurationResourcesTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    public function test_family_scope_uses_radios_and_reveals_checkboxes_only_when_restricted(): void
+    public function test_section_scope_uses_radios_and_reveals_checkboxes_only_when_restricted(): void
     {
         $this->signIn();
         $page = Livewire::test(CreateRubric::class)
-            ->assertFormFieldExists('family_scope', fn ($field): bool => $field instanceof Radio)
-            ->assertFormFieldExists('families', fn ($field): bool => $field instanceof CheckboxList)
-            ->assertFormFieldHidden('families');
+            ->assertFormFieldExists('section_scope', fn ($field): bool => $field instanceof Radio)
+            ->assertFormFieldExists('sections', fn ($field): bool => $field instanceof CheckboxList)
+            ->assertFormFieldHidden('sections');
 
-        $page->fillForm(['family_scope' => 'restricted'])->assertFormFieldVisible('families')
-            ->fillForm(['families' => ['valve', 'motor']])->assertFormSet(['families' => ['valve', 'motor']]);
-        $page->fillForm(['family_scope' => 'all'])->assertFormFieldHidden('families');
+        $page->fillForm(['section_scope' => 'restricted'])->assertFormFieldVisible('sections')
+            ->fillForm(['sections' => ['valve', 'motor']])->assertFormSet(['sections' => ['valve', 'motor']]);
+        $page->fillForm(['section_scope' => 'all'])->assertFormFieldHidden('sections');
     }
 
     public function test_one_group_exists_by_default_and_only_additional_groups_can_be_deleted(): void
@@ -72,7 +71,7 @@ class ContentConfigurationResourcesTest extends TestCase
     {
         $this->signIn();
         $page = Livewire::test(CreateRubric::class)->assertDontSee('Clé du groupe')
-            ->fillForm(['label' => 'Rubrique', 'family_scope' => 'all']);
+            ->fillForm(['label' => 'Rubrique', 'section_scope' => 'all']);
         // Utilise l'action réelle d'ajout afin de vérifier les valeurs générées par Filament.
         for ($index = 0; $index < 2; $index++) {
             if ($index > 0) {
@@ -132,8 +131,8 @@ class ContentConfigurationResourcesTest extends TestCase
     {
         $this->signIn();
         $data = $this->rubricData();
-        $data['family_scope'] = 'restricted';
-        $data['families'] = ['motor'];
+        $data['section_scope'] = 'restricted';
+        $data['sections'] = ['motor'];
         $data['definition']['groups'][] = ['type' => 'group', 'data' => [
             'key' => 'paro', 'label' => 'Paro (OR)', 'block_type' => 'nested_list',
             'required' => true, 'max_depth' => 3, 'max_text_length' => 500,
@@ -144,7 +143,7 @@ class ContentConfigurationResourcesTest extends TestCase
         $rubric = Rubric::where('label', 'Rubrique de test')->firstOrFail();
         $this->assertSame(['body', 'paro'], array_column($rubric->definition['groups'], 'key'));
         $this->assertSame(3, $rubric->definition['groups'][1]['max_depth']);
-        $this->assertSame([EquipmentFamily::Motor], $rubric->families->pluck('family_code')->all());
+        $this->assertSame(['motor'], $rubric->sections->pluck('section_code')->all());
         $this->assertDatabaseCount('rubrics', 1);
     }
 
@@ -155,7 +154,7 @@ class ContentConfigurationResourcesTest extends TestCase
         $rubric = app(SaveRubric::class)->handle($definition);
 
         Livewire::test(EditRubric::class, ['record' => $rubric->id])
-            ->assertFormSet(['families' => ['motor']])
+            ->assertFormSet(['sections' => ['motor']])
             ->fillForm(['label' => 'Conditions du moteur'])->call('save')->assertHasNoFormErrors();
 
         $stored = $rubric->fresh();
@@ -207,12 +206,12 @@ class ContentConfigurationResourcesTest extends TestCase
         $rubrics = Rubric::factory()->count(2)->create();
 
         Livewire::test(CreateEquipment::class)->fillForm([
-            'code' => 'ValvAn', 'label' => 'Vanne analogique', 'family_code' => 'valve',
+            'code' => 'ValvAn', 'label' => 'Vanne analogique', 'section_code' => 'valve',
             'rubric_selection' => [$rubrics[1]->id, $rubrics[0]->id],
         ])->call('create')->assertHasNoFormErrors();
 
         $equipment = Equipment::where('code', 'ValvAn')->firstOrFail();
-        $this->assertSame(EquipmentFamily::Valve, $equipment->family_code);
+        $this->assertSame('valve', $equipment->section_code);
         $this->assertSame([$rubrics[1]->id, $rubrics[0]->id], $equipment->rubrics->modelKeys());
     }
 
@@ -232,14 +231,14 @@ class ContentConfigurationResourcesTest extends TestCase
         $this->assertSame([$rubrics[1]->id, $rubrics[2]->id], $equipment->fresh()->rubrics->modelKeys());
     }
 
-    public function test_rubric_options_are_filtered_by_the_selected_family(): void
+    public function test_rubric_options_are_filtered_by_the_selected_section(): void
     {
         $this->signIn();
         $motorOnly = app(SaveRubric::class)->handle(app(InitialRubricDefinitions::class)->all()[0]);
         $common = Rubric::factory()->create();
         $page = Livewire::test(CreateEquipment::class)
-            ->fillForm(['family_code' => 'motor', 'rubric_selection' => [$motorOnly->id, $common->id]])
-            ->set('data.family_code', 'valve')
+            ->fillForm(['section_code' => 'motor', 'rubric_selection' => [$motorOnly->id, $common->id]])
+            ->set('data.section_code', 'valve')
             ->assertFormSet(['rubric_selection' => [$common->id]]);
 
         $page->assertFormFieldExists('rubric_selection', function (CheckboxList $field) use ($motorOnly, $common): bool {
@@ -254,7 +253,7 @@ class ContentConfigurationResourcesTest extends TestCase
         $motorOnly = app(SaveRubric::class)->handle(app(InitialRubricDefinitions::class)->all()[0]);
         try {
             app(SaveEquipment::class)->handle([
-                'code' => 'ValvAn', 'label' => 'Vanne analogique', 'family_code' => 'valve',
+                'code' => 'ValvAn', 'label' => 'Vanne analogique', 'section_code' => 'valve',
                 'rubric_selection' => [['rubric_id' => $motorOnly->id]],
             ]);
             $this->fail('Association incompatible acceptée.');
@@ -273,10 +272,10 @@ class ContentConfigurationResourcesTest extends TestCase
         app(SyncEquipmentRubrics::class)->handle($equipment, [$rubric->id]);
 
         Livewire::test(EditRubric::class, ['record' => $rubric->id])->fillForm([
-            'family_scope' => 'restricted', 'families' => ['motor'],
-        ])->call('save')->assertHasFormErrors(['families']);
+            'section_scope' => 'restricted', 'sections' => ['motor'],
+        ])->call('save')->assertHasFormErrors(['sections']);
 
-        $this->assertDatabaseHas('rubrics', ['id' => $rubric->id, 'family_scope' => 'all']);
+        $this->assertDatabaseHas('rubrics', ['id' => $rubric->id, 'section_scope' => 'all']);
     }
 
     public function test_invalid_depth_is_displayed_on_the_builder_field(): void
@@ -293,14 +292,14 @@ class ContentConfigurationResourcesTest extends TestCase
         $this->assertDatabaseCount('rubrics', 0);
     }
 
-    public function test_restricted_rubrics_require_a_family_in_the_form(): void
+    public function test_restricted_rubrics_require_a_section_in_the_form(): void
     {
         $this->signIn();
         $data = $this->rubricData();
-        $data['family_scope'] = 'restricted';
-        $data['families'] = [];
+        $data['section_scope'] = 'restricted';
+        $data['sections'] = [];
 
-        Livewire::test(CreateRubric::class)->fillForm($data)->call('create')->assertHasFormErrors(['families' => 'required']);
+        Livewire::test(CreateRubric::class)->fillForm($data)->call('create')->assertHasFormErrors(['sections' => 'required']);
 
         $this->assertDatabaseCount('rubrics', 0);
     }
@@ -311,20 +310,20 @@ class ContentConfigurationResourcesTest extends TestCase
         Equipment::factory()->create(['code' => 'ValvAn']);
 
         Livewire::test(CreateEquipment::class)->fillForm([
-            'code' => 'ValvAn', 'label' => 'Vanne analogique', 'family_code' => 'valve', 'rubric_selection' => [],
+            'code' => 'ValvAn', 'label' => 'Vanne analogique', 'section_code' => 'valve', 'rubric_selection' => [],
         ])->call('create')->assertHasFormErrors(['code' => 'unique']);
 
         $this->assertDatabaseCount('equipments', 1);
     }
 
-    public function test_failed_family_changes_restore_the_previous_equipment_and_selection(): void
+    public function test_failed_section_changes_restore_the_previous_equipment_and_selection(): void
     {
         $rubric = app(SaveRubric::class)->handle(app(InitialRubricDefinitions::class)->all()[0]);
-        $equipment = Equipment::factory()->forFamily(EquipmentFamily::Motor)->create();
+        $equipment = Equipment::factory()->forSection('motor')->create();
         app(SyncEquipmentRubrics::class)->handle($equipment, [$rubric->id]);
         try {
             app(SaveEquipment::class)->handle([
-                'code' => $equipment->code, 'label' => 'Modification refusée', 'family_code' => 'valve',
+                'code' => $equipment->code, 'label' => 'Modification refusée', 'section_code' => 'valve',
                 'rubric_selection' => [['rubric_id' => $rubric->id]],
             ], $equipment);
             $this->fail('Sélection incompatible acceptée.');
@@ -332,19 +331,19 @@ class ContentConfigurationResourcesTest extends TestCase
             $this->assertArrayHasKey('rubrics', $exception->errors());
         }
         $this->assertSame($equipment->label, $equipment->fresh()->label);
-        $this->assertSame(EquipmentFamily::Motor, $equipment->fresh()->family_code);
+        $this->assertSame('motor', $equipment->fresh()->section_code);
         $this->assertSame([$rubric->id], $equipment->fresh()->rubrics->modelKeys());
     }
 
-    public function test_list_pages_support_search_and_family_filters(): void
+    public function test_list_pages_support_search_and_section_filters(): void
     {
         $this->signIn();
         $valve = Equipment::factory()->create(['code' => 'ValvAn']);
-        $motor = Equipment::factory()->forFamily(EquipmentFamily::Motor)->create(['code' => 'MotElec']);
+        $motor = Equipment::factory()->forSection('motor')->create(['code' => 'MotElec']);
         $rubric = Rubric::factory()->create(['label' => 'Control']);
 
         Livewire::test(ListEquipment::class)->assertCanSeeTableRecords([$valve, $motor])
-            ->filterTable('family_code', 'motor')->assertCanSeeTableRecords([$motor])->assertCanNotSeeTableRecords([$valve]);
+            ->filterTable('section_code', 'motor')->assertCanSeeTableRecords([$motor])->assertCanNotSeeTableRecords([$valve]);
         Livewire::test(ListRubrics::class)->searchTable('Control')->assertCanSeeTableRecords([$rubric]);
     }
 
@@ -359,7 +358,7 @@ class ContentConfigurationResourcesTest extends TestCase
     private function rubricData(): array
     {
         return [
-            'label' => 'Rubrique de test', 'family_scope' => 'all',
+            'label' => 'Rubrique de test', 'section_scope' => 'all',
             'definition' => ['groups' => [['type' => 'group', 'data' => [
                 'key' => 'body', 'label' => 'Contenu', 'block_type' => 'paragraph',
                 'required' => true, 'max_depth' => 2, 'max_text_length' => 2000,

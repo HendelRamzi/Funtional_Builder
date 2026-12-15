@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Filament\Support\PrototypeRevisions;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SyncEquipmentRubrics;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\Resources\Rubrics\Pages\CreateRubric;
@@ -90,7 +89,7 @@ class OptionalRubricContentTest extends TestCase
         $this->actingAs(User::factory()->superAdmin()->create());
         $groups = array_map(fn (array $group): array => ['type' => 'group', 'data' => [...$group, 'block_type' => 'nested_list', 'max_depth' => 2, 'max_text_length' => 2000, 'item_format' => 'text']], $this->definition('nested_list', false)['groups']);
         Livewire::test(CreateRubric::class)->fillForm([
-            'label' => 'Condiciones marcha-paro', 'family_scope' => 'all', 'definition' => ['groups' => $groups],
+            'label' => 'Condiciones marcha-paro', 'section_scope' => 'all', 'definition' => ['groups' => $groups],
         ])->call('create')->assertHasNoFormErrors();
         $rubric = Rubric::firstOrFail();
         $this->assertFalse($rubric->definition['groups'][1]['required']);
@@ -108,7 +107,7 @@ class OptionalRubricContentTest extends TestCase
         $this->actingAs($actor);
         $definition = $this->definition('nested_list', $required);
         $rubric = Rubric::factory()->create(['label' => $definition['label'], 'definition' => ['groups' => $definition['groups']]]);
-        $equipment = Equipment::factory()->forFamily(EquipmentFamily::Motor)->create();
+        $equipment = Equipment::factory()->forSection('motor')->create();
         app(SyncEquipmentRubrics::class)->handle($equipment, [$rubric->id]);
         $revision = DocumentRevision::factory()->create();
         $state = ['sections' => [['type' => 'motor', 'data' => ['equipments' => [[

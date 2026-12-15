@@ -3,9 +3,8 @@
 namespace App\Modules\ContentConfiguration\Infrastructure\Eloquent;
 
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
-use App\Modules\ContentConfiguration\Domain\FamilyScope;
 use App\Modules\ContentConfiguration\Domain\RubricDefinition;
+use App\Modules\ContentConfiguration\Domain\SectionScope;
 use Database\Factories\ContentConfiguration\RubricFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -21,14 +20,14 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** Une seule définition est partagée par tous les modèles qui utilisent la rubrique. */
-#[Fillable(['label', 'family_scope', 'definition'])]
+#[Fillable(['label', 'section_scope', 'definition'])]
 #[UseFactory(RubricFactory::class)]
 class Rubric extends Model
 {
     /** @use HasFactory<RubricFactory> */
     use HasFactory;
 
-    protected $attributes = ['family_scope' => 'all'];
+    protected $attributes = ['section_scope' => 'all'];
 
     protected static function booted(): void
     {
@@ -38,14 +37,14 @@ class Rubric extends Model
 
         static::saving(function (Rubric $rubric): void {
             Validator::make($rubric->getAttributes(), [
-                'family_scope' => ['required', Rule::enum(FamilyScope::class)],
+                'section_scope' => ['required', Rule::enum(SectionScope::class)],
             ])->validate();
             $rubric->definition = ['groups' => $rubric->compiledDefinition()->groups];
 
-            if ($rubric->exists && $rubric->isDirty('family_scope')) {
+            if ($rubric->exists && $rubric->isDirty('section_scope')) {
                 foreach ($rubric->equipments()->get() as $equipment) {
-                    if (! $rubric->allowsFamily($equipment->family_code)) {
-                        throw ValidationException::withMessages(['families' => 'La restriction exclut un équipement déjà associé.']);
+                    if (! $rubric->allowsSection($equipment->section_code)) {
+                        throw ValidationException::withMessages(['sections' => 'La restriction exclut un équipement déjà associé.']);
                     }
                 }
             }
@@ -55,7 +54,7 @@ class Rubric extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['definition' => 'array', 'family_scope' => FamilyScope::class, 'position' => 'integer'];
+        return ['definition' => 'array', 'section_scope' => SectionScope::class, 'position' => 'integer'];
     }
 
     #[Scope]
@@ -76,9 +75,9 @@ class Rubric extends Model
         return static::query()->orderBy('id')->lockForUpdate()->get(['id', 'position']);
     }
 
-    public function families(): HasMany
+    public function sections(): HasMany
     {
-        return $this->hasMany(RubricFamily::class);
+        return $this->hasMany(RubricSection::class);
     }
 
     public function equipments(): BelongsToMany
@@ -96,9 +95,9 @@ class Rubric extends Model
         ]);
     }
 
-    public function allowsFamily(EquipmentFamily $family): bool
+    public function allowsSection(string $sectionCode): bool
     {
-        return $this->family_scope === FamilyScope::All
-            || $this->families->contains(fn (RubricFamily $allowed): bool => $allowed->family_code === $family);
+        return $this->section_scope === SectionScope::All
+            || $this->sections->contains(fn (RubricSection $allowed): bool => $allowed->section_code === $sectionCode);
     }
 }

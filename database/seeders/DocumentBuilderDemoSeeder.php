@@ -27,7 +27,7 @@ class DocumentBuilderDemoSeeder extends Seeder
             $ids[] = ['rubric_id' => $rubric->id];
         }
         app(SaveEquipment::class)->handle([
-            'code' => 'VALVE_DEMO', 'label' => 'Valve simple — exemple', 'family_code' => 'valve',
+            'code' => 'VALVE_DEMO', 'label' => 'Valve simple — exemple', 'section_code' => 'valve',
             'rubric_selection' => $ids,
         ]);
     }

@@ -130,14 +130,14 @@ class ComposeFunctionalDocument extends Page
         $this->savedVersion = $draft->save_version;
         $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         $this->activeSections = DocumentSectionType::query()->orderBy('id')->pluck('label', 'code')->all();
-        $this->families = $this->activeSections;
+        $this->sectionLabels = $this->activeSections;
         $this->savedTargets = array_fill_keys(array_keys($content->index($tree)), true);
         $this->equipmentCopies = [];
         $this->frozenTypes = [];
         $this->frozenRubrics = [];
         foreach ($tree['sections'] as $section) {
-            if ($draft->status !== 'draft' || ! isset($this->families[$section['family']])) {
-                $this->families[$section['family']] = $section['label'];
+            if ($draft->status !== 'draft' || ! isset($this->sectionLabels[$section['family']])) {
+                $this->sectionLabels[$section['family']] = $section['label'];
             }
             foreach ($section['equipments'] as $equipment) {
                 $this->frozenTypes[$equipment['id']] = $equipment['type'];

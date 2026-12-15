@@ -6,7 +6,6 @@ use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\ListGroupContent;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
-use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Domain\DocumentContent;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElement;
@@ -89,8 +88,6 @@ final class RevisionContent
             $existing = $old[$id] ?? null;
             $this->ensure($existing === null || ($existing['family'] ?? null) === $code, 'Le type de la section existante ne peut pas être remplacé.');
             $this->ensure(isset($sectionLabels[$code]) || $existing !== null, 'Cette section est inconnue ou a été retirée du catalogue.');
-            // Seules les sections d’origine sont associées à une famille d’équipements.
-            $family = EquipmentFamily::tryFrom($code)?->value;
             $status = $this->deletion($id, $deleted, $old, $user);
             if (! $status['deleted_at']) {
                 $this->ensure(! isset($activeSections[$code]), 'Une seule section active de chaque type est autorisée.');
@@ -102,8 +99,15 @@ final class RevisionContent
                 $source = (string) ($item['equipment_type_id'] ?? '');
                 $copied = $old[$copies[$equipmentId] ?? ''] ?? null;
                 $this->ensure($copied === null || isset($copied['type']), 'Origine de copie invalide.');
-                $type = $old[$equipmentId]['type'] ?? $copied['type'] ?? $catalogue[$source] ?? null;
-                $this->ensure($type !== null && ($family === null || $type['family'] === $family) && (string) $type['id'] === $source, 'Type incompatible avec la section.');
+                $storedEquipment = $old[$equipmentId] ?? null;
+                $currentType = $catalogue[$source] ?? null;
+                $type = $storedEquipment['type'] ?? $copied['type'] ?? $currentType;
+                $this->ensure($type !== null && (string) $type['id'] === $source, 'Type incompatible avec la section.');
+                // Les placements historiques restent éditables dans leur section d'origine.
+                if ($storedEquipment === null) {
+                    $placementType = $currentType ?? $type;
+                    $this->ensure(($placementType['section_code'] ?? $placementType['family'] ?? null) === $code, 'Type incompatible avec la section.');
+                }
                 $equipmentStatus = $this->deletion($equipmentId, $deleted, $old, $user, (bool) $status['deleted_at']);
                 $tag = trim((string) ($item['tag'] ?? ''));
                 $description = (string) ($item['description'] ?? '');

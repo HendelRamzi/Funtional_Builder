@@ -8,6 +8,7 @@ use App\Filament\Pages\Settings;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
+use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
@@ -71,7 +72,63 @@ class FunctionalSectionSettingsTest extends TestCase
         $this->get(FunctionalSectionSettings::getUrl(panel: 'admin'))->assertForbidden();
     }
 
-    public function test_custom_section_keeps_mixed_equipment_and_its_published_label_after_catalogue_changes(): void
+    public function test_a_valve_is_only_selectable_and_accepted_in_its_own_section(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin = User::factory()->superAdmin()->create());
+        $valve = app(SaveEquipment::class)->handle([
+            'code' => 'VANNE', 'label' => 'Vanne de sécurité', 'section_code' => 'valve', 'rubric_selection' => [],
+        ]);
+        $this->assertSame('Valves', $valve->section->label);
+        $this->assertTrue($valve->section->equipments()->whereKey($valve->getKey())->exists());
+
+        $document = FunctionalDocument::factory()->create();
+        $draft = app(RevisionWorkflow::class)->start($document, $admin);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id]);
+        $addSection = TestAction::make('add')->schemaComponent('sections', 'form');
+        $page->callAction($addSection, arguments: ['block' => 'otros']);
+        $sectionKey = array_key_first($page->get('data.sections'));
+        $addEquipment = TestAction::make('add')->schemaComponent("sections.$sectionKey.data.equipments", 'form');
+        $page->callAction($addEquipment, data: ['equipment_type_id' => $valve->id])->assertHasActionErrors(['equipment_type_id']);
+
+        $state = $page->get('data');
+        $state['sections'][$sectionKey]['data']['equipments'] = [[
+            '_tracking_id' => (string) Str::uuid(), 'equipment_type_id' => $valve->id,
+        ]];
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Type incompatible avec la section.');
+        app(RevisionContent::class)->fromForm($draft, $state, [], $admin);
+    }
+
+    public function test_a_legacy_equipment_in_another_section_can_still_be_opened_and_saved(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin = User::factory()->superAdmin()->create());
+        $valve = app(SaveEquipment::class)->handle([
+            'code' => 'VANNE', 'label' => 'Vanne de sécurité', 'section_code' => 'valve', 'rubric_selection' => [],
+        ]);
+        $document = FunctionalDocument::factory()->create();
+        $draft = app(RevisionWorkflow::class)->start($document, $admin);
+        $store = app(RevisionStore::class);
+        $store->write($draft, ['sections' => [[
+            'id' => (string) Str::uuid(), 'family' => 'otros', 'label' => 'Otros',
+            'equipments' => [[
+                'id' => (string) Str::uuid(), 'source_key' => (string) $valve->id, 'tag' => 'XV-101', 'description' => 'Vanne historique',
+                'type' => ['id' => $valve->id, 'family' => 'valve', 'code' => $valve->code, 'label' => $valve->label, 'rubrics' => []],
+                'rubrics' => [],
+            ]],
+        ]]], $admin, false);
+
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id])
+            ->assertSee('XV-101')
+            ->call('saveDocument')->assertHasNoErrors();
+
+        $section = $store->read($draft->fresh())->sections[0];
+        $this->assertSame('otros', $section['family']);
+        $this->assertSame('XV-101', $section['equipments'][0]['tag']);
+    }
+
+    public function test_custom_section_keeps_its_equipment_and_published_label_after_catalogue_changes(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $admin = User::factory()->superAdmin()->create();
@@ -88,20 +145,20 @@ class FunctionalSectionSettingsTest extends TestCase
         $sectionKey = array_key_first($page->get('data.sections'));
         $equipments = "sections.$sectionKey.data.equipments";
 
-        foreach (['motor', 'valve'] as $family) {
+        foreach (['Pompe', 'Capteur'] as $label) {
             $type = app(SaveEquipment::class)->handle([
-                'code' => $family, 'label' => $family, 'family_code' => $family, 'rubric_selection' => [],
+                'code' => $label, 'label' => $label, 'section_code' => $section->code, 'rubric_selection' => [],
             ]);
             $page->callAction(TestAction::make('add')->schemaComponent($equipments, 'form'), data: ['equipment_type_id' => $type->id])
                 ->assertHasNoErrors();
             $key = array_key_last($page->get('data.'.$equipments));
-            $page->set("data.$equipments.$key.tag", $family.'-01');
+            $page->set("data.$equipments.$key.tag", $label.'-01');
         }
 
         $page->call('saveDocument')->assertHasNoErrors();
         $content = app(RevisionContent::class);
         $savedSection = $content->read($revision->fresh())->sections[0];
-        $this->assertSame(['motor-01', 'valve-01'], array_column($savedSection['equipments'], 'tag'));
+        $this->assertSame(['Capteur-01', 'Pompe-01'], array_column($savedSection['equipments'], 'tag'));
         $workflow->publish($revision, $admin, publicationComment: 'Révision validée.');
 
         $section->update(['label' => 'Servicios']);
@@ -113,9 +170,9 @@ class FunctionalSectionSettingsTest extends TestCase
 
         $section->delete();
         Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id, 'revision' => $revision->id])
-            ->assertSee('Utilidades')->assertDontSee('Servicios')->assertSee('motor-01');
+            ->assertSee('Utilidades')->assertDontSee('Servicios')->assertSee('Pompe-01');
         $draftPage = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id])
-            ->assertSee('Servicios')->assertSee('valve-01')
+            ->assertSee('Servicios')->assertSee('Capteur-01')
             ->assertFormFieldExists('sections', fn (Builder $builder): bool => ! collect($builder->getBlockPickerBlocks())
                 ->contains(fn (Block $block): bool => $block->getName() === $section->code))
             ->call('saveDocument')->assertHasNoErrors();

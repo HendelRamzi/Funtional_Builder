@@ -21,9 +21,9 @@ class EquipmentRubric extends Pivot
             ])->validate();
 
             $equipment = Equipment::findOrFail($association->equipment_id);
-            $rubric = Rubric::with('families')->findOrFail($association->rubric_id);
-            if (! $rubric->allowsFamily($equipment->family_code)) {
-                throw ValidationException::withMessages(['rubrics' => 'Cette rubrique est interdite pour cette famille.']);
+            $rubric = Rubric::with('sections')->findOrFail($association->rubric_id);
+            if (! $rubric->allowsSection($equipment->section_code)) {
+                throw ValidationException::withMessages(['rubrics' => 'Cette rubrique est interdite pour cette section.']);
             }
         });
     }

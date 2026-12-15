@@ -2,7 +2,7 @@
 
 namespace App\Modules\ContentConfiguration\Domain;
 
-enum FamilyScope: string
+enum SectionScope: string
 {
     case All = 'all';
     case Restricted = 'restricted';
