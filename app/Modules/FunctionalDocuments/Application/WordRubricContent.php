@@ -14,6 +14,11 @@ final class WordRubricContent
         $matches = self::groupHeadings($groups);
 
         foreach ($lines as $line) {
+            if (isset($line['forced_group'])) {
+                $content[$line['forced_group']][] = $line;
+
+                continue;
+            }
             [$label, $inline] = array_pad(explode(':', $line['text'], 2), 2, null);
             $key = self::label($label);
             $heading = $matches[$key] ?? $matches[preg_replace('/\s+(and|or)$/', '', $key)] ?? null;

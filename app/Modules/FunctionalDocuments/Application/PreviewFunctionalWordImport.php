@@ -6,6 +6,7 @@ use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 final class PreviewFunctionalWordImport
 {
@@ -15,10 +16,18 @@ final class PreviewFunctionalWordImport
         private WordRubricContent $content,
     ) {}
 
-    /** @return array{state: array{sections: array}, warnings: list<string>} */
     public function handle(string $path): array
     {
-        $lines = $this->reader->lines($path);
+        return $this->review($this->read($path));
+    }
+
+    public function read(string $path): array
+    {
+        return $this->reader->lines($path);
+    }
+
+    public function review(array $lines, array $corrections = [], array $rules = []): array
+    {
         $sections = DocumentSectionType::options();
         $sectionLookup = [];
         foreach ($sections as $code => $label) {
@@ -42,11 +51,18 @@ final class PreviewFunctionalWordImport
         $compiled = $rubricCatalogue->mapWithKeys(fn (Rubric $rubric): array => [$rubric->id => $rubric->compiledDefinition()->toArray()]);
         $definitions = $compiled->groupBy(fn (array $rubric): string => WordRubricContent::label($rubric['label']));
 
-        $parsed = [];
-        $warnings = [];
-        $section = $equipment = $rubric = null;
-        $sectionLevel = null;
-        foreach ($lines as $line) {
+        $parsed = $warnings = $sources = $targets = $contexts = [];
+        $section = $equipment = $rubric = $rubricLine = $group = null;
+        $sectionLevel = $equipmentLevel = null;
+        foreach ($lines as $index => $line) {
+            $line['source_index'] = $index;
+            $sources[$index] = 'ignored';
+            if (isset($corrections[$index])) {
+                $sources[$index] = 'corrected';
+
+                continue;
+            }
+
             $text = $line['text'];
             [$label, $inline] = array_pad(explode(':', $text, 2), 2, null);
             $heading = WordRubricContent::label($text);
@@ -55,7 +71,8 @@ final class PreviewFunctionalWordImport
                 $section = $sectionLookup[$heading];
                 $sectionLevel = $line['heading'];
                 $parsed[$section] ??= [];
-                $equipment = $rubric = null;
+                $equipment = $rubric = $rubricLine = $group = $equipmentLevel = null;
+                $sources[$index] = 'section';
 
                 continue;
             }
@@ -65,19 +82,44 @@ final class PreviewFunctionalWordImport
 
                 continue;
             }
-            $tag = $line['depth'] === null ? $this->equipmentHeader($text, $line['heading'] !== null || $equipment === null) : null;
-            $knownGroup = $rubric !== null && $this->isRubricGroupHeading($definitions->get($rubric)->all(), $labelKey);
+
+            $knownGroup = $rubric === null ? null : $this->rubricGroupHeading($definitions->get($rubric)->all(), $labelKey);
             $knownRubric = $definitions->has($heading) || $definitions->has($labelKey);
-            if ($tag === null && ! $knownGroup && ! $knownRubric && $line['heading'] !== null && $line['heading'] <= ($sectionLevel ?? 1)) {
-                $warnings[] = 'Section non reconnue « '.Str::limit($text, 140).' ».';
-                $section = $equipment = $rubric = null;
+            $tag = $knownGroup !== null || $knownRubric ? null : $this->equipmentHeader(
+                $text, $line['depth'] !== null || $line['heading'] !== null || $equipment === null,
+            );
+            $ruleTarget = null;
+            if ($tag !== null && $rubricLine !== null) {
+                $hash = hash('sha256', json_encode([$section, $rubric, $group, $line['heading'], $line['depth']], JSON_THROW_ON_ERROR));
+                if (! $this->hasEquipmentEvidence($line, $lines[$index + 1] ?? null, $definitions->all())) {
+                    $contexts[$index] = ['hash' => $hash, 'rubric_line' => $rubricLine];
+                    $ruleGroup = $rules[$hash] ?? null;
+                    $ruleTarget = $ruleGroup === null ? null : ($targets[$rubricLine.':'.$ruleGroup] ?? null);
+                }
+            }
+
+            if ($ruleTarget !== null) {
+                $parsed[$section][$equipment]['rubrics'][$rubric][] = [...$line, 'forced_group' => $ruleTarget['group']];
+                $sources[$index] = 'learned';
 
                 continue;
             }
-            if ($tag !== null) {
+
+            $isEquipment = $tag !== null && $line['depth'] === null
+                && ($rubric === null || $this->isEquipmentInRubric($line, $equipmentLevel, $lines[$index + 1] ?? null, $definitions->all()));
+
+            if ($isEquipment) {
                 $equipment = count($parsed[$section]);
                 $parsed[$section][] = ['tag' => $tag[0], 'description' => $tag[1], 'type' => null, 'rubrics' => []];
-                $rubric = null;
+                $equipmentLevel = $line['heading'];
+                $rubric = $rubricLine = $group = null;
+                $sources[$index] = 'equipment';
+
+                continue;
+            }
+            if ($tag === null && $knownGroup === null && ! $knownRubric && $line['heading'] !== null && $line['heading'] <= ($sectionLevel ?? 1)) {
+                $warnings[] = 'Section non reconnue « '.Str::limit($text, 140).' ».';
+                $section = $equipment = $rubric = $rubricLine = $group = null;
 
                 continue;
             }
@@ -86,24 +128,77 @@ final class PreviewFunctionalWordImport
 
                 continue;
             }
+
             $row = &$parsed[$section][$equipment];
             if ($line['depth'] === null && $inline !== null && in_array($labelKey, ['tipo', 'type', 'tipo de equipo', 'type d equipement', 'descripcion', 'description'], true)) {
                 $row[in_array($labelKey, ['descripcion', 'description'], true) ? 'description' : 'type'] = trim($inline);
+                $sources[$index] = 'metadata';
             } elseif ($line['depth'] === null && $knownRubric) {
                 $rubric = $definitions->has($heading) ? $heading : $labelKey;
+                $rubricLine = $index;
                 $row['rubrics'][$rubric] ??= [];
+                $sources[$index] = 'rubric';
+                $group = null;
+                $matches = $definitions->get($rubric);
+                if ($matches->count() === 1) {
+                    $definition = $matches->first();
+                    $group = count($definition['groups']) === 1 ? $definition['groups'][0]['key'] : null;
+                    foreach ($definition['groups'] as $item) {
+                        if ($item['item_format'] === 'alarms') {
+                            continue;
+                        }
+                        $targets[$index.':'.$item['key']] = [
+                            'label' => implode(' / ', [$sections[$section], $row['tag'], $definition['label'], $item['label'] ?? $item['key']]),
+                            'section' => $section, 'equipment' => $equipment, 'rubric' => $rubric,
+                            'group' => $item['key'], 'rubric_line' => $index, 'rubric_id' => $definition['id'],
+                        ];
+                    }
+                }
                 if ($inline !== null && $rubric === $labelKey && trim($inline) !== '') {
                     $row['rubrics'][$rubric][] = [...$line, 'text' => trim($inline)];
                 }
-            } elseif ($rubric !== null && ($line['heading'] === null || $knownGroup)) {
+            } elseif ($rubric !== null && ($line['heading'] === null || $knownGroup !== null || $tag !== null)) {
                 $row['rubrics'][$rubric][] = $line;
+                if ($knownGroup !== null && $line['depth'] === null) {
+                    $group = $knownGroup['key'] ?? $group;
+                    if ($knownGroup !== [] && trim($inline ?? '') === '') {
+                        $sources[$index] = 'group';
+                    }
+                }
+                if ($sources[$index] !== 'group') {
+                    $sources[$index] = $tag !== null && $line['depth'] === null ? 'ambiguous' : 'content';
+                }
+                if ($sources[$index] === 'ambiguous') {
+                    $warnings[] = 'Ligne avec un tag conservée dans la rubrique « '.Str::limit($text, 140).' ».';
+                }
             } elseif ($line['heading'] === null && $line['depth'] === null) {
                 $row['description'] = trim($row['description']."\n".$text);
+                $sources[$index] = 'description';
             } else {
                 $warnings[] = 'Rubrique non reconnue pour '.$row['tag'].' « '.Str::limit($text, 140).' ».';
-                $rubric = null;
+                $rubric = $rubricLine = $group = null;
             }
             unset($row);
+        }
+
+        $targets = array_filter($targets, function (array $target) use ($catalogue, $parsed, $rubricCatalogue): bool {
+            $row = $parsed[$target['section']][$target['equipment']];
+            $type = $this->equipmentType($row, $catalogue->get($target['section'], collect())->all());
+            if ($type === null) {
+                return $rubricCatalogue->firstWhere('id', $target['rubric_id'])->allowsSection($target['section']);
+            }
+
+            return in_array($target['rubric_id'], array_column($type['rubrics'], 'id'), true);
+        });
+
+        foreach ($corrections as $index => $targetKey) {
+            $target = $targets[$targetKey] ?? null;
+            if ($target === null || ! isset($lines[$index])) {
+                throw new InvalidArgumentException('La rubrique de destination est introuvable. Choisissez une autre destination.');
+            }
+            $parsed[$target['section']][$target['equipment']]['rubrics'][$target['rubric']][] = [
+                ...$lines[$index], 'source_index' => $index, 'forced_group' => $target['group'],
+            ];
         }
 
         $state = ['sections' => []];
@@ -120,6 +215,10 @@ final class PreviewFunctionalWordImport
                     $warnings[] = 'Tag en double « '.$row['tag'].' ».';
                 }
                 $tags[$tag] = true;
+                foreach ($row['rubrics'] as &$rubricLines) {
+                    usort($rubricLines, fn (array $a, array $b): int => $a['source_index'] <=> $b['source_index']);
+                }
+                unset($rubricLines);
                 $equipments[] = $this->equipment($row, $catalogue->get($code, collect())->all(), $eligible, $positions, $warnings);
             }
             $state['sections'][] = [
@@ -130,22 +229,37 @@ final class PreviewFunctionalWordImport
             array_unshift($warnings, 'Aucune section du catalogue n’a été reconnue.');
         }
 
-        return ['state' => $state, 'warnings' => $warnings];
+        return compact('state', 'warnings', 'sources', 'targets', 'contexts');
     }
 
-    private function isRubricGroupHeading(array $definitions, string $heading): bool
+    private function rubricGroupHeading(array $definitions, string $heading): ?array
     {
         if (in_array($heading, ['and', 'or', 'y', 'o'], true)) {
-            return true;
+            return [];
         }
 
         foreach ($definitions as $definition) {
-            if (isset(WordRubricContent::groupHeadings($definition['groups'])[$heading])) {
-                return true;
+            $group = WordRubricContent::groupHeadings($definition['groups'])[$heading] ?? null;
+            if ($group !== null) {
+                return $group;
             }
         }
 
-        return false;
+        return null;
+    }
+
+    private function isEquipmentInRubric(array $line, ?int $equipmentLevel, ?array $next, array $definitions): bool
+    {
+        return ($line['heading'] !== null && $equipmentLevel !== null && $line['heading'] <= $equipmentLevel)
+            || $this->hasEquipmentEvidence($line, $next, $definitions);
+    }
+
+    private function hasEquipmentEvidence(array $line, ?array $next, array $definitions): bool
+    {
+        $hint = WordRubricContent::label(Str::before($next['text'] ?? '', ':'));
+
+        return preg_match('/^(tag|etiqueta|rep[eè]re)\s*:/iu', $line['text']) === 1
+            || (($next['depth'] ?? null) === null && (isset($definitions[$hint]) || in_array($hint, ['tipo', 'type', 'tipo de equipo', 'type d equipement'], true)));
     }
 
     /** Un tag industriel contient des lettres et des chiffres, ou est indiqué par « Tag ». */
@@ -166,13 +280,19 @@ final class PreviewFunctionalWordImport
         return [$parts[1], trim(($parts[2] ?? '') ?: ($parts[3] ?? ''))];
     }
 
-    private function equipment(array $row, array $types, array $definitions, array $positions, array &$warnings): array
+    private function equipmentType(array $row, array $types): ?array
     {
         $hint = WordRubricContent::label($row['type'] ?? '');
         $candidates = collect($types)->filter(fn (array $type): bool => $hint !== ''
             ? in_array($hint, [WordRubricContent::label($type['label']), WordRubricContent::label($type['code'])], true)
             : array_diff(array_keys($row['rubrics']), array_map(fn (array $rubric): string => WordRubricContent::label($rubric['label']), $type['rubrics'])) === []);
-        $type = $candidates->count() === 1 ? $candidates->first() : null;
+
+        return $candidates->count() === 1 ? $candidates->first() : null;
+    }
+
+    private function equipment(array $row, array $types, array $definitions, array $positions, array &$warnings): array
+    {
+        $type = $this->equipmentType($row, $types);
         if ($type === null) {
             $warnings[] = 'Type d’équipement à confirmer pour '.$row['tag'].($row['type'] ? ' (« '.$row['type'].' »)' : '').'.';
         }
