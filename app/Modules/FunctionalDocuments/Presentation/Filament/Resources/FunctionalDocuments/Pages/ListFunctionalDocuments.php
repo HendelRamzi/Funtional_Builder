@@ -7,6 +7,7 @@ use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\ReadFunctionalDocx;
+use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Application\WordRubricContent;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
@@ -179,7 +180,10 @@ class ListFunctionalDocuments extends ListRecords
                     ->action(fn () => $this->replaceMountedAction('wordImportPreview')),
             ])
             ->fillForm(fn (): array => ['title' => $this->wordImportTitle])
-            ->modalContent(fn (): View => view('filament.pages.partials.word-import-errors', ['errors' => $this->wordImportErrors]))
+            ->modalContent(fn (): View => view('filament.pages.partials.document-validation-summary', [
+                'validationErrors' => $this->wordImportErrors,
+                'validationSummaryId' => 'word-import-validation',
+            ]))
             ->schema(fn (): array => [
                 Group::make([
                     Select::make('project_id')->label('Projet')->required()->searchable()
@@ -199,13 +203,19 @@ class ListFunctionalDocuments extends ListRecords
                     ]);
                 }
 
+                $report = new RevisionValidationReport;
                 try {
                     $document = app(ImportFunctionalDocument::class)->handle(
                         auth()->user(), (int) $data['project_id'], $data['title'],
                         $this->wordImportKey, $this->wordImportState(), $data['types'] ?? [],
+                        report: $report,
                     );
                 } catch (ValidationException $exception) {
-                    $this->wordImportErrors = array_merge(...array_values($exception->errors()));
+                    $messages = array_diff(array_merge(...array_values($exception->errors())), array_column($report->errors, 'message'));
+                    $this->wordImportErrors = [
+                        ...$report->errors,
+                        ...array_map(fn (string $message): array => ['message' => $message], $messages),
+                    ];
                     $action->halt();
                 }
 

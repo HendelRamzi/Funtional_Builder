@@ -20,13 +20,13 @@ final class ImportFunctionalDocument
         private GetEquipmentConfigurations $configurations,
     ) {}
 
-    public function handle(User $user, int $projectId, string $title, string $key, array $state, array $selectedTypes): FunctionalDocument
+    public function handle(User $user, int $projectId, string $title, string $key, array $state, array $selectedTypes, ?RevisionValidationReport $report = null): FunctionalDocument
     {
         $project = Project::findOrFail($projectId);
         Gate::forUser($user)->authorize('createForProject', [FunctionalDocument::class, $project]);
 
         try {
-            return DB::transaction(function () use ($user, $projectId, $title, $key, $state, $selectedTypes): FunctionalDocument {
+            return DB::transaction(function () use ($user, $projectId, $title, $key, $state, $selectedTypes, $report): FunctionalDocument {
                 if ($existing = $this->existing($user, $projectId, $key)) {
                     return $existing;
                 }
@@ -34,7 +34,7 @@ final class ImportFunctionalDocument
                 $document = $this->create->handle($user, $projectId, $title);
                 $document->word_import_key = $key;
                 $document->save();
-                $this->save->handle($document->draft()->firstOrFail(), $user, 0, $state, []);
+                $this->save->handle($document->draft()->firstOrFail(), $user, 0, $state, [], report: $report);
 
                 return $document;
             }, 3);

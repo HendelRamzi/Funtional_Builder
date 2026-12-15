@@ -11,6 +11,7 @@ use App\Modules\FunctionalDocuments\Application\DeleteDocument;
 use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
+use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
@@ -486,6 +487,53 @@ class FunctionalWordImportTest extends TestCase
         ]);
     }
 
+    public function test_word_import_modal_shows_the_tags_and_locations_of_conflicting_equipments(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $project = Project::factory()->create();
+        app(SaveEquipment::class)->handle([
+            'code' => 'VANNE', 'label' => 'Vanne', 'section_code' => 'valve', 'rubric_selection' => [],
+        ]);
+        app(SaveEquipment::class)->handle([
+            'code' => 'MOTEUR', 'label' => 'Moteur', 'section_code' => 'motor', 'rubric_selection' => [],
+        ]);
+        $longTag = str_repeat('X', 256);
+        $word = new PhpWord;
+        $word->addTitleStyle(1, ['bold' => true]);
+        $word->addTitleStyle(2, ['bold' => true]);
+        $body = $word->addSection();
+        $body->addTitle('Válvulas', 1);
+        $body->addTitle('XV-101 Vanne de remplissage', 2);
+        $body->addTitle('Motores', 1);
+        $body->addTitle('xv-101 Moteur de transfert', 2);
+        $body->addTitle($longTag.' Autre équipement', 2);
+
+        $file = tmpfile();
+        try {
+            (new Word2007($word))->save(stream_get_meta_data($file)['uri']);
+            $upload = (new File('conflit.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            Livewire::test(ListFunctionalDocuments::class)
+                ->callAction('importWord', data: ['document' => $upload])
+                ->call('mountAction', 'validateWordImport')
+                ->fillForm(['project_id' => $project->id, 'title' => 'Import en conflit', 'accept_omissions' => true])
+                ->callMountedAction()
+                ->assertActionMounted('wordImportCreate')
+                ->assertMountedActionModalSeeHtml('class="document-validation-card"')
+                ->assertMountedActionModalSee('2 erreurs à corriger')
+                ->assertMountedActionModalSee('xv-101 · Tag')
+                ->assertMountedActionModalSee('Ce tag est déjà utilisé.')
+                ->assertMountedActionModalSee('Moteurs · xv-101 · Moteur de transfert ↔ Valves · XV-101 · Vanne de remplissage')
+                ->assertMountedActionModalSee($longTag.' · Tag')
+                ->assertMountedActionModalSee('Tag trop long.');
+        } finally {
+            fclose($file);
+        }
+
+        $this->assertDatabaseCount('functional_documents', 0);
+        $this->assertDatabaseCount('document_revisions', 0);
+    }
+
     public function test_an_incompatible_type_rolls_back_the_document_and_first_revision(): void
     {
         $manager = User::factory()->projectManager()->create();
@@ -500,11 +548,13 @@ class FunctionalWordImportTest extends TestCase
             ]]],
         ]]];
 
+        $report = new RevisionValidationReport;
         try {
-            app(ImportFunctionalDocument::class)->handle($manager, $project->id, 'Import invalide', (string) Str::uuid(), $state, []);
+            app(ImportFunctionalDocument::class)->handle($manager, $project->id, 'Import invalide', (string) Str::uuid(), $state, [], report: $report);
             $this->fail('Le type incompatible doit être refusé.');
         } catch (ValidationException $exception) {
             $this->assertStringContainsString('Type incompatible', $exception->getMessage());
+            $this->assertSame('XV-100', $report->errors[0]['tag']);
         }
 
         $this->assertDatabaseCount('functional_documents', 0);

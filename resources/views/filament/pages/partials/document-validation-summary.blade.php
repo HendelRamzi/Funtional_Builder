@@ -1,15 +1,15 @@
 @php
-    $errorsWithContext = $this->validationErrors;
-    $messages = array_diff($errors->get('document'), array_column($errorsWithContext, 'message'));
+    $messages = array_diff($validationMessages ?? [], array_column($validationErrors, 'message'));
+    $summaryId = $validationSummaryId ?? 'document-validation';
     $validationGroups = [
         'error' => [
-            'rows' => [...$errorsWithContext, ...array_map(fn (string $message): array => ['message' => $message], $messages)],
+            'rows' => [...$validationErrors, ...array_map(fn (string $message): array => ['message' => $message], $messages)],
             'singular' => 'erreur à corriger',
             'plural' => 'erreurs à corriger',
             'icon' => 'heroicon-o-exclamation-circle',
         ],
         'warning' => [
-            'rows' => $this->validationWarnings,
+            'rows' => $validationWarnings ?? [],
             'singular' => 'champ facultatif vide',
             'plural' => 'champs facultatifs vides',
             'icon' => 'heroicon-o-information-circle',
@@ -56,15 +56,16 @@
                 overflow-wrap: anywhere;
             }
             .document-validation-row + .document-validation-row { margin-block-start: .5rem; }
+            .document-validation-detail { display: block; margin-block-start: .2rem; font-size: .75rem; }
         </style>
 
         @foreach ($validationGroups as $severity => $group)
             @if ($group['rows'] !== [])
                 <section class="document-validation-card" data-severity="{{ $severity }}"
-                    role="{{ $severity === 'error' ? 'alert' : 'status' }}" aria-labelledby="document-validation-{{ $severity }}">
+                    role="{{ $severity === 'error' ? 'alert' : 'status' }}" aria-labelledby="{{ $summaryId }}-{{ $severity }}">
                     <div class="document-validation-heading">
                         <x-filament::icon :icon="$group['icon']" aria-hidden="true" />
-                        <h2 id="document-validation-{{ $severity }}">{{ count($group['rows']) }} {{ count($group['rows']) === 1 ? $group['singular'] : $group['plural'] }}</h2>
+                        <h2 id="{{ $summaryId }}-{{ $severity }}">{{ count($group['rows']) }} {{ count($group['rows']) === 1 ? $group['singular'] : $group['plural'] }}</h2>
                     </div>
                     <ul>
                         @foreach ($group['rows'] as $index => $issue)
@@ -75,8 +76,13 @@
                                         <strong>{{ $issue['tag'] }}{{ $field !== '' ? ' · '.$field : '' }}</strong> —
                                     @endif
                                     {{ $issue['message'] }}
+                                    @if (isset($issue['conflictingEquipment']))
+                                        <small class="document-validation-detail">
+                                            {{ $issue['equipmentLocation'] }} ↔ {{ $issue['conflictingEquipment'] }}
+                                        </small>
+                                    @endif
                                 </span>
-                                @if (isset($issue['equipmentKey']))
+                                @if (($locateValidationIssues ?? false) && isset($issue['equipmentKey']))
                                     <x-filament::link
                                         tag="button" type="button" size="sm"
                                         :color="$severity === 'error' ? 'danger' : 'warning'"

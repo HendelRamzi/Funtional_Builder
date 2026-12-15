@@ -91,7 +91,12 @@
         </style>
 
         @if (method_exists($this, 'saveDocument'))
-            @include('filament.pages.partials.document-validation-summary')
+            @include('filament.pages.partials.document-validation-summary', [
+                'validationErrors' => $this->validationErrors,
+                'validationWarnings' => $this->validationWarnings,
+                'locateValidationIssues' => true,
+                'validationMessages' => $errors->get('document'),
+            ])
         @endif
 
         <div class="document-index-mobile">

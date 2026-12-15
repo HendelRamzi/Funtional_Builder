@@ -83,6 +83,7 @@ final class RevisionContent
         $tags = [];
         $sections = [];
         foreach ($state['sections'] ?? [] as $sectionKey => $section) {
+            $this->validation->context = [];
             $data = $section['data'] ?? [];
             $id = $this->identity($data, $draft, $seen, 'section');
             $code = $section['type'];
@@ -96,7 +97,20 @@ final class RevisionContent
             }
             $equipments = [];
             foreach ($data['equipments'] ?? [] as $equipmentKey => $item) {
+                $tag = trim((string) ($item['tag'] ?? ''));
+                $description = (string) ($item['description'] ?? '');
+                $equipmentLabel = EquipmentTag::label($code, $tag, $description);
+                $equipmentLocation = implode(' · ', array_filter([
+                    $sectionLabels[$code] ?? $existing['label'], $tag, Str::limit(Str::squish($description), 100),
+                ], fn (string $part): bool => $part !== ''));
+                $this->validation->context = ['tag' => $equipmentLabel !== '' ? $equipmentLabel : 'Équipement sans tag'];
                 $equipmentId = $this->identity($item, $draft, $seen, 'equipment', 'section_id', $id);
+                $equipmentContext = [
+                    ...$this->validation->context,
+                    'equipmentId' => $equipmentId, 'equipmentKey' => (string) $equipmentKey,
+                    'rubricsPath' => "sections.$sectionKey.data.equipments.$equipmentKey.rubrics",
+                ];
+                $this->validation->context = $equipmentContext;
                 $source = (string) ($item['equipment_type_id'] ?? '');
                 $copied = $old[$copies[$equipmentId] ?? ''] ?? null;
                 $this->ensure($copied === null || isset($copied['type']), 'Origine de copie invalide.');
@@ -110,15 +124,6 @@ final class RevisionContent
                     $this->ensure(($placementType['section_code'] ?? $placementType['family'] ?? null) === $code, 'Type incompatible avec la section.');
                 }
                 $equipmentStatus = $this->deletion($equipmentId, $deleted, $old, $user, (bool) $status['deleted_at']);
-                $tag = trim((string) ($item['tag'] ?? ''));
-                $description = (string) ($item['description'] ?? '');
-                $equipmentLabel = EquipmentTag::label($code, $tag, $description);
-                $equipmentContext = [
-                    'tag' => $equipmentLabel !== '' ? $equipmentLabel : 'Équipement sans tag',
-                    'equipmentId' => $equipmentId, 'equipmentKey' => (string) $equipmentKey,
-                    'rubricsPath' => "sections.$sectionKey.data.equipments.$equipmentKey.rubrics",
-                ];
-                $this->validation->context = $equipmentContext;
                 $this->validation->check(mb_strlen($tag) <= 255, 'Tag trop long.', 'tag', 'Tag');
                 $this->validation->check(mb_strlen($description) <= 20000, 'Description trop longue.', 'description', 'Description');
                 if (! $equipmentStatus['deleted_at']) {
@@ -129,10 +134,15 @@ final class RevisionContent
                         }
                     }
                     $normalized = EquipmentTag::key($code, $tag, $description);
-                    if ($normalized !== null) {
+                    if ($normalized !== null && isset($tags[$normalized])) {
                         $message = $equipmentLabel === $tag ? 'Ce tag est déjà utilisé.' : 'Cette combinaison de tag et de description est déjà utilisée.';
-                        $this->validation->check(! isset($tags[$normalized]), $message, 'tag', 'Tag');
-                        $tags[$normalized] = true;
+                        $this->validation->context = [
+                            ...$equipmentContext, 'equipmentLocation' => $equipmentLocation, 'conflictingEquipment' => $tags[$normalized],
+                        ];
+                        $this->validation->check(false, $message, 'tag', 'Tag');
+                        $this->validation->context = $equipmentContext;
+                    } elseif ($normalized !== null) {
+                        $tags[$normalized] = $equipmentLocation;
                     }
                 }
                 $rubrics = [];
@@ -142,20 +152,21 @@ final class RevisionContent
                 $allowed = array_column($availableType['rubrics'], null, 'id');
                 foreach ($item['rubrics'] ?? [] as $rubricKey => $rubric) {
                     $values = $rubric['data'] ?? [];
+                    $this->validation->context = $equipmentContext;
                     $rubricId = $this->identity($values, $draft, $seen, 'rubric', 'equipment_id', $equipmentId);
                     $sourceRubric = (string) Str::after($rubric['type'] ?? '', 'rubric_');
                     $copiedRubric = $old[$copies[$rubricId] ?? ''] ?? null;
-                    $this->ensure($copiedRubric === null || (isset($copiedRubric['definition']) && ($this->parents[$copiedRubric['id']] ?? null) === ($copies[$equipmentId] ?? null)), 'Origine de rubrique incompatible.');
                     $definition = $old[$rubricId]['definition'] ?? $copiedRubric['definition'] ?? $allowed[$sourceRubric] ?? null;
+                    $this->validation->context = [
+                        ...$equipmentContext, 'rubric' => $definition['label'] ?? null, 'rubricKey' => (string) $rubricKey,
+                    ];
+                    $this->ensure($copiedRubric === null || (isset($copiedRubric['definition']) && ($this->parents[$copiedRubric['id']] ?? null) === ($copies[$equipmentId] ?? null)), 'Origine de rubrique incompatible.');
                     $this->ensure($definition !== null && (string) $definition['id'] === $sourceRubric, 'Rubrique non autorisée pour cet équipement.');
                     $rubricStatus = $this->deletion($rubricId, $deleted, $old, $user, (bool) $equipmentStatus['deleted_at']);
                     if (! $rubricStatus['deleted_at']) {
                         $this->ensure(! isset($origins[$sourceRubric]), 'Une seule occurrence active de la rubrique est autorisée.');
                         $origins[$sourceRubric] = true;
                     }
-                    $this->validation->context = [
-                        ...$equipmentContext, 'rubric' => $definition['label'], 'rubricKey' => (string) $rubricKey,
-                    ];
                     $content = $this->groups($values['content'] ?? [], $definition, $deleted, $old, $user, $seen, $complete && ! $rubricStatus['deleted_at'], (bool) $rubricStatus['deleted_at']);
                     $rubrics[] = ['id' => $rubricId, 'source_key' => $sourceRubric, 'definition' => $definition, 'content' => $content, ...$rubricStatus];
                 }
@@ -333,6 +344,7 @@ final class RevisionContent
     private function ensure(bool $condition, string $message): void
     {
         if (! $condition) {
+            $this->validation->check(false, $message);
             throw ValidationException::withMessages(['document' => $message]);
         }
     }
