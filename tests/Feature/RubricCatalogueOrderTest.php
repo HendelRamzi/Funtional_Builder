@@ -9,8 +9,14 @@ use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\ContentConfiguration\Application\SaveRubric;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\FunctionalDocuments\Application\RevisionContent;
+use App\Modules\FunctionalDocuments\Application\SaveRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -57,6 +63,52 @@ class RubricCatalogueOrderTest extends TestCase
 
         $newRubric = app(SaveRubric::class)->handle(Rubric::factory()->make(['label' => 'Autres conditions'])->toArray());
         $this->assertSame([...$order, $newRubric->id], Rubric::query()->inCatalogueOrder()->pluck('id')->all());
+    }
+
+    public function test_a_saved_draft_displays_and_inserts_rubrics_in_catalogue_order(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin = User::factory()->superAdmin()->create());
+        [$alarm, $interlock, $startStop] = Rubric::factory()->count(3)->create();
+        $type = app(SaveEquipment::class)->handle([
+            'code' => 'V01', 'label' => 'Valve test', 'family_code' => 'valve',
+            'rubric_selection' => [
+                ['rubric_id' => $alarm->id], ['rubric_id' => $interlock->id], ['rubric_id' => $startStop->id],
+            ],
+        ]);
+        $draft = DocumentRevision::factory()->create();
+        $rubrics = array_map(fn (Rubric $rubric): array => [
+            'type' => 'rubric_'.$rubric->id,
+            'data' => ['_tracking_id' => (string) Str::uuid(), 'content' => []],
+        ], [$alarm, $interlock]);
+        app(SaveRevision::class)->handle($draft, $admin, 0, ['sections' => [[
+            'type' => 'valve',
+            'data' => ['_tracking_id' => (string) Str::uuid(), 'equipments' => [[
+                '_tracking_id' => (string) Str::uuid(), 'equipment_type_id' => $type->id, 'tag' => 'XV-01', 'rubrics' => $rubrics,
+            ]]],
+        ]]], []);
+
+        $order = [$interlock->id, $startStop->id, $alarm->id];
+        Livewire::test(RubricCatalogueOrder::class)
+            ->call('reorderTable', array_map(strval(...), $order), (string) $alarm->id)
+            ->assertNotified('Ordre des rubriques enregistré');
+
+        $composer = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        $section = array_key_first($composer->get('data.sections'));
+        $equipments = "sections.$section.data.equipments";
+        $equipment = array_key_first($composer->get("data.$equipments"));
+        $path = "$equipments.$equipment.rubrics";
+        $this->assertSame(['rubric_'.$interlock->id, 'rubric_'.$alarm->id], array_column($composer->get("data.$path"), 'type'));
+
+        $composer->callAction(TestAction::make('add')->schemaComponent($path, 'form'), arguments: ['block' => 'rubric_'.$startStop->id])
+            ->assertHasNoErrors();
+        $rows = $composer->get("data.$path");
+        $this->assertSame(array_map(fn (int $id): string => 'rubric_'.$id, $order), array_column($rows, 'type'));
+        $this->assertSame($rubrics[0]['data']['_tracking_id'], end($rows)['data']['_tracking_id']);
+
+        $composer->call('saveDocument')->assertHasNoErrors();
+        $saved = app(RevisionContent::class)->read($draft->fresh())->sections[0]['equipments'][0]['rubrics'];
+        $this->assertSame(array_map(strval(...), $order), array_column($saved, 'source_key'));
     }
 
     public function test_stale_reorder_reloads_the_saved_order_after_a_new_rubric_is_created(): void

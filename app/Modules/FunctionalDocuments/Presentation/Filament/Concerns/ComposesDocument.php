@@ -62,8 +62,8 @@ trait ComposesDocument
     #[Locked]
     public array $revisionDeletedLocations = [];
 
-    /** @var array<string, int>|null */
-    protected ?array $rubricPickerPositions = null;
+    /** @var array<int, int>|null */
+    protected ?array $rubricPositions = null;
 
     public function mount(GetEquipmentConfigurations $catalogue): void
     {
@@ -305,13 +305,18 @@ trait ComposesDocument
     /** Point d'adaptation des snapshots pour le constructeur persistant. */
     protected function rememberEquipmentCopy(array $ids): void {}
 
+    /** @return array<int, int> */
+    protected function rubricCataloguePositions(): array
+    {
+        return $this->rubricPositions ??= Rubric::cataloguePositions();
+    }
+
     /** La sélection et les schémas viennent du catalogue, jamais de constantes du document. */
     private function rubrics(?string $family): Builder
     {
         return PrototypeRevisions::collection(CatalogueRubricBuilder::make('rubrics')
             ->extraAttributes(['data-document-rubric-picker' => ''])
-            ->cataloguePositions(fn (): array => $this->rubricPickerPositions ??= Rubric::query()->inCatalogueOrder()
-                ->pluck('id')->values()->mapWithKeys(fn (int $id, int $index): array => ['rubric_'.$id => $index])->all())
+            ->cataloguePositions($this->rubricCataloguePositions(...))
             ->hiddenLabel()->blocks(function (Get $get) use ($family): array {
                 $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
                 if (! $configuration || ($family !== null && $configuration['family'] !== $family)) {
@@ -332,13 +337,7 @@ trait ComposesDocument
             ->addBetweenAction(fn (Action $action): Action => $action->hidden())
             ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
             ->addActionLabel('Ajouter une rubrique')->columnSpanFull()
-            ->afterStateUpdated(function (Builder $component, Get $get): void {
-                $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
-                $order = array_flip(array_map(fn (array $rubric): string => 'rubric_'.$rubric['id'], $configuration['rubrics'] ?? []));
-                $state = $component->getRawState() ?? [];
-                uasort($state, fn (array $left, array $right): int => ($order[$left['type']] ?? PHP_INT_MAX) <=> ($order[$right['type']] ?? PHP_INT_MAX));
-                $component->rawState($state);
-            }));
+            ->afterStateUpdated(fn (CatalogueRubricBuilder $component) => $component->sortStateByCatalogue()));
     }
 
     /** Aucune persistance documentaire ; seules les validations techniques existantes sont exécutées. */

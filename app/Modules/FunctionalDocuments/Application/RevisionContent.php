@@ -7,6 +7,7 @@ use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\ListGroupContent;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use App\Modules\ContentConfiguration\Domain\EquipmentFamily;
+use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Domain\DocumentContent;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElement;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElementVersion;
@@ -75,6 +76,7 @@ final class RevisionContent
         }
         $configurations = app(GetEquipmentConfigurations::class);
         $catalogue = $configurations->all();
+        $rubricPositions = Rubric::cataloguePositions();
         $seen = [];
         $sectionLabels = DocumentSectionType::query()->pluck('label', 'code')->all();
         $activeSections = [];
@@ -131,7 +133,6 @@ final class RevisionContent
                 $snapshotRubrics = array_column($type['rubrics'], null, 'id');
                 $availableType = $configurations->withNewRubrics($type, $catalogue[$source] ?? null);
                 $allowed = array_column($availableType['rubrics'], null, 'id');
-                $order = array_flip(array_keys($allowed));
                 foreach ($item['rubrics'] ?? [] as $rubricKey => $rubric) {
                     $values = $rubric['data'] ?? [];
                     $rubricId = $this->identity($values, $draft, $seen, 'rubric', 'equipment_id', $equipmentId);
@@ -151,7 +152,7 @@ final class RevisionContent
                     $content = $this->groups($values['content'] ?? [], $definition, $deleted, $old, $user, $seen, $complete && ! $rubricStatus['deleted_at'], (bool) $rubricStatus['deleted_at']);
                     $rubrics[] = ['id' => $rubricId, 'source_key' => $sourceRubric, 'definition' => $definition, 'content' => $content, ...$rubricStatus];
                 }
-                usort($rubrics, fn ($a, $b): int => ($order[$a['source_key']] ?? PHP_INT_MAX) <=> ($order[$b['source_key']] ?? PHP_INT_MAX));
+                $rubrics = $this->orderRubrics($rubrics, $rubricPositions);
                 $type['rubrics'] = array_values($snapshotRubrics + array_intersect_key($allowed, $origins));
                 $equipments[] = ['id' => $equipmentId, 'source_key' => $source, 'type' => $type, 'tag' => $tag ?: null, 'description' => $description ?: null, 'rubrics' => $rubrics, ...$equipmentStatus];
             }
@@ -346,14 +347,15 @@ final class RevisionContent
     }
 
     /** Adaptation d'interface uniquement : les UUID de tableaux ne sont jamais stockés. */
-    public function formState(array $tree): array
+    public function formState(array $tree, ?array $rubricPositions = null): array
     {
         $sections = [];
         foreach ($tree['sections'] ?? [] as $section) {
             $equipments = [];
             foreach ($section['equipments'] as $equipment) {
                 $rubrics = [];
-                foreach ($equipment['rubrics'] as $rubric) {
+                $rows = $rubricPositions === null ? $equipment['rubrics'] : $this->orderRubrics($equipment['rubrics'], $rubricPositions);
+                foreach ($rows as $rubric) {
                     $rubrics[$rubric['id']] = ['type' => 'rubric_'.$rubric['source_key'], 'data' => [
                         '_tracking_id' => $rubric['id'], 'rubric_id' => $rubric['source_key'], 'content' => $this->interfaceValues($rubric['content']),
                     ]];
@@ -364,6 +366,14 @@ final class RevisionContent
         }
 
         return ['sections' => $sections];
+    }
+
+    private function orderRubrics(array $rubrics, array $positions): array
+    {
+        // Les rubriques absentes du catalogue restent à la fin, dans leur ordre d'origine.
+        usort($rubrics, fn (array $left, array $right): int => ($positions[$left['source_key']] ?? PHP_INT_MAX) <=> ($positions[$right['source_key']] ?? PHP_INT_MAX));
+
+        return $rubrics;
     }
 
     private function interfaceValues(array $tree): array

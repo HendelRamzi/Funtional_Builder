@@ -148,7 +148,7 @@ class ComposeFunctionalDocument extends Page
         }
         $this->refreshEquipmentCatalogue();
         $this->revisionDeleted = [];
-        $this->form->fill($content->formState($tree));
+        $this->form->fill($content->formState($tree, $this->rubricCataloguePositions()));
         $this->revisionReference = $this->showRevisionChanges
             ? PrototypeRevisions::reference($content->formState(app(RevisionStore::class)->reference($draft)))
             : [];

@@ -64,6 +64,12 @@ class Rubric extends Model
         $query->orderBy('position')->orderBy('id');
     }
 
+    /** @return array<int, int> */
+    public static function cataloguePositions(): array
+    {
+        return static::query()->inCatalogueOrder()->pluck('id')->flip()->all();
+    }
+
     /** @return Collection<int, static> */
     public static function lockCatalogue(): Collection
     {
