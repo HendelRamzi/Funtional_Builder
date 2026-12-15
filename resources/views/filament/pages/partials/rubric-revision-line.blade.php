@@ -3,7 +3,7 @@
 @else
     <span class="rubric-revision-line" data-revision="{{ $status }}">
         @if ($status === 'modified')
-            <x-filament::badge color="warning" size="sm">Modifié</x-filament::badge>
+            <x-filament::badge color="warning" size="sm" :tooltip="$tooltip ?? null" :tabindex="filled($tooltip ?? null) ? 0 : null">Modifié</x-filament::badge>
             <span class="rubric-revision-comparison">
                 <span>
                     <small>Ancienne valeur</small>
@@ -17,10 +17,10 @@
             </span>
         @elseif ($status === 'deleted')
             <del>{{ $original ?? $text }}</del>
-            <x-filament::badge color="danger" size="sm">Supprimé</x-filament::badge>
+            <x-filament::badge color="danger" size="sm" :tooltip="$tooltip ?? null" :tabindex="filled($tooltip ?? null) ? 0 : null">Supprimé</x-filament::badge>
         @else
             <span>{{ $text }}</span>
-            <x-filament::badge color="success" size="sm">Ajouté</x-filament::badge>
+            <x-filament::badge color="success" size="sm" :tooltip="$tooltip ?? null" :tabindex="filled($tooltip ?? null) ? 0 : null">Ajouté</x-filament::badge>
         @endif
     </span>
 @endif

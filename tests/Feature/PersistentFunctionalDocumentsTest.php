@@ -254,6 +254,60 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $this->assertDatabaseHas('revision_elements', ['revision_id' => $draft->id, 'element_id' => $id]);
     }
 
+    public function test_revision_badges_show_the_author_and_time_of_each_saved_change(): void
+    {
+        [$draft, $viewer, $state] = $this->documentExample();
+        $firstAuthor = User::factory()->superAdmin()->create(['name' => 'Lucie Audit']);
+        $secondAuthor = User::factory()->superAdmin()->create(['name' => 'Sami Audit']);
+        $draft = app(SaveRevision::class)->handle($draft, $viewer, 0, $state, []);
+        app(RevisionWorkflow::class)->publish($draft, $viewer, publicationComment: 'Révision validée.');
+        $draft = app(RevisionWorkflow::class)->start($draft->document, $viewer);
+        $content = app(RevisionContent::class);
+        $form = $content->formState($content->read($draft)->toArray());
+        $section = array_key_first($form['sections']);
+        $equipment = array_key_first($form['sections'][$section]['data']['equipments']);
+        $path = "sections.$section.data.equipments.$equipment";
+        $rubrics = data_get($form, "$path.rubrics");
+        $rubric = array_key_first($rubrics);
+        $deleted = array_key_last($rubrics);
+        $blocks = $rubrics[$rubric]['data']['content']['abrir'];
+        $block = array_key_first($blocks);
+        $items = $blocks[$block]['data']['items'];
+        $parent = array_key_first(array_filter($items, fn (array $row): bool => ! empty($row['children'])));
+        $child = array_key_first($items[$parent]['children']);
+        $childId = $items[$parent]['children'][$child]['_tracking_id'];
+        $changed = "$path.rubrics.$rubric.data.content.abrir.$block.data.items.$parent.children.$child";
+
+        $this->travelTo(now()->setDate(2026, 12, 14)->setTime(10, 15));
+        data_set($form, "$changed.text", 'Nouvelle consigne Lucie');
+        $draft = app(SaveRevision::class)->handle($draft, $firstAuthor, 0, $form, []);
+
+        $this->travelTo(now()->setTime(11, 45));
+        $added = (string) Str::uuid();
+        data_set($form, "$path.rubrics.$rubric.data.content.abrir.$block.data.items.$added", [
+            '_tracking_id' => $added, 'text' => 'Nouvelle consigne Sami',
+        ]);
+        app(SaveRevision::class)->handle($draft, $secondAuthor, 1, $form, [$deleted => true]);
+
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])
+            ->assertSeeHtml('x-tooltip')
+            ->assertSeeHtml('Lucie Audit')
+            ->assertSeeHtml('Sami Audit')
+            ->assertSeeHtml('data-rubric-status="deleted"');
+        $composer = $page->instance();
+        $this->assertSame(
+            'Lucie Audit · 14/12/2026 à 10:15 UTC',
+            $composer->revisionBadgeTooltip(['_tracking_id' => $childId, 'text' => 'Nouvelle consigne Lucie'], 'modified'),
+        );
+        $this->assertSame('Sami Audit · 14/12/2026 à 11:45 UTC', $composer->revisionBadgeTooltip(['_tracking_id' => $added], 'added'));
+        $this->assertSame('Sami Audit · 14/12/2026 à 11:45 UTC', $composer->revisionBadgeTooltip(['_tracking_id' => $deleted], 'deleted'));
+        $this->assertSame(
+            'Action non enregistrée',
+            $composer->revisionBadgeTooltip(['_tracking_id' => $childId, 'text' => 'Brouillon différent'], 'modified'),
+        );
+        $this->travelBack();
+    }
+
     public function test_first_revision_deletes_saved_elements_immediately_and_does_not_reload_them(): void
     {
         [$draft, $user, $state] = $this->documentExample();

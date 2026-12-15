@@ -2,6 +2,7 @@
 
 namespace App\Modules\FunctionalDocuments\Infrastructure\Eloquent;
 
+use App\Models\User;
 use Database\Factories\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentChangeFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
@@ -29,5 +30,20 @@ class DocumentChange extends Model
     public function element(): BelongsTo
     {
         return $this->belongsTo(DocumentElement::class, 'element_id');
+    }
+
+    public function author(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'author_id');
+    }
+
+    public function previousVersion(): BelongsTo
+    {
+        return $this->belongsTo(DocumentElementVersion::class, 'previous_version_id');
+    }
+
+    public function newVersion(): BelongsTo
+    {
+        return $this->belongsTo(DocumentElementVersion::class, 'new_version_id');
     }
 }

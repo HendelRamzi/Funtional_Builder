@@ -6,6 +6,7 @@ use App\Filament\Support\PrototypeRevisions;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\FunctionalDocuments\Application\DocumentComments;
+use App\Modules\FunctionalDocuments\Application\RevisionBadgeActivity;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
 use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
@@ -88,6 +89,8 @@ class ComposeFunctionalDocument extends Page
     #[Locked]
     public array $validationWarnings = [];
 
+    protected ?array $badgeActivity = null;
+
     public function mount(int|string $record, ?int $revision = null): void
     {
         $this->record = $this->resolveRecord($record);
@@ -123,6 +126,7 @@ class ComposeFunctionalDocument extends Page
 
     private function loadSavedContent(): void
     {
+        $this->badgeActivity = null;
         $draft = $this->draft();
         $content = app(RevisionContent::class);
         $tree = $content->read($draft)->toArray();
@@ -168,6 +172,20 @@ class ComposeFunctionalDocument extends Page
     public function form(Schema $schema): Schema
     {
         return $this->composerForm($schema, showSectionsLabel: false)->disabled(! $this->canEdit);
+    }
+
+    #[Unexposed]
+    public function revisionBadgeTooltip(array $row, string $status, ?string $field = null): string
+    {
+        $id = $row['_tracking_id'] ?? '';
+        if ($this->canEdit && ! isset($this->savedTargets[$id])) {
+            return 'Action non enregistrée';
+        }
+
+        $this->badgeActivity ??= app(RevisionBadgeActivity::class)->forRevision($this->draft(), $this->savedVersion);
+
+        return RevisionBadgeActivity::tooltip($this->badgeActivity[$id] ?? [], $row, $status, $field)
+            ?? 'Auteur et date indisponibles';
     }
 
     protected function requiresCompleteContent(): bool

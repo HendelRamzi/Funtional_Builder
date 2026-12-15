@@ -167,6 +167,7 @@ trait ComposesDocument
                                 'title' => $deleted ? ($original ?? $tag) : $tag,
                                 'status' => $status,
                                 'equipment' => true,
+                                'tooltip' => PrototypeRevisions::badgeTooltip($this, $state, $status),
                             ])->render()
                             : PrototypeRevisions::line($this, $state, $tag, $original, $deleted);
 
@@ -412,7 +413,9 @@ trait ComposesDocument
             return new HtmlString(e($label));
         }
 
-        return new HtmlString(view('filament.pages.partials.rubric-revision-title', ['title' => $label, 'status' => $status])->render());
+        return new HtmlString(view('filament.pages.partials.rubric-revision-title', [
+            'title' => $label, 'status' => $status, 'tooltip' => PrototypeRevisions::badgeTooltip($this, $state, $status),
+        ])->render());
     }
 
     protected function rubricPreviewView(): string

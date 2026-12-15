@@ -29,7 +29,7 @@
                             @php
                                 $old = $this->revisionReference[$alarm['_tracking_id'] ?? ''] ?? null;
                             @endphp
-                            <li>{{ PrototypeRevisions::rubricLine($this, $alarm, PrototypeRevisions::alarmText($alarm, $values['unit'] ?? '%'), $old === null ? null : PrototypeRevisions::alarmText($old, $oldBlock['unit'] ?? '%'), $deleted, $rubricAdded) }}</li>
+                            <li>{{ PrototypeRevisions::rubricLine($this, [...$alarm, '_badge_unit' => $values['unit'] ?? '%'], PrototypeRevisions::alarmText($alarm, $values['unit'] ?? '%'), $old === null ? null : PrototypeRevisions::alarmText($old, $oldBlock['unit'] ?? '%'), $deleted, $rubricAdded) }}</li>
                         @endforeach
                     </ul>
                 @elseif ($block['type'] === 'nested_list')

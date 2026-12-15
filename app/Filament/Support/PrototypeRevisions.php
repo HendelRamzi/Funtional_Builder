@@ -184,7 +184,7 @@ final class PrototypeRevisions
                     }
 
                     return $neutralText
-                        ? self::rubricLine($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original)
+                        ? self::rubricLine($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original, badgeField: $component->getName())
                         : self::line($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original);
                 });
         } else {
@@ -439,8 +439,13 @@ final class PrototypeRevisions
         });
     }
 
+    public static function badgeTooltip(object $page, array $row, string $status, ?string $field = null): ?string
+    {
+        return method_exists($page, 'revisionBadgeTooltip') ? $page->revisionBadgeTooltip($row, $status, $field) : null;
+    }
+
     /** L'aperçu de rubrique affiche la valeur historique sans modifier le contenu de la révision. */
-    public static function rubricLine(object $page, array $row, string $text, ?string $original = null, bool $parentDeleted = false, bool $rubricAdded = false): HtmlString
+    public static function rubricLine(object $page, array $row, string $text, ?string $original = null, bool $parentDeleted = false, bool $rubricAdded = false, ?string $badgeField = null): HtmlString
     {
         $status = self::lineStatus($page, $row, $text, $original, $parentDeleted);
         if ($status === null || ($status === 'added' && $rubricAdded)) {
@@ -452,6 +457,7 @@ final class PrototypeRevisions
             'text' => $text,
             'original' => $original,
             'parentDeleted' => $parentDeleted,
+            'tooltip' => $status === 'deleted' && $parentDeleted ? null : self::badgeTooltip($page, $row, $status, $badgeField),
         ])->render());
     }
 }

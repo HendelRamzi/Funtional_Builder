@@ -6,7 +6,7 @@
             {{ $title }}
         @endif
     </span>
-    <x-filament::badge :color="$status === 'deleted' ? 'danger' : 'success'" size="sm">
+    <x-filament::badge :color="$status === 'deleted' ? 'danger' : 'success'" size="sm" :tooltip="$tooltip ?? null" :tabindex="filled($tooltip ?? null) ? 0 : null">
         {{ $status === 'deleted' ? (($equipment ?? false) ? 'Supprimé' : 'Supprimée') : 'Ajouté' }}
     </x-filament::badge>
 </span>
