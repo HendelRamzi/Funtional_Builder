@@ -2,24 +2,32 @@
 
 namespace App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages;
 
+use App\Modules\AccessControl\Application\AccessScope;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\ReadFunctionalDocx;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
+use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -52,6 +60,17 @@ class ListFunctionalDocuments extends ListRecords
     #[Locked]
     public string $wordImportTemplate = '';
 
+    #[Locked]
+    public ?string $wordImportKey = null;
+
+    #[Locked]
+    public string $wordImportTitle = '';
+
+    #[Locked]
+    public array $wordImportErrors = [];
+
+    protected ?array $wordImportMissingTypes = null;
+
     protected function getHeaderActions(): array
     {
         return [
@@ -79,43 +98,158 @@ class ListFunctionalDocuments extends ListRecords
         return Action::make('wordImportPreview')
             ->authorize(fn (): bool => FunctionalDocumentResource::canCreate() && $this->wordImportJson !== '')
             ->modalHeading('Vérifier l’import Word')
+            ->modalIcon(Heroicon::OutlinedDocumentText)
             ->modalWidth(Width::SevenExtraLarge)
             ->modalContent(fn (): View => view('filament.pages.partials.word-import-preview', [
-                'json' => $this->wordImportJson,
-                'warnings' => $this->wordImportWarnings,
                 'lines' => $this->wordImportLines,
                 'sources' => $this->wordImportSources,
-                'sections' => json_decode($this->wordImportJson, true, flags: JSON_THROW_ON_ERROR)['sections'],
+                'sections' => $this->wordImportState()['sections'],
                 'sectionLabels' => DocumentSectionType::options(),
                 'rubricDefinitions' => Rubric::query()->get(['id', 'label', 'definition'])->keyBy('id'),
                 'selectedSource' => (int) (data_get($this->mountedActions, '0.data.source_line') ?? -1),
-                'template' => $this->wordImportTemplate,
+                'selectedTarget' => $this->selectedWordImportTarget(),
                 'targets' => $this->wordImportTargets,
             ]))
             ->schema(fn (): array => $this->wordImportTargets === [] ? [] : [
-                Select::make('source_line')->label('Titre ou bloc Word à associer')
-                    ->options($this->wordImportSourceOptions(...))->searchable()->live()->required()
-                    ->afterStateUpdated(function (Set $set): void {
-                        $set('destination', null);
-                        $set('remember', false);
-                    }),
-                Select::make('destination')->label('Destination dans le formulaire')
-                    ->options(fn (Get $get): array => $this->wordImportDestinationOptions($get('source_line')))
-                    ->searchable()->live()->required(),
-                Toggle::make('remember')->label('Mémoriser ce titre comme alias')
-                    ->helperText('Cet alias sera réutilisé dans la même section et pour ce modèle Word.')
-                    ->visible(fn (Get $get): bool => $this->wordImportTemplate !== ''
-                        && ($this->wordImportTargets[$get('source_line') ?? -1]['kind'] ?? null) === 'rubric'
-                        && $get('destination') !== null && $get('destination') !== 'auto'),
+                Group::make([
+                    Select::make('source_line')->label('Titre ou bloc Word à associer')
+                        ->options($this->wordImportSourceOptions(...))->searchable()->live()->required()
+                        ->afterStateUpdated(function (Set $set): void {
+                            $set('destination', null);
+                            $set('remember', false);
+                        }),
+                    Select::make('destination')->label('Destination dans le formulaire')
+                        ->options(fn (Get $get): array => $this->wordImportDestinationOptions($get('source_line')))
+                        ->searchable()->live()->required(),
+                    Toggle::make('remember')->label('Mémoriser ce titre comme alias')
+                        ->helperText('Cet alias sera réutilisé dans la même section et pour ce modèle Word.')
+                        ->visible(fn (Get $get): bool => $this->wordImportTemplate !== ''
+                            && ($this->wordImportTargets[$get('source_line') ?? -1]['kind'] ?? null) === 'rubric'
+                            && $get('destination') !== null && $get('destination') !== 'auto')->columnSpanFull(),
+                ])->columns(['md' => 2]),
             ])
-            ->modalSubmitAction(fn (Action $action): Action|false => $this->wordImportTargets === [] ? false : $action)
+            ->modalSubmitAction(fn (Action $action): Action|false => $this->wordImportTargets === [] ? false : $action->color('gray')->outlined())
+            ->extraModalFooterActions([
+                Action::make('validateWordImport')->label('Valider')->color('primary')
+                    ->action(function (): void {
+                        $this->wordImportErrors = [];
+                        $this->replaceMountedAction('wordImportCreate');
+                    }),
+            ])
+            ->modalFooterActionsAlignment(Alignment::End)
+            ->modalFooterActions(fn (Action $action): array => array_filter([
+                ...$action->getExtraModalFooterActions(), $action->getModalSubmitAction(), $action->getModalCancelAction(),
+            ]))
             ->modalSubmitActionLabel('Appliquer la correspondance')
             ->modalCancelActionLabel('Fermer')
             ->action(function (array $data, Action $action): void {
                 $this->correctWordImportLine($data);
-                $this->getMountedActionSchema()?->fill();
+                $this->getMountedActionSchema()?->fill($data['destination'] === 'auto' ? [] : [
+                    'source_line' => $data['source_line'], 'destination' => $data['destination'],
+                ]);
                 $action->halt();
             });
+    }
+
+    public function wordImportCreateAction(): Action
+    {
+        return Action::make('wordImportCreate')
+            ->authorize(fn (): bool => FunctionalDocumentResource::canCreate() && $this->wordImportKey !== null)
+            ->modalHeading('Créer le fonctionnel importé')
+            ->modalSubmitActionLabel('Créer le fonctionnel')
+            ->extraModalFooterActions([
+                Action::make('backToWordReview')->label('Retour à l’aperçu')->color('gray')
+                    ->action(fn () => $this->replaceMountedAction('wordImportPreview')),
+            ])
+            ->fillForm(fn (): array => ['title' => $this->wordImportTitle])
+            ->modalContent(fn (): View => view('filament.pages.partials.word-import-errors', ['errors' => $this->wordImportErrors]))
+            ->schema(fn (): array => [
+                Group::make([
+                    Select::make('project_id')->label('Projet')->required()->searchable()
+                        ->options(fn (): array => $this->wordImportProjectOptions()),
+                    TextInput::make('title')->label('Nom du fonctionnel')->required()->trim()->maxLength(255),
+                ])->columns(['md' => 2]),
+                ...$this->wordImportTypeFields(),
+                Checkbox::make('accept_omissions')->label('Créer le brouillon avec le contenu affiché dans l’arbre.')
+                    ->helperText('Les passages qui n’ont pas pu être associés resteront hors du brouillon.')
+                    ->visible($this->wordImportHasOmissions(...))->accepted($this->wordImportHasOmissions(...)),
+            ])
+            ->action(function (array $data, Action $action): void {
+                $this->wordImportErrors = [];
+                if ($this->wordImportHasOmissions() && ! ($data['accept_omissions'] ?? false)) {
+                    throw ValidationException::withMessages([
+                        $this->getMountedActionSchema()->getStatePath().'.accept_omissions' => 'Confirmez le contenu à importer.',
+                    ]);
+                }
+
+                try {
+                    $document = app(ImportFunctionalDocument::class)->handle(
+                        auth()->user(), (int) $data['project_id'], $data['title'],
+                        $this->wordImportKey, $this->wordImportState(), $data['types'] ?? [],
+                    );
+                } catch (ValidationException $exception) {
+                    $this->wordImportErrors = array_merge(...array_values($exception->errors()));
+                    $action->halt();
+                }
+
+                Notification::make()->title('Fonctionnel importé')->success()->send();
+                $this->redirect(FunctionalDocumentResource::getUrl('compose', ['record' => $document]));
+            });
+    }
+
+    private function wordImportProjectOptions(): array
+    {
+        $user = auth()->user();
+
+        return app(AccessScope::class)->projects(Project::query(), $user)
+            ->when(! $user->isSuperAdmin(), fn (Builder $query): Builder => $query->where('project_manager_id', $user->id))
+            ->orderBy('name')->get(['id', 'name', 'code'])
+            ->mapWithKeys(fn (Project $project): array => [$project->id => $project->name.' · '.$project->code])->all();
+    }
+
+    private function wordImportTypeFields(): array
+    {
+        $this->wordImportMissingTypes ??= app(ImportFunctionalDocument::class)->missingTypes($this->wordImportState());
+        $fields = [];
+        foreach ($this->wordImportMissingTypes as $id => $entry) {
+            $fields[] = Select::make('types.'.$id)->label('Type d’équipement · '.$entry['tag'])
+                ->options($entry['options'])->searchable()->required()
+                ->helperText($entry['options'] === [] ? 'Aucun type compatible dans le catalogue.' : null);
+        }
+
+        return $fields;
+    }
+
+    private function wordImportState(): array
+    {
+        return json_decode($this->wordImportJson, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function wordImportHasOmissions(): bool
+    {
+        foreach ($this->wordImportWarnings as $warning) {
+            if (! str_ends_with($warning, '— Type d’équipement à confirmer.')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function selectedWordImportTarget(): ?array
+    {
+        $data = $this->mountedActions[0]['data'] ?? [];
+        $target = $this->wordImportTargets[$data['source_line'] ?? -1] ?? null;
+        $destination = $data['destination'] ?? null;
+        if ($target === null || ! isset($target['options'][$destination])) {
+            return null;
+        }
+
+        return [
+            'section' => $target['section'], 'tag' => $target['tag'],
+            'rubric' => $target['kind'] === 'rubric' ? (int) $destination : $target['rubric'],
+            'group' => $target['kind'] === 'group' ? $destination : null,
+        ];
     }
 
     private function wordImportSourceOptions(): array
@@ -196,6 +330,7 @@ class ListFunctionalDocuments extends ListRecords
         }
 
         $this->wordImportJson = $json;
+        $this->wordImportMissingTypes = null;
         $this->wordImportSources = $result['sources'];
         $this->wordImportTargets = array_filter($result['targets'], fn (array $target): bool => $target['options'] !== []);
         $this->wordImportWarnings = array_slice($result['warnings'], 0, 100);
@@ -207,6 +342,8 @@ class ListFunctionalDocuments extends ListRecords
     private function previewWordImport(mixed $upload, string $template): void
     {
         $this->wordImportJson = '';
+        $this->wordImportKey = null;
+        $this->wordImportErrors = [];
         $this->wordImportLines = $this->wordImportCorrections = $this->wordImportWarnings = [];
         $this->wordImportTemplate = trim($template);
         $file = tmpfile();
@@ -232,6 +369,8 @@ class ListFunctionalDocuments extends ListRecords
                 $lines, aliases: app(WordImportRubricAliases::class)->forTemplate(auth()->id(), $this->wordImportTemplate),
             ));
             $this->wordImportLines = $lines;
+            $this->wordImportTitle = Str::limit(pathinfo($upload->getClientOriginalName(), PATHINFO_FILENAME), 255, '');
+            $this->wordImportKey = (string) Str::uuid();
         } catch (UnexpectedValueException $exception) {
             $path = $this->getMountedActionSchema()?->getStatePath();
 

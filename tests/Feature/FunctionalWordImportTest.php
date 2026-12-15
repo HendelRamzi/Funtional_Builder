@@ -5,16 +5,24 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\ContentConfiguration\Application\SaveRubric;
+use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ListFunctionalDocuments;
+use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Database\Seeders\ContentConfigurationSeeder;
 use Filament\Facades\Filament;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\Testing\File;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Writer\Word2007;
@@ -25,7 +33,7 @@ class FunctionalWordImportTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    public function test_a_word_document_is_previewed_as_the_actual_form_state_without_creating_records(): void
+    public function test_a_word_preview_becomes_a_real_document_only_after_validation(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $this->actingAs($admin = User::factory()->superAdmin()->create());
@@ -77,24 +85,53 @@ class FunctionalWordImportTest extends TestCase
             $this->assertSame(20.0, $alarmBlock['alarms'][0]['delay']);
 
             $upload = (new File('fonctionnel.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-            Livewire::test(ListFunctionalDocuments::class)
+            $page = Livewire::test(ListFunctionalDocuments::class)
                 ->callAction('importWord', data: ['document' => $upload])
                 ->assertHasNoErrors()
                 ->assertActionMounted('wordImportPreview')
                 ->assertMountedActionModalSee('XV-101')
-                ->assertMountedActionModalSee('État du formulaire');
+                ->assertMountedActionModalSee('Texte Word')
+                ->assertMountedActionModalSee('Arbre de l’import')
+                ->assertMountedActionModalDontSee('JSON du formulaire')
+                ->assertMountedActionModalDontSee('Éléments à vérifier');
             $this->assertDatabaseCount('functional_documents', 0);
             $this->assertDatabaseCount('document_revisions', 0);
 
-            $revision = DocumentRevision::factory()->create();
-            $this->assertSame('XV-101', app(RevisionContent::class)->fromForm($revision, $state, [], $admin)->sections[0]['equipments'][0]['tag']);
+            $project = Project::factory()->create();
+            $key = $page->get('wordImportKey');
+            $page->call('mountAction', 'validateWordImport')
+                ->assertActionMounted('wordImportCreate')
+                ->assertMountedActionModalSee('Créer le fonctionnel importé')
+                ->call('mountAction', 'backToWordReview')->assertActionMounted('wordImportPreview')
+                ->call('mountAction', 'validateWordImport')->assertActionMounted('wordImportCreate')
+                ->assertSet('mountedActions.0.data.title', 'fonctionnel')
+                ->fillForm(['project_id' => $project->id, 'title' => 'Vannes atelier'])
+                ->callMountedAction()->assertHasNoErrors();
+
+            $document = FunctionalDocument::sole();
+            $page->assertRedirect(FunctionalDocumentResource::getUrl('compose', ['record' => $document]));
+            $this->assertSame($project->id, $document->project_id);
+            $this->assertSame('Vannes atelier', $document->title);
+            $this->assertSame($admin->id, $document->created_by);
+            $revision = DocumentRevision::sole();
+            $this->assertSame('draft', $revision->status);
+            $saved = app(RevisionContent::class)->read($revision)->sections[0]['equipments'][0];
+            $this->assertSame('XV-101', $saved['tag']);
+            $this->assertCount(2, $saved['rubrics']);
+
+            $same = app(ImportFunctionalDocument::class)->handle($admin, $project->id, 'Vannes atelier', $key, $state, []);
+            $this->assertTrue($same->is($document));
+            $this->assertDatabaseCount('functional_documents', 1);
+            $this->assertDatabaseCount('document_revisions', 1);
         } finally {
             fclose($file);
         }
     }
 
-    public function test_ambiguous_types_are_reported_instead_of_assigned(): void
+    public function test_ambiguous_types_are_selected_and_excluded_content_requires_confirmation(): void
     {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->superAdmin()->create());
         foreach (['VANNE-A', 'VANNE-B'] as $code) {
             app(SaveEquipment::class)->handle([
                 'code' => $code, 'label' => $code, 'section_code' => 'valve', 'rubric_selection' => [],
@@ -121,6 +158,22 @@ class FunctionalWordImportTest extends TestCase
             $this->assertCount(1, $result['state']['sections'][0]['data']['equipments']);
             $this->assertContains('Valves / XV-200 — Type d’équipement à confirmer.', $result['warnings']);
             $this->assertContains('Section non reconnue « Instrumentation hors catalogue ».', $result['warnings']);
+            $project = Project::factory()->create();
+            $upload = (new File('selection.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            $page = Livewire::test(ListFunctionalDocuments::class)->callAction('importWord', data: ['document' => $upload]);
+            $state = json_decode($page->get('wordImportJson'), true, flags: JSON_THROW_ON_ERROR);
+            $equipmentId = $state['sections'][0]['data']['equipments'][0]['_tracking_id'];
+            $type = Equipment::where('code', 'VANNE-B')->firstOrFail();
+            $page->call('mountAction', 'validateWordImport')
+                ->assertMountedActionModalSee('Type d’équipement · XV-200')
+                ->fillForm(['project_id' => $project->id, 'title' => 'Vanne sélectionnée', 'types' => [$equipmentId => $type->id]])
+                ->callMountedAction()->assertHasActionErrors(['accept_omissions']);
+            $this->assertDatabaseCount('functional_documents', 0);
+
+            $page->fillForm(['accept_omissions' => true])->callMountedAction()->assertHasNoErrors();
+            $saved = app(RevisionContent::class)->read(DocumentRevision::sole())->sections[0]['equipments'][0];
+            $this->assertSame((string) $type->id, $saved['source_key']);
+
         } finally {
             fclose($file);
         }
@@ -167,7 +220,9 @@ class FunctionalWordImportTest extends TestCase
                 ->callAction('importWord', data: ['document' => $upload, 'template' => 'Modèle automate'])
                 ->assertHasNoErrors()
                 ->assertActionMounted('wordImportPreview')
-                ->assertMountedActionModalSee('Rubrique inconnue ou indisponible');
+                ->assertMountedActionModalSee('Enclavamiento — Ligne nord')
+                ->assertMountedActionModalDontSee('Éléments à vérifier');
+            $this->assertStringContainsString('Rubrique inconnue ou indisponible', implode(' ', $page->get('wordImportWarnings')));
             $before = json_decode($page->get('wordImportJson'), true, flags: JSON_THROW_ON_ERROR);
             $equipments = $before['sections'][0]['data']['equipments'];
             $this->assertSame(['XV-101'], array_column($equipments, 'tag'));
@@ -264,6 +319,41 @@ class FunctionalWordImportTest extends TestCase
         } finally {
             fclose($file);
         }
+    }
+
+    public function test_an_incompatible_type_rolls_back_the_document_and_first_revision(): void
+    {
+        $manager = User::factory()->projectManager()->create();
+        $project = Project::factory()->create(['project_manager_id' => $manager->id]);
+        $motor = app(SaveEquipment::class)->handle([
+            'code' => 'MOTEUR', 'label' => 'Moteur', 'section_code' => 'motor', 'rubric_selection' => [],
+        ]);
+        $state = ['sections' => [[
+            'type' => 'valve',
+            'data' => ['_tracking_id' => (string) Str::uuid(), 'equipments' => [[
+                '_tracking_id' => (string) Str::uuid(), 'equipment_type_id' => $motor->id, 'tag' => 'XV-100', 'rubrics' => [],
+            ]]],
+        ]]];
+
+        try {
+            app(ImportFunctionalDocument::class)->handle($manager, $project->id, 'Import invalide', (string) Str::uuid(), $state, []);
+            $this->fail('Le type incompatible doit être refusé.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('Type incompatible', $exception->getMessage());
+        }
+
+        $this->assertDatabaseCount('functional_documents', 0);
+        $this->assertDatabaseCount('document_revisions', 0);
+    }
+
+    public function test_import_requires_permission_to_create_in_the_selected_project(): void
+    {
+        $manager = User::factory()->projectManager()->create();
+        $project = Project::factory()->create(['project_manager_id' => User::factory()->projectManager()->create()->id]);
+
+        $this->expectException(AuthorizationException::class);
+
+        app(ImportFunctionalDocument::class)->handle($manager, $project->id, 'Projet non affecté', (string) Str::uuid(), ['sections' => []], []);
     }
 
     public function test_invalid_archives_are_rejected(): void

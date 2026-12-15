@@ -176,18 +176,18 @@ final class PreviewFunctionalWordImport
                 }
                 $sources[$index] = 'ambiguous';
                 $warnings[] = $location.' — Rubrique inconnue ou indisponible « '.$rubric['title'].' ».';
-                $targets[$index] = $this->rubricTarget($allowed, $section, $rubric['title']);
+                $targets[$index] = $this->rubricTarget($allowed, $section, $row['tag'], $rubric['title']);
 
                 continue;
             }
             if (isset($corrections[$index])) {
                 $sources[$index] = 'corrected';
-                $targets[$index] = $this->rubricTarget($allowed, $section, $rubric['title']);
+                $targets[$index] = $this->rubricTarget($allowed, $section, $row['tag'], $rubric['title']);
             }
             if (isset($rubrics[$id])) {
                 $warnings[] = $location.' — Rubrique en double « '.$rubric['title'].' ».';
                 $sources[$index] = 'ambiguous';
-                $targets[$index] = $this->rubricTarget(array_diff_key($allowed, $rubrics), $section, $rubric['title']);
+                $targets[$index] = $this->rubricTarget(array_diff_key($allowed, $rubrics), $section, $row['tag'], $rubric['title']);
 
                 continue;
             }
@@ -196,7 +196,7 @@ final class PreviewFunctionalWordImport
             $review = $this->content->review($definition['groups'], $rubric['lines'], $corrections);
             $sources = array_replace($sources, $review['sources']);
             foreach ($review['targets'] as $line => $options) {
-                $targets[$line] = ['kind' => 'group', 'options' => $options];
+                $targets[$line] = ['kind' => 'group', 'options' => $options, 'section' => $section, 'tag' => $row['tag'], 'rubric' => $id];
             }
             foreach ($review['warnings'] as $warning) {
                 $warnings[] = $location.' / '.$definition['label'].' — '.$warning;
@@ -215,9 +215,9 @@ final class PreviewFunctionalWordImport
         ];
     }
 
-    private function rubricTarget(array $allowed, string $section, string $title): array
+    private function rubricTarget(array $allowed, string $section, string $tag, string $title): array
     {
-        return ['kind' => 'rubric', 'options' => array_column($allowed, 'label', 'id'), 'section' => $section, 'title' => $title];
+        return ['kind' => 'rubric', 'options' => array_column($allowed, 'label', 'id'), 'section' => $section, 'tag' => $tag, 'title' => $title];
     }
 
     private function rubricId(string $title, array $titles, array $allowed, array $aliases, ?string $manual): ?int

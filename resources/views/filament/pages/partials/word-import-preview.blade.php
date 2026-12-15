@@ -1,63 +1,130 @@
-<div style="display: grid; gap: 1rem;">
-    @php
-        $labels = [
-            'section' => 'Section', 'equipment' => 'Équipement', 'rubric' => 'Rubrique', 'content' => 'Contenu',
-            'group' => 'Groupe', 'corrected' => 'Associé', 'learned' => 'Règle appliquée', 'ambiguous' => 'À vérifier',
-            'metadata' => 'Information', 'description' => 'Description', 'ignored' => 'Non reconnue',
-        ];
-    @endphp
-    @if (filled($template))
-        <p>Modèle Word <strong>{{ $template }}</strong></p>
-    @endif
-    <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
-        <div style="flex: 1 1 22rem; min-width: 0;">
-            <x-filament::section heading="Texte Word" compact>
-                @if ($targets !== [])
-                    <p style="margin-block-end: .5rem;">Sélectionnez un titre ou un bloc signalé pour choisir sa destination.</p>
-                @endif
-                <ol aria-label="Lignes du document Word" style="max-height: 45vh; overflow: auto; display: grid; gap: .4rem;">
-                    @foreach ($lines as $index => $line)
-                        @php
-                            $kind = $sources[$index] ?? 'ignored';
-                        @endphp
-                        <li wire:key="word-import-line-{{ $index }}" style="display: flex; gap: .5rem; align-items: baseline; overflow-wrap: anywhere; font-weight: {{ $index === $selectedSource ? 600 : 400 }};">
-                            <span aria-label="Ligne {{ $index + 1 }}">{{ $index + 1 }}.</span>
-                            <span style="padding-inline-start: {{ min($line['depth'] ?? 0, 5) * .5 }}rem;">
-                                @if (isset($targets[$index]))
-                                    <button type="button" wire:click="selectWordImportLine({{ $index }})" style="text-align: start; text-decoration: underline;">{{ $line['text'] !== '' ? $line['text'] : 'Titre Word vide' }}</button>
-                                @else
-                                    {{ $line['text'] !== '' ? $line['text'] : 'Titre Word vide' }}
-                                @endif
-                                <x-filament::badge size="sm" :color="in_array($kind, ['ambiguous', 'ignored'], true) ? 'warning' : 'gray'">
-                                    {{ $labels[$kind] }}
-                                </x-filament::badge>
-                            </span>
-                        </li>
-                    @endforeach
-                </ol>
-            </x-filament::section>
-        </div>
+<div class="word-review">
+    <style>
+        .word-review {
+            --wr-surface: var(--gray-50);
+            --wr-header: white;
+            --wr-border: var(--gray-200);
+            --wr-muted: var(--gray-500);
+            --wr-ink: var(--gray-900);
+            --wr-accent: var(--primary-500);
+            --wr-selection: color-mix(in srgb, var(--wr-accent) 15%, transparent);
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+            gap: 1rem;
+            color: var(--wr-ink);
+        }
 
-        <div style="flex: 1 1 22rem; min-width: 0;">
-            <x-filament::section heading="Arbre de l’import" compact>
-                <div style="max-height: 45vh; overflow: auto; overflow-wrap: anywhere;">
-                    @forelse ($sections as $section)
-                        <details open style="margin-block-end: .5rem;">
-                            <summary>{{ $sectionLabels[$section['type']] ?? $section['type'] }}</summary>
-                            <div style="padding-inline-start: 1rem;">
-                                @foreach ($section['data']['equipments'] as $equipment)
-                                    <details open>
-                                        <summary>{{ $equipment['tag'] }} @if (filled($equipment['description'])) — {{ $equipment['description'] }} @endif</summary>
-                                        <div style="padding-inline-start: 1rem;">
-                                            @foreach ($equipment['rubrics'] as $rubric)
-                                                @php
-                                                    $definition = $rubricDefinitions->get($rubric['data']['rubric_id']);
-                                                    $groups = array_column($definition?->definition['groups'] ?? [], 'label', 'key');
-                                                @endphp
-                                                <details open>
-                                                    <summary>{{ $definition?->label ?? $rubric['type'] }}</summary>
-                                                    <div style="padding-inline-start: 1rem;">
-                                                        @foreach ($rubric['data']['content'] as $group => $blocks)
+        .dark .word-review {
+            --wr-surface: var(--gray-900);
+            --wr-header: var(--gray-800);
+            --wr-border: var(--gray-700);
+            --wr-muted: var(--gray-400);
+            --wr-ink: var(--gray-100);
+            --wr-selection: color-mix(in srgb, var(--wr-accent) 20%, transparent);
+        }
+
+        .word-review-panel {
+            min-width: 0;
+            overflow: hidden;
+            border: 1px solid var(--wr-border);
+            border-radius: .875rem;
+            background: var(--wr-surface);
+        }
+
+        .word-review-heading {
+            display: flex;
+            align-items: center;
+            gap: .625rem;
+            padding: .875rem 1rem;
+            border-bottom: 1px solid var(--wr-border);
+            background: var(--wr-header);
+            font-weight: 600;
+        }
+
+        .word-review-heading .fi-icon, .word-review-tree .fi-icon { width: 1.125rem; height: 1.125rem; flex: none; }
+        .word-review-scroll { max-height: 46vh; min-height: 14rem; overflow: auto; padding: .5rem; scrollbar-gutter: stable; }
+        .word-review-lines { list-style: none; padding: 0; margin: 0; }
+        .word-review-line { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: baseline; border-inline-start: 3px solid transparent; border-radius: .375rem; }
+        .word-review-line[data-selected], .word-review-node[data-selected] { background: var(--wr-selection); }
+        .word-review-line[data-selected] { border-inline-start-color: var(--wr-accent); }
+        .word-review-number { padding-inline-start: .5rem; color: var(--wr-muted); font: .75rem ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+        .word-review-text { padding: .45rem .5rem; padding-inline-start: calc(.5rem + var(--wr-indent) * .55rem); overflow-wrap: anywhere; }
+        .word-review-original { white-space: pre-line; }
+        .word-review-text[data-structure] { font-weight: 550; }
+        .word-review-pick { display: block; width: 100%; text-align: start; border-radius: .25rem; cursor: pointer; }
+        .word-review-pick:hover { text-decoration: underline; text-underline-offset: .2em; }
+        .word-review-pick:focus-visible { outline: 2px solid var(--wr-accent); outline-offset: 3px; }
+        .word-review-tree { padding: .25rem .4rem; overflow-wrap: anywhere; font-size: .875rem; }
+        .word-review-node { display: flex; align-items: baseline; gap: .45rem; border-radius: .375rem; padding: .35rem .45rem; font-weight: 550; cursor: pointer; list-style: none; }
+        .word-review-node::-webkit-details-marker { display: none; }
+        .word-review-node .fi-icon { transform: translateY(.15rem); color: var(--wr-muted); }
+        .word-review-tree details[open] > .word-review-node .fi-icon { rotate: 90deg; }
+        .word-review-children { margin-inline-start: .95rem; padding-inline-start: .65rem; border-inline-start: 1px solid var(--wr-border); }
+        .word-review-content { padding: .25rem .45rem; color: var(--wr-muted); }
+        .word-review-content[data-selected] { color: var(--wr-ink); background: var(--wr-selection); border-radius: .375rem; }
+    </style>
+    <section class="word-review-panel" aria-label="Texte Word">
+        <h3 class="word-review-heading"><x-filament::icon icon="heroicon-o-document" aria-hidden="true" />Texte Word</h3>
+        <div class="word-review-scroll">
+            <ol class="word-review-lines">
+                @foreach ($lines as $index => $line)
+                    @php
+                        $kind = $sources[$index] ?? 'ignored';
+                        $indent = match ($kind) {
+                            'section' => 0,
+                            'equipment' => 1,
+                            'rubric', 'corrected' => 2,
+                            default => 3 + min($line['depth'] ?? 0, 4),
+                        };
+                    @endphp
+                    <li wire:key="word-import-line-{{ $index }}" class="word-review-line" @if ($index === $selectedSource) data-selected @endif>
+                        <span class="word-review-number" aria-hidden="true">{{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }}</span>
+                        <div class="word-review-text" style="--wr-indent: {{ $indent }}" @if ($line['heading'] !== null) data-structure @endif>
+                            @if (isset($targets[$index]))
+                                <button type="button" class="word-review-pick word-review-original" wire:click="selectWordImportLine({{ $index }})" @if ($index === $selectedSource) aria-current="true" @endif>
+                                    {{ $line['text'] ?: 'Titre Word vide' }}
+                                </button>
+                            @else
+                                {{ $line['text'] ?: 'Titre Word vide' }}
+                            @endif
+                        </div>
+                    </li>
+                @endforeach
+            </ol>
+        </div>
+    </section>
+
+    <section class="word-review-panel" aria-label="Arbre de l’import">
+        <h3 class="word-review-heading"><x-filament::icon icon="heroicon-o-queue-list" aria-hidden="true" />Arbre de l’import</h3>
+        <div class="word-review-scroll">
+            <div class="word-review-tree">
+                @forelse ($sections as $section)
+                    <details open>
+                        <summary class="word-review-node"><x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />{{ $sectionLabels[$section['type']] ?? $section['type'] }}</summary>
+                        <div class="word-review-children">
+                            @foreach ($section['data']['equipments'] as $equipment)
+                                <details open>
+                                    <summary class="word-review-node">
+                                        <x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />
+                                        <span>{{ $equipment['tag'] }}{{ filled($equipment['description']) ? ' · '.$equipment['description'] : '' }}</span>
+                                    </summary>
+                                    <div class="word-review-children">
+                                        @foreach ($equipment['rubrics'] as $rubric)
+                                            @php
+                                                $rubricId = $rubric['data']['rubric_id'];
+                                                $definition = $rubricDefinitions->get($rubricId);
+                                                $groups = array_column($definition?->definition['groups'] ?? [], 'label', 'key');
+                                                $isTarget = $selectedTarget !== null && $selectedTarget['section'] === $section['type']
+                                                    && $selectedTarget['tag'] === $equipment['tag'] && $selectedTarget['rubric'] === (int) $rubricId;
+                                            @endphp
+                                            <details open>
+                                                <summary class="word-review-node" @if ($isTarget && $selectedTarget['group'] === null) data-selected @endif>
+                                                    <x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />
+                                                    {{ $definition?->label ?? $rubric['type'] }}
+                                                </summary>
+                                                <div class="word-review-children">
+                                                    @foreach ($rubric['data']['content'] as $group => $blocks)
+                                                        <div class="word-review-content" @if ($isTarget && $selectedTarget['group'] === $group) data-selected @endif>
                                                             @if (filled($groups[$group] ?? null))
                                                                 <p>{{ $groups[$group] }}</p>
                                                             @endif
@@ -71,35 +138,20 @@
                                                                     @include('filament.pages.partials.word-import-tree-items', ['items' => $block['data']['items'] ?? $block['data']['alarms'] ?? []])
                                                                 @endif
                                                             @endforeach
-                                                        @endforeach
-                                                    </div>
-                                                </details>
-                                            @endforeach
-                                        </div>
-                                    </details>
-                                @endforeach
-                            </div>
-                        </details>
-                    @empty
-                        <p>Aucune section reconnue.</p>
-                    @endforelse
-                </div>
-            </x-filament::section>
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            </details>
+                                        @endforeach
+                                    </div>
+                                </details>
+                            @endforeach
+                        </div>
+                    </details>
+                @empty
+                    <p class="word-review-content">Aucune section reconnue.</p>
+                @endforelse
+            </div>
         </div>
-    </div>
-
-    @if ($warnings !== [])
-        <x-filament::section heading="Éléments à vérifier" compact>
-            <ul style="max-height: 12rem; overflow: auto; padding-inline-start: 1.25rem; list-style: disc;">
-                @foreach ($warnings as $warning)
-                    <li>{{ $warning }}</li>
-                @endforeach
-            </ul>
-        </x-filament::section>
-    @endif
-
-    <details>
-        <summary>État du formulaire (JSON)</summary>
-        <pre tabindex="0" aria-label="JSON du formulaire" style="max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;">{{ $json }}</pre>
-    </details>
+    </section>
 </div>
