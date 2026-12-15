@@ -2,7 +2,7 @@
     @php
         $labels = [
             'section' => 'Section', 'equipment' => 'Équipement', 'rubric' => 'Rubrique', 'content' => 'Contenu',
-            'group' => 'Groupe', 'corrected' => 'Reclassée', 'learned' => 'Règle appliquée', 'ambiguous' => 'À vérifier',
+            'group' => 'Groupe', 'corrected' => 'Associé', 'learned' => 'Règle appliquée', 'ambiguous' => 'À vérifier',
             'metadata' => 'Information', 'description' => 'Description', 'ignored' => 'Non reconnue',
         ];
     @endphp
@@ -12,8 +12,8 @@
     <div style="display: flex; flex-wrap: wrap; gap: 1rem;">
         <div style="flex: 1 1 22rem; min-width: 0;">
             <x-filament::section heading="Texte Word" compact>
-                @if ($canCorrect)
-                    <p style="margin-block-end: .5rem;">Sélectionnez une ligne pour la reclasser.</p>
+                @if ($targets !== [])
+                    <p style="margin-block-end: .5rem;">Sélectionnez un titre ou un bloc signalé pour choisir sa destination.</p>
                 @endif
                 <ol aria-label="Lignes du document Word" style="max-height: 45vh; overflow: auto; display: grid; gap: .4rem;">
                     @foreach ($lines as $index => $line)
@@ -23,10 +23,10 @@
                         <li wire:key="word-import-line-{{ $index }}" style="display: flex; gap: .5rem; align-items: baseline; overflow-wrap: anywhere; font-weight: {{ $index === $selectedSource ? 600 : 400 }};">
                             <span aria-label="Ligne {{ $index + 1 }}">{{ $index + 1 }}.</span>
                             <span style="padding-inline-start: {{ min($line['depth'] ?? 0, 5) * .5 }}rem;">
-                                @if ($canCorrect && ! in_array($kind, ['section', 'rubric', 'metadata', 'group'], true))
-                                    <button type="button" wire:click="selectWordImportLine({{ $index }})" style="text-align: start; text-decoration: underline;">{{ $line['text'] }}</button>
+                                @if (isset($targets[$index]))
+                                    <button type="button" wire:click="selectWordImportLine({{ $index }})" style="text-align: start; text-decoration: underline;">{{ $line['text'] !== '' ? $line['text'] : 'Titre Word vide' }}</button>
                                 @else
-                                    {{ $line['text'] }}
+                                    {{ $line['text'] !== '' ? $line['text'] : 'Titre Word vide' }}
                                 @endif
                                 <x-filament::badge size="sm" :color="in_array($kind, ['ambiguous', 'ignored'], true) ? 'warning' : 'gray'">
                                     {{ $labels[$kind] }}

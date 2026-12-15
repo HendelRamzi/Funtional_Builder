@@ -7,47 +7,79 @@ use Illuminate\Support\Str;
 /** Produit les blocs attendus par le formulaire à partir des groupes reconnus. */
 final class WordRubricContent
 {
-    public function build(array $groups, array $lines, array &$warnings): array
+    public function review(array $groups, array $lines, array $corrections): array
     {
-        $content = [];
-        $group = count($groups) === 1 ? $groups[0] : null;
         $matches = self::groupHeadings($groups);
+        $definitions = array_column($groups, null, 'key');
+        $content = $targets = $sources = $warnings = [];
 
-        foreach ($lines as $line) {
-            if (isset($line['forced_group'])) {
-                $content[$line['forced_group']][] = $line;
+        foreach ($this->splitBlocks($lines, $matches, $sources) as $block) {
+            $index = $block['lines'][0]['index'];
+            $nested = max(array_column($block['lines'], 'depth')) > 0;
+            $compatible = array_filter($definitions, function (array $group) use ($block, $nested): bool {
+                $type = $group['allowed_blocks'][0];
+
+                return $block['kind'] === 'paragraph' ? $type === 'paragraph'
+                    : ($nested ? $type === 'nested_list' : in_array($type, ['nested_list', 'bullet_list'], true));
+            });
+            $namedGroup = $block['title'] === null ? null : ($matches[$block['title']]['key'] ?? null);
+            $automatic = $namedGroup !== null ? (isset($compatible[$namedGroup]) ? $namedGroup : null)
+                : (count($compatible) === 1 ? array_key_first($compatible) : null);
+            $key = $corrections[$index] ?? $automatic;
+            if ($key !== null && ! isset($compatible[$key])) {
+                throw new \InvalidArgumentException('Le groupe ne correspond pas au type du bloc Word.');
+            }
+            if ($automatic === null || isset($corrections[$index])) {
+                $targets[$index] = array_map(fn (array $group): string => $group['label'] ?? $group['key'], $compatible);
+            }
+            foreach ($block['lines'] as $line) {
+                $sources[$line['index']] = $key === null ? 'ambiguous' : (isset($corrections[$index]) ? 'corrected' : 'content');
+            }
+            if ($key === null) {
+                $warnings[] = 'Bloc sans groupe compatible identifié « '.Str::limit($block['lines'][0]['text'], 140).' ».';
 
                 continue;
             }
-            [$label, $inline] = array_pad(explode(':', $line['text'], 2), 2, null);
-            $key = self::label($label);
-            $heading = $matches[$key] ?? $matches[preg_replace('/\s+(and|or)$/', '', $key)] ?? null;
-            if ($heading && $line['depth'] === null) {
-                $group = $heading;
-                if ($inline !== null && trim($inline) !== '') {
-                    $content[$group['key']][] = [...$line, 'text' => trim($inline)];
-                }
 
-                continue;
-            }
-            if ($group === null) {
-                $warnings[] = 'Groupe non reconnu pour « '.Str::limit($line['text'], 140).' ».';
-
-                continue;
-            }
-            $content[$group['key']][] = $line;
+            $content[$key] = [...($content[$key] ?? []), ...$block['lines']];
         }
 
         $blocks = [];
-        foreach ($groups as $definition) {
-            $key = $definition['key'];
-            if (isset($content[$key])) {
-                $type = $definition['allowed_blocks'][0];
-                $blocks[$key] = [[
-                    'type' => $type,
-                    'data' => ['_tracking_id' => (string) Str::uuid(), ...$this->block($definition, $content[$key], $warnings)],
-                ]];
+        foreach ($content as $key => $rows) {
+            $group = $definitions[$key];
+            $blocks[$key] = [[
+                'type' => $group['allowed_blocks'][0],
+                'data' => ['_tracking_id' => (string) Str::uuid(), ...$this->block($group, $rows, $warnings)],
+            ]];
+        }
+
+        return ['content' => $blocks, 'targets' => $targets, 'sources' => $sources, 'warnings' => $warnings];
+    }
+
+    private function splitBlocks(array $lines, array $matches, array &$sources): array
+    {
+        $blocks = [];
+        $title = $previousList = $current = null;
+        foreach ($lines as $line) {
+            $label = self::label($line['text']);
+            if ($line['heading'] !== null || ($line['kind'] === 'paragraph' && isset($matches[$label]))) {
+                $title = $label;
+                $current = null;
+                $sources[$line['index']] = 'group';
+
+                continue;
             }
+
+            $kind = $line['kind'] === 'paragraph' ? 'paragraph' : 'list';
+            $newList = $kind === 'list' && $line['list'] !== null && $previousList !== null
+                && $line['list'] !== $previousList && ($line['depth'] ?? 0) === 0;
+            if ($current === null || $blocks[$current]['kind'] !== $kind || $newList) {
+                $current = count($blocks);
+                $blocks[] = ['kind' => $kind, 'title' => $title, 'lines' => []];
+                $title = null;
+            }
+            $blocks[$current]['lines'][] = $line;
+            $previousList = $line['list'];
         }
 
         return $blocks;

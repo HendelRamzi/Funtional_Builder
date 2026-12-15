@@ -2,29 +2,32 @@
 
 namespace App\Modules\FunctionalDocuments\Application;
 
-use PhpOffice\PhpWord\Element\AbstractElement;
-use PhpOffice\PhpWord\Element\ListItem;
-use PhpOffice\PhpWord\Element\ListItemRun;
-use PhpOffice\PhpWord\Element\Table;
-use PhpOffice\PhpWord\Element\TextBreak;
-use PhpOffice\PhpWord\Element\Title;
-use PhpOffice\PhpWord\Reader\Word2007;
+use DOMElement;
+use DOMXPath;
+use PhpOffice\PhpWord\Shared\XMLReader;
 use Throwable;
 use UnexpectedValueException;
 use ZipArchive;
 
-/** Extrait le texte dans l'ordre du corps Word, avec les titres et niveaux de liste. */
+/** Conserve les styles et les niveaux natifs du document Word. */
 final class ReadFunctionalDocx
 {
     public const int MAX_KILOBYTES = 5120;
 
-    /** @return list<array{text: string, depth: int|null, heading: int|null}> */
     public function lines(string $path): array
     {
         $this->checkArchive($path);
         $previous = libxml_use_internal_errors(true);
         try {
-            $document = (new Word2007)->setImageLoading(false)->load($path);
+            $reader = new XMLReader;
+            $document = $reader->getDomFromZip($path, 'word/document.xml');
+            if ($document === false || ! $document->documentElement instanceof DOMElement) {
+                throw new UnexpectedValueException('Ce fichier Word ne peut pas être lu.');
+            }
+            $xpath = new DOMXPath($document);
+            $xpath->registerNamespace('w', $document->documentElement->namespaceURI);
+            $styles = $this->styles($reader, $path);
+            $lines = $this->elements($xpath, $xpath->query('/w:document/w:body/*'), $styles);
         } catch (Throwable $exception) {
             throw new UnexpectedValueException('Ce fichier Word ne peut pas être lu.', previous: $exception);
         } finally {
@@ -32,62 +35,115 @@ final class ReadFunctionalDocx
             libxml_use_internal_errors($previous);
         }
 
-        $lines = [];
-        foreach ($document->getSections() as $section) {
-            foreach ($this->elements($section->getElements()) as $line) {
-                if (count($lines) >= 3000) {
-                    throw new UnexpectedValueException('Le document contient trop de lignes pour cet aperçu.');
-                }
-                $lines[] = $line;
-            }
-        }
         if ($lines === []) {
             throw new UnexpectedValueException('Le document Word ne contient aucun texte lisible.');
+        }
+        if (count($lines) > 3000) {
+            throw new UnexpectedValueException('Le document contient trop de lignes pour cet aperçu.');
         }
 
         return $lines;
     }
 
-    private function elements(array $elements): iterable
+    private function styles(XMLReader $reader, string $path): array
     {
-        foreach ($elements as $element) {
-            if ($element instanceof Table) {
-                foreach ($element->getRows() as $row) {
-                    $cells = array_map(fn ($cell): array => iterator_to_array($this->elements($cell->getElements()), false), $row->getCells());
-                    $populated = array_values(array_filter($cells));
-                    if (count($populated) === 1) {
-                        yield from $populated[0];
-                    } elseif ($populated !== []) {
-                        $parts = array_map(fn (array $lines): string => implode(' ', array_column($lines, 'text')), $populated);
-                        yield ['text' => implode(' — ', $parts), 'depth' => null, 'heading' => null];
-                    }
-                }
-
-                continue;
-            }
-
-            $depth = $element instanceof ListItem || $element instanceof ListItemRun ? (int) $element->getDepth() : null;
-            foreach (preg_split('/\R/u', $this->text($element)) ?: [] as $part) {
-                $part = trim(preg_replace('/\h+/u', ' ', $part) ?? '');
-                if ($part !== '') {
-                    yield ['text' => $part, 'depth' => $depth, 'heading' => $element instanceof Title ? max(1, (int) $element->getDepth()) : null];
-                }
-            }
+        $document = $reader->getDomFromZip($path, 'word/styles.xml');
+        if ($document === false || $document->documentElement === null) {
+            return [];
         }
+
+        $xpath = new DOMXPath($document);
+        $xpath->registerNamespace('w', $document->documentElement->namespaceURI);
+        $styles = [];
+        foreach ($xpath->query('/w:styles/w:style') as $style) {
+            $id = $xpath->evaluate('string(@w:styleId)', $style);
+            $styles[$id] = [
+                'name' => $xpath->evaluate('string(w:name/@w:val)', $style),
+                'parent' => $xpath->evaluate('string(w:basedOn/@w:val)', $style),
+                'outline' => $xpath->evaluate('string(w:pPr/w:outlineLvl/@w:val)', $style),
+                'list' => $xpath->evaluate('string(w:pPr/w:numPr/w:numId/@w:val)', $style),
+                'depth' => $xpath->evaluate('string(w:pPr/w:numPr/w:ilvl/@w:val)', $style),
+            ];
+        }
+
+        return $styles;
     }
 
-    private function text(AbstractElement $element): string
+    private function elements(DOMXPath $xpath, iterable $nodes, array $styles): array
     {
-        if ($element instanceof TextBreak) {
-            return "\n";
-        }
-        if (method_exists($element, 'getElements')) {
-            return implode('', array_map($this->text(...), $element->getElements()));
+        $lines = [];
+        foreach ($nodes as $node) {
+            if ($node->localName === 'tbl') {
+                foreach ($xpath->query('w:tr', $node) as $row) {
+                    $cells = [];
+                    foreach ($xpath->query('w:tc', $row) as $cell) {
+                        $cells[] = $this->elements($xpath, $xpath->query('w:p|w:tbl|w:sdt', $cell), $styles);
+                    }
+                    $parts = array_merge(...$cells);
+                    if (count(array_filter($cells)) > 1 && ! array_filter($parts, fn (array $line): bool => $line['heading'] !== null || $line['depth'] !== null)) {
+                        $parts = [[
+                            'text' => implode(' — ', array_map(fn (array $cell): string => implode(' ', array_column($cell, 'text')), array_filter($cells))),
+                            'heading' => null, 'depth' => null, 'list' => null, 'kind' => 'table',
+                        ]];
+                    }
+                    array_push($lines, ...$parts);
+                }
+            } elseif ($node->localName === 'sdt') {
+                array_push($lines, ...$this->elements($xpath, $xpath->query('w:sdtContent/*', $node), $styles));
+            } elseif ($node->localName === 'p' && ($line = $this->paragraph($xpath, $node, $styles)) !== null) {
+                $lines[] = $line;
+            }
         }
 
-        $text = method_exists($element, 'getText') ? $element->getText() : null;
+        return $lines;
+    }
 
-        return $text instanceof AbstractElement ? $this->text($text) : (is_string($text) ? htmlspecialchars_decode($text, ENT_QUOTES) : '');
+    private function paragraph(DOMXPath $xpath, DOMElement $node, array $styles): ?array
+    {
+        $text = '';
+        foreach ($xpath->query('.//w:t|.//w:tab|.//w:br|.//w:cr', $node) as $part) {
+            $text .= match ($part->localName) {
+                'tab' => "\t",
+                'br', 'cr' => "\n",
+                default => $part->textContent,
+            };
+        }
+        $text = trim($text);
+
+        $styleId = $xpath->evaluate('string(w:pPr/w:pStyle/@w:val)', $node);
+        $outline = $xpath->evaluate('string(w:pPr/w:outlineLvl/@w:val)', $node);
+        $list = $xpath->evaluate('string(w:pPr/w:numPr/w:numId/@w:val)', $node);
+        $depth = $xpath->evaluate('string(w:pPr/w:numPr/w:ilvl/@w:val)', $node);
+        $heading = null;
+        $seen = [];
+        // Le nom, l'identifiant et le niveau sont tous utilisés par les modèles Word.
+        while ($styleId !== '' && ! isset($seen[$styleId])) {
+            $seen[$styleId] = true;
+            $style = $styles[$styleId] ?? [];
+            $outline = $outline !== '' ? $outline : ($style['outline'] ?? '');
+            $list = $list !== '' ? $list : ($style['list'] ?? '');
+            $depth = $depth !== '' ? $depth : ($style['depth'] ?? '');
+            foreach ([$styleId, $style['name'] ?? ''] as $name) {
+                if (preg_match('/^(?:heading|titre|titulo|encabezado)0*([1-9])$/', str_replace(' ', '', WordRubricContent::label($name)), $match)) {
+                    $heading ??= (int) $match[1];
+                }
+            }
+            $styleId = $style['parent'] ?? '';
+        }
+        if ($heading === null && $outline !== '' && (int) $outline < 9) {
+            $heading = (int) $outline + 1;
+        }
+        if ($text === '' && ($heading === null || $heading > 3)) {
+            return null;
+        }
+        $isList = $heading === null && (($list !== '' && $list !== '0') || ($list === '' && $depth !== ''));
+
+        return [
+            'text' => $text, 'heading' => $heading,
+            'depth' => $isList ? (int) $depth : null,
+            'list' => $isList ? $list : null,
+            'kind' => $isList ? 'list' : 'paragraph',
+        ];
     }
 
     private function checkArchive(string $path): void

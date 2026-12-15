@@ -5,7 +5,7 @@ namespace App\Modules\FunctionalDocuments\Presentation\Filament\Resources\Functi
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\ReadFunctionalDocx;
-use App\Modules\FunctionalDocuments\Application\WordImportRules;
+use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use Filament\Actions\Action;
@@ -50,9 +50,6 @@ class ListFunctionalDocuments extends ListRecords
     public array $wordImportTargets = [];
 
     #[Locked]
-    public array $wordImportContexts = [];
-
-    #[Locked]
     public string $wordImportTemplate = '';
 
     protected function getHeaderActions(): array
@@ -70,8 +67,8 @@ class ListFunctionalDocuments extends ListRecords
                         ->maxSize(ReadFunctionalDocx::MAX_KILOBYTES),
                     TextInput::make('template')->label('Modèle Word')
                         ->trim()->maxLength(100)
-                        ->datalist(fn (): array => app(WordImportRules::class)->templates(auth()->id()))
-                        ->helperText('Indiquez le même nom lors des prochains imports pour réutiliser vos règles de classement.'),
+                        ->datalist(fn (): array => app(WordImportRubricAliases::class)->templates(auth()->id()))
+                        ->helperText('Indiquez le même nom lors des prochains imports pour réutiliser vos alias de rubriques.'),
                 ])->action(fn (array $data) => $this->previewWordImport($data['document'], $data['template'] ?? '')),
             CreateAction::make(),
         ];
@@ -93,25 +90,26 @@ class ListFunctionalDocuments extends ListRecords
                 'rubricDefinitions' => Rubric::query()->get(['id', 'label', 'definition'])->keyBy('id'),
                 'selectedSource' => (int) (data_get($this->mountedActions, '0.data.source_line') ?? -1),
                 'template' => $this->wordImportTemplate,
-                'canCorrect' => $this->wordImportTargets !== [],
+                'targets' => $this->wordImportTargets,
             ]))
             ->schema(fn (): array => $this->wordImportTargets === [] ? [] : [
-                Select::make('source_line')->label('Ligne Word à reclasser')
+                Select::make('source_line')->label('Titre ou bloc Word à associer')
                     ->options($this->wordImportSourceOptions(...))->searchable()->live()->required()
                     ->afterStateUpdated(function (Set $set): void {
                         $set('destination', null);
                         $set('remember', false);
                     }),
-                Select::make('destination')->label('Rubrique et groupe de destination')
+                Select::make('destination')->label('Destination dans le formulaire')
                     ->options(fn (Get $get): array => $this->wordImportDestinationOptions($get('source_line')))
-                    ->searchable()->required(),
-                Toggle::make('remember')->label('Mémoriser pour ce modèle Word')
-                    ->helperText('La règle s’appliquera dans le même contexte de section, de rubrique et de style.')
+                    ->searchable()->live()->required(),
+                Toggle::make('remember')->label('Mémoriser ce titre comme alias')
+                    ->helperText('Cet alias sera réutilisé dans la même section et pour ce modèle Word.')
                     ->visible(fn (Get $get): bool => $this->wordImportTemplate !== ''
-                        && isset($this->wordImportContexts[$get('source_line') ?? -1])),
+                        && ($this->wordImportTargets[$get('source_line') ?? -1]['kind'] ?? null) === 'rubric'
+                        && $get('destination') !== null && $get('destination') !== 'auto'),
             ])
             ->modalSubmitAction(fn (Action $action): Action|false => $this->wordImportTargets === [] ? false : $action)
-            ->modalSubmitActionLabel('Reclasser la ligne')
+            ->modalSubmitActionLabel('Appliquer la correspondance')
             ->modalCancelActionLabel('Fermer')
             ->action(function (array $data, Action $action): void {
                 $this->correctWordImportLine($data);
@@ -123,8 +121,8 @@ class ListFunctionalDocuments extends ListRecords
     private function wordImportSourceOptions(): array
     {
         $options = [];
-        foreach ($this->wordImportSources as $index => $kind) {
-            if (! in_array($kind, ['section', 'rubric', 'metadata', 'group'], true)) {
+        foreach ($this->wordImportTargets as $index => $target) {
+            if ($target['options'] !== [] || isset($this->wordImportCorrections[$index])) {
                 $options[$index] = ($index + 1).' — '.Str::limit($this->wordImportLines[$index]['text'], 120);
             }
         }
@@ -134,7 +132,7 @@ class ListFunctionalDocuments extends ListRecords
 
     private function wordImportDestinationOptions(int|string|null $source): array
     {
-        $options = array_map(fn (array $target): string => $target['label'], $this->wordImportTargets);
+        $options = $this->wordImportTargets[$source ?? -1]['options'] ?? [];
         if (isset($this->wordImportCorrections[$source ?? -1])) {
             $options['auto'] = 'Rétablir le classement automatique';
         }
@@ -161,21 +159,20 @@ class ListFunctionalDocuments extends ListRecords
             throw ValidationException::withMessages([$path.'.destination' => 'Choisissez une ligne et une destination disponibles.']);
         }
 
-        $context = $this->wordImportContexts[$source] ?? null;
-        $target = $this->wordImportTargets[$destination] ?? null;
+        $target = $this->wordImportTargets[$source];
         $remember = (bool) ($data['remember'] ?? false);
-        if ($remember && ($this->wordImportTemplate === '' || $context === null || $target === null || $target['rubric_line'] !== $context['rubric_line'])) {
-            throw ValidationException::withMessages([$path.'.remember' => 'Une règle mémorisée doit conserver la ligne dans sa rubrique de contexte.']);
+        if ($remember && ($this->wordImportTemplate === '' || $target['kind'] !== 'rubric' || $destination === 'auto')) {
+            throw ValidationException::withMessages([$path.'.remember' => 'Seul un titre de rubrique peut être mémorisé comme alias pour un modèle Word.']);
         }
 
         $corrections = $this->wordImportCorrections;
         if ($destination === 'auto') {
             unset($corrections[$source]);
         } else {
-            $corrections[$source] = $destination;
+            $corrections[$source] = (string) $destination;
         }
 
-        $rules = app(WordImportRules::class);
+        $rules = app(WordImportRubricAliases::class);
         try {
             $result = app(PreviewFunctionalWordImport::class)->review(
                 $this->wordImportLines, $corrections, $rules->forTemplate(auth()->id(), $this->wordImportTemplate),
@@ -187,7 +184,7 @@ class ListFunctionalDocuments extends ListRecords
 
         $this->wordImportCorrections = $corrections;
         if ($remember) {
-            $rules->remember(auth()->id(), $this->wordImportTemplate, $context['hash'], $target['group']);
+            $rules->remember(auth()->id(), $this->wordImportTemplate, $target['section'], $target['title'], (int) $destination);
         }
     }
 
@@ -200,11 +197,7 @@ class ListFunctionalDocuments extends ListRecords
 
         $this->wordImportJson = $json;
         $this->wordImportSources = $result['sources'];
-        $this->wordImportTargets = array_map(
-            fn (array $target): array => array_intersect_key($target, array_flip(['label', 'group', 'rubric_line'])),
-            $result['targets'],
-        );
-        $this->wordImportContexts = $result['contexts'];
+        $this->wordImportTargets = array_filter($result['targets'], fn (array $target): bool => $target['options'] !== []);
         $this->wordImportWarnings = array_slice($result['warnings'], 0, 100);
         if (count($result['warnings']) > 100) {
             $this->wordImportWarnings[] = 'Seuls les 100 premiers avertissements sont affichés.';
@@ -236,7 +229,7 @@ class ListFunctionalDocuments extends ListRecords
                 throw new UnexpectedValueException('Le texte Word est trop volumineux pour cet aperçu.');
             }
             $this->applyWordImportReview($import->review(
-                $lines, rules: app(WordImportRules::class)->forTemplate(auth()->id(), $this->wordImportTemplate),
+                $lines, aliases: app(WordImportRubricAliases::class)->forTemplate(auth()->id(), $this->wordImportTemplate),
             ));
             $this->wordImportLines = $lines;
         } catch (UnexpectedValueException $exception) {
