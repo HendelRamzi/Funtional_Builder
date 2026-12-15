@@ -1,4 +1,9 @@
-<div class="word-review">
+<div class="word-review" x-data
+    x-on:word-import-review-line.window="$nextTick(() => {
+        const line = $el.querySelector('#word-review-line-' + $event.detail.line);
+        line?.querySelector('button')?.focus({ preventScroll: true });
+        line?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    })">
     <style>
         .word-review {
             --wr-surface: var(--gray-50);
@@ -8,6 +13,8 @@
             --wr-ink: var(--gray-900);
             --wr-accent: var(--primary-500);
             --wr-selection: color-mix(in srgb, var(--wr-accent) 15%, transparent);
+            --wr-pending: var(--warning-600);
+            --wr-pending-surface: color-mix(in srgb, var(--warning-400) 17%, transparent);
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
             gap: 1rem;
@@ -21,6 +28,8 @@
             --wr-muted: var(--gray-400);
             --wr-ink: var(--gray-100);
             --wr-selection: color-mix(in srgb, var(--wr-accent) 20%, transparent);
+            --wr-pending: var(--warning-400);
+            --wr-pending-surface: color-mix(in srgb, var(--warning-400) 18%, transparent);
         }
 
         .word-review-panel {
@@ -42,11 +51,14 @@
         }
 
         .word-review-heading .fi-icon, .word-review-tree .fi-icon { width: 1.125rem; height: 1.125rem; flex: none; }
+        .word-review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-inline-start: auto; }
         .word-review-scroll { max-height: 46vh; min-height: 14rem; overflow: auto; padding: .5rem; scrollbar-gutter: stable; }
         .word-review-lines { list-style: none; padding: 0; margin: 0; }
         .word-review-line { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: baseline; border-inline-start: 3px solid transparent; border-radius: .375rem; }
         .word-review-line[data-selected], .word-review-node[data-selected] { background: var(--wr-selection); }
         .word-review-line[data-selected] { border-inline-start-color: var(--wr-accent); }
+        .word-review-line[data-pending] { background: var(--wr-pending-surface); border-inline-start-color: var(--wr-pending); }
+        .word-review-line[data-pending][data-selected] { box-shadow: inset 0 0 0 1px var(--wr-pending); }
         .word-review-number { padding-inline-start: .5rem; color: var(--wr-muted); font: .75rem ui-monospace, monospace; font-variant-numeric: tabular-nums; }
         .word-review-text { padding: .45rem .5rem; padding-inline-start: calc(.5rem + var(--wr-indent) * .55rem); overflow-wrap: anywhere; }
         .word-review-original { white-space: pre-line; }
@@ -64,7 +76,18 @@
         .word-review-content[data-selected] { color: var(--wr-ink); background: var(--wr-selection); border-radius: .375rem; }
     </style>
     <section class="word-review-panel" aria-label="Texte Word">
-        <h3 class="word-review-heading"><x-filament::icon icon="heroicon-o-document" aria-hidden="true" />Texte Word</h3>
+        <div class="word-review-heading">
+            <x-filament::icon icon="heroicon-o-document" aria-hidden="true" />
+            <h3>Texte Word</h3>
+            <div class="word-review-controls" aria-live="polite">
+                @if ($pending !== [])
+                    <x-filament::badge color="warning">{{ count($pending) }} à vérifier</x-filament::badge>
+                    <x-filament::icon-button type="button" color="gray" size="sm" icon="heroicon-m-arrow-right"
+                        label="Aller au prochain élément à vérifier" tooltip="Prochain élément à vérifier"
+                        wire:click="nextWordImportReviewLine" wire:loading.attr="disabled" />
+                @endif
+            </div>
+        </div>
         <div class="word-review-scroll">
             <ol class="word-review-lines">
                 @foreach ($lines as $index => $line)
@@ -77,12 +100,16 @@
                             default => 3 + min($line['depth'] ?? 0, 4),
                         };
                     @endphp
-                    <li wire:key="word-import-line-{{ $index }}" class="word-review-line" @if ($index === $selectedSource) data-selected @endif>
+                    <li wire:key="word-import-line-{{ $index }}" class="word-review-line" id="word-review-line-{{ $index }}"
+                        @if (isset($pending[$index])) data-pending @endif @if ($index === $selectedSource) data-selected @endif>
                         <span class="word-review-number" aria-hidden="true">{{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }}</span>
                         <div class="word-review-text" style="--wr-indent: {{ $indent }}" @if ($line['heading'] !== null) data-structure @endif>
                             @if (isset($targets[$index]))
                                 <button type="button" class="word-review-pick word-review-original" wire:click="selectWordImportLine({{ $index }})" @if ($index === $selectedSource) aria-current="true" @endif>
                                     {{ $line['text'] ?: 'Titre Word vide' }}
+                                    @if (isset($pending[$index]))
+                                        <span class="sr-only">À vérifier</span>
+                                    @endif
                                 </button>
                             @else
                                 {{ $line['text'] ?: 'Titre Word vide' }}

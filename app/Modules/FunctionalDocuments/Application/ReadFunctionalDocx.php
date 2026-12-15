@@ -89,7 +89,11 @@ final class ReadFunctionalDocx
                     array_push($lines, ...$parts);
                 }
             } elseif ($node->localName === 'sdt') {
-                array_push($lines, ...$this->elements($xpath, $xpath->query('w:sdtContent/*', $node), $styles));
+                $gallery = $xpath->evaluate('string(w:sdtPr/w:docPartObj/w:docPartGallery/@w:val)', $node);
+                if (! in_array(WordRubricContent::label($gallery), ['table of contents', 'table des matieres', 'tabla de contenido', 'tabla de contenidos', 'index', 'indice'], true)
+                    && ! $this->hasIndexField($xpath, $node)) {
+                    array_push($lines, ...$this->elements($xpath, $xpath->query('w:sdtContent/*', $node), $styles));
+                }
             } elseif ($node->localName === 'p' && ($line = $this->paragraph($xpath, $node, $styles)) !== null) {
                 $lines[] = $line;
             }
@@ -100,6 +104,10 @@ final class ReadFunctionalDocx
 
     private function paragraph(DOMXPath $xpath, DOMElement $node, array $styles): ?array
     {
+        if ($this->hasIndexField($xpath, $node)) {
+            return null;
+        }
+
         $text = '';
         foreach ($xpath->query('.//w:t|.//w:tab|.//w:br|.//w:cr', $node) as $part) {
             $text .= match ($part->localName) {
@@ -124,7 +132,11 @@ final class ReadFunctionalDocx
             $list = $list !== '' ? $list : ($style['list'] ?? '');
             $depth = $depth !== '' ? $depth : ($style['depth'] ?? '');
             foreach ([$styleId, $style['name'] ?? ''] as $name) {
-                if (preg_match('/^(?:heading|titre|titulo|encabezado)0*([1-9])$/', str_replace(' ', '', WordRubricContent::label($name)), $match)) {
+                $name = str_replace(' ', '', WordRubricContent::label($name));
+                if (preg_match('/^(?:toc|index)(?:heading|[1-9])$/', $name)) {
+                    return null;
+                }
+                if (preg_match('/^(?:heading|titre|titulo|encabezado)0*([1-9])$/', $name, $match)) {
                     $heading ??= (int) $match[1];
                 }
             }
@@ -144,6 +156,17 @@ final class ReadFunctionalDocx
             'list' => $isList ? $list : null,
             'kind' => $isList ? 'list' : 'paragraph',
         ];
+    }
+
+    private function hasIndexField(DOMXPath $xpath, DOMElement $node): bool
+    {
+        foreach ($xpath->query('.//w:instrText|.//w:fldSimple/@w:instr', $node) as $instruction) {
+            if (preg_match('/^\s*(?:TOC|INDEX)\b/i', $instruction->textContent)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function checkArchive(string $path): void

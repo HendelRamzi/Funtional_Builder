@@ -58,6 +58,9 @@ class ListFunctionalDocuments extends ListRecords
     public array $wordImportTargets = [];
 
     #[Locked]
+    public ?int $wordImportReviewCursor = null;
+
+    #[Locked]
     public string $wordImportTemplate = '';
 
     #[Locked]
@@ -109,6 +112,7 @@ class ListFunctionalDocuments extends ListRecords
                 'selectedSource' => (int) (data_get($this->mountedActions, '0.data.source_line') ?? -1),
                 'selectedTarget' => $this->selectedWordImportTarget(),
                 'targets' => $this->wordImportTargets,
+                'pending' => $this->pendingWordImportTargets(),
             ]))
             ->schema(fn (): array => $this->wordImportTargets === [] ? [] : [
                 Group::make([
@@ -126,9 +130,9 @@ class ListFunctionalDocuments extends ListRecords
                         ->visible(fn (Get $get): bool => $this->wordImportTemplate !== ''
                             && ($this->wordImportTargets[$get('source_line') ?? -1]['kind'] ?? null) === 'rubric'
                             && $get('destination') !== null && $get('destination') !== 'auto')->columnSpanFull(),
-                ])->columns(['md' => 2]),
+                ])->columns(['md' => 2])->visible(fn (): bool => $this->wordImportSourceOptions() !== []),
             ])
-            ->modalSubmitAction(fn (Action $action): Action|false => $this->wordImportTargets === [] ? false : $action->color('gray')->outlined())
+            ->modalSubmitAction(fn (Action $action): Action|false => $this->wordImportSourceOptions() === [] ? false : $action->color('gray')->outlined())
             ->extraModalFooterActions([
                 Action::make('validateWordImport')->label('Valider')->color('primary')
                     ->action(function (): void {
@@ -144,9 +148,8 @@ class ListFunctionalDocuments extends ListRecords
             ->modalCancelActionLabel('Fermer')
             ->action(function (array $data, Action $action): void {
                 $this->correctWordImportLine($data);
-                $this->getMountedActionSchema()?->fill($data['destination'] === 'auto' ? [] : [
-                    'source_line' => $data['source_line'], 'destination' => $data['destination'],
-                ]);
+                $this->wordImportReviewCursor = (int) $data['source_line'];
+                $this->getMountedActionSchema()?->fill([]);
                 $action->halt();
             });
     }
@@ -252,13 +255,22 @@ class ListFunctionalDocuments extends ListRecords
         ];
     }
 
+    private function pendingWordImportTargets(): array
+    {
+        return array_diff_key($this->wordImportTargets, $this->wordImportCorrections);
+    }
+
     private function wordImportSourceOptions(): array
     {
         $options = [];
-        foreach ($this->wordImportTargets as $index => $target) {
-            if ($target['options'] !== [] || isset($this->wordImportCorrections[$index])) {
-                $options[$index] = ($index + 1).' — '.Str::limit($this->wordImportLines[$index]['text'], 120);
-            }
+        $targets = $this->pendingWordImportTargets();
+        $selected = data_get($this->mountedActions, '0.data.source_line');
+        if ($selected !== null && isset($this->wordImportTargets[$selected], $this->wordImportCorrections[$selected])) {
+            $targets[$selected] = $this->wordImportTargets[$selected];
+        }
+        ksort($targets, SORT_NUMERIC);
+        foreach (array_keys($targets) as $index) {
+            $options[$index] = ($index + 1).' — '.Str::limit($this->wordImportLines[$index]['text'], 120);
         }
 
         return $options;
@@ -277,9 +289,27 @@ class ListFunctionalDocuments extends ListRecords
     public function selectWordImportLine(int $source): void
     {
         abort_unless(FunctionalDocumentResource::canCreate(), 403);
-        if ($this->getMountedAction()?->getName() === 'wordImportPreview' && isset($this->wordImportSourceOptions()[$source])) {
-            $this->getMountedActionSchema()?->fill(['source_line' => (string) $source]);
+        if ($this->getMountedAction()?->getName() === 'wordImportPreview' && isset($this->wordImportTargets[$source])) {
+            $this->wordImportReviewCursor = $source;
+            $this->getMountedActionSchema()?->fill([
+                'source_line' => (string) $source,
+                'destination' => $this->wordImportCorrections[$source] ?? null,
+            ]);
         }
+    }
+
+    public function nextWordImportReviewLine(): void
+    {
+        abort_unless(FunctionalDocumentResource::canCreate(), 403);
+        if ($this->getMountedAction()?->getName() !== 'wordImportPreview' || ($pending = $this->pendingWordImportTargets()) === []) {
+            return;
+        }
+
+        ksort($pending, SORT_NUMERIC);
+        $cursor = (int) (data_get($this->mountedActions, '0.data.source_line') ?? $this->wordImportReviewCursor ?? -1);
+        $next = array_key_first(array_filter($pending, fn (int $index): bool => $index > $cursor, ARRAY_FILTER_USE_KEY)) ?? array_key_first($pending);
+        $this->selectWordImportLine($next);
+        $this->dispatch('word-import-review-line', line: $next);
     }
 
     private function correctWordImportLine(array $data): void
@@ -344,6 +374,7 @@ class ListFunctionalDocuments extends ListRecords
         $this->wordImportJson = '';
         $this->wordImportKey = null;
         $this->wordImportErrors = [];
+        $this->wordImportReviewCursor = null;
         $this->wordImportLines = $this->wordImportCorrections = $this->wordImportWarnings = [];
         $this->wordImportTemplate = trim($template);
         $file = tmpfile();

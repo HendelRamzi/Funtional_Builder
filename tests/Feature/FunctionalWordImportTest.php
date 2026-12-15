@@ -7,6 +7,7 @@ use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\ContentConfiguration\Application\SaveRubric;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\FunctionalDocuments\Application\DeleteDocument;
 use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
@@ -287,6 +288,8 @@ class FunctionalWordImportTest extends TestCase
         $body->addListItemRun(1)->addText('Confirmación de seguridad');
         $body->addTitle('Liste à vérifier', 4);
         $body->addListItem('Parada de emergencia', 0);
+        $body->addTitle('Seconde liste à vérifier', 4);
+        $body->addListItem('Parada manual', 0);
 
         $file = tmpfile();
         try {
@@ -294,11 +297,20 @@ class FunctionalWordImportTest extends TestCase
             (new Word2007($word))->save($path);
             $archive = new \ZipArchive;
             $this->assertTrue($archive->open($path));
-            $archive->addFromString('word/document.xml', str_replace('w:val="Heading1"', 'w:val="Heading01"', $archive->getFromName('word/document.xml')));
+            $xml = str_replace('w:val="Heading1"', 'w:val="Heading01"', $archive->getFromName('word/document.xml'));
+            $toc = <<<'XML'
+                <w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr>
+                <w:sdtContent><w:p><w:r><w:t>Contenido</w:t></w:r></w:p>
+                <w:p><w:r><w:t>Équipement dans le sommaire</w:t></w:r></w:p></w:sdtContent></w:sdt>
+                <w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:t>Entrée de sommaire hors du contrôle</w:t></w:r></w:p>
+                <w:p><w:fldSimple w:instr=" INDEX "><w:r><w:t>Index généré</w:t></w:r></w:fldSimple></w:p>
+                XML;
+            $archive->addFromString('word/document.xml', str_replace('<w:body>', '<w:body>'.$toc, $xml));
             $archive->close();
 
             $parser = app(PreviewFunctionalWordImport::class);
             $lines = $parser->read($path);
+            $this->assertSame('Controladores', $lines[0]['text']);
             $result = $parser->review($lines);
             $rubric = $result['state']['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content'];
             $this->assertSame('Modo automático.', $rubric['mode'][0]['data']['text']);
@@ -309,16 +321,58 @@ class FunctionalWordImportTest extends TestCase
             $upload = (new File('setpoint.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
             $page = Livewire::test(ListFunctionalDocuments::class)
                 ->callAction('importWord', data: ['document' => $upload])
-                ->call('selectWordImportLine', 9)
+                ->assertMountedActionModalSee('2 à vérifier')
+                ->assertMountedActionModalDontSee('Équipement dans le sommaire')
+                ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 9)
+                ->assertSet('mountedActions.0.data.source_line', '9')
+                ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 11)
+                ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 9)
                 ->fillForm(['destination' => 'stop'])
                 ->callMountedAction()->assertHasNoErrors()
                 ->assertActionMounted('wordImportPreview')
-                ->assertSet('wordImportSources.9', 'corrected');
+                ->assertSet('wordImportSources.9', 'corrected')
+                ->assertMountedActionModalSee('1 à vérifier')
+                ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 11)
+                ->fillForm(['destination' => 'start'])
+                ->callMountedAction()->assertHasNoErrors()
+                ->assertMountedActionModalDontSee('1 à vérifier')
+                ->call('nextWordImportReviewLine')->assertNotDispatched('word-import-review-line');
             $corrected = json_decode($page->get('wordImportJson'), true, flags: JSON_THROW_ON_ERROR);
             $this->assertSame('Parada de emergencia', $corrected['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content']['stop'][0]['data']['items'][0]['text']);
+
+            $page->call('selectWordImportLine', 9)
+                ->fillForm(['destination' => 'auto'])
+                ->callMountedAction()->assertHasNoErrors()
+                ->assertMountedActionModalSee('1 à vérifier');
         } finally {
             fclose($file);
         }
+    }
+
+    public function test_a_tag_can_be_imported_again_after_deleting_its_document(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $project = Project::factory()->create();
+        $type = app(SaveEquipment::class)->handle([
+            'code' => 'VANNE-S', 'label' => 'Vanne de sécurité', 'section_code' => 'valve', 'rubric_selection' => [],
+        ]);
+        $state = ['sections' => [[
+            'type' => 'valve',
+            'data' => ['_tracking_id' => (string) Str::uuid(), 'equipments' => [[
+                '_tracking_id' => (string) Str::uuid(), 'equipment_type_id' => $type->id, 'tag' => 'XV-100', 'rubrics' => [],
+            ]]],
+        ]]];
+
+        $import = app(ImportFunctionalDocument::class);
+        $original = $import->handle($admin, $project->id, 'Ancien fonctionnel', (string) Str::uuid(), $state, []);
+        $this->assertTrue(app(DeleteDocument::class)->handle($original, $admin));
+
+        $replacement = $import->handle($admin, $project->id, 'Nouveau fonctionnel', (string) Str::uuid(), $state, []);
+        $this->assertDatabaseMissing('functional_documents', ['id' => $original->id]);
+        $this->assertDatabaseHas('revision_elements', [
+            'revision_id' => $replacement->revisions()->sole()->id,
+            'normalized_tag' => 'xv-100',
+        ]);
     }
 
     public function test_an_incompatible_type_rolls_back_the_document_and_first_revision(): void
