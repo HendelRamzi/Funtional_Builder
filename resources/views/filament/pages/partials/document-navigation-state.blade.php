@@ -41,6 +41,9 @@
     isGroupOpen(key) {
         return !this.collapsedGroups.includes(key);
     },
+    collapseGroups() {
+        this.collapsedGroups = Array.from(new Set(this.items.map(item => item.sectionCode)));
+    },
     adjacentItem(direction) {
         const position = this.activePosition;
         return this.matchingItems[position + direction];
@@ -51,15 +54,7 @@
         this.navigate(item.key);
         this.revealIndexItem(panel, item.key);
     },
-    locate(panel) {
-        const item = this.activeItem;
-        if (!item) return;
-        if (!this.searchItems.some(match => match.key === item.key)) this.query = '';
-        if (!item.status) this.changesOnly = false;
-        this.collapsedGroups = this.collapsedGroups.filter(group => group !== item.sectionCode);
-        this.revealIndexItem(panel, item.key, true);
-    },
-    revealIndexItem(panel, key, focus = false) {
+    revealIndexItem(panel, key) {
         this.$nextTick(() => {
             const list = panel.querySelector('.document-index-list');
             const target = list?.querySelector('[data-index-key=' + CSS.escape(key) + ']');
@@ -68,7 +63,6 @@
             if (offset < 0 || offset + target.offsetHeight > list.clientHeight) {
                 list.scrollTop += offset - (list.clientHeight - target.offsetHeight) / 2;
             }
-            if (focus) target.focus({ preventScroll: true });
         });
     },
     init() {

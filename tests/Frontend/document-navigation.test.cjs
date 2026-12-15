@@ -87,23 +87,24 @@ test('the revision filter, position and arrows use the same equipment list', () 
     assert.equal(state.isGroupOpen('motor'), true);
 });
 
-test('locate reveals an active row hidden by search, change filter and a collapsed group', () => {
+test('collapsing and expanding the summary leaves the active equipment and filters intact', () => {
     const state = navigator();
-    state.items = [{ key: 'a', tag: 'XV-101', status: '', sectionCode: 'valve' }];
+    state.items = [
+        { key: 'a', tag: 'XV-101', status: 'modified', sectionCode: 'valve' },
+        { key: 'b', tag: 'M-201', status: '', sectionCode: 'motor' },
+    ];
     state.activeKey = 'a';
-    state.query = 'nonmatching';
+    state.query = 'xv';
     state.changesOnly = true;
-    state.toggleGroup('valve');
-    let focused = false;
-    const target = { offsetHeight: 40, getBoundingClientRect: () => ({ top: 300 }), focus: () => { focused = true; } };
-    const list = { querySelector: () => target, clientHeight: 200, scrollTop: 0, getBoundingClientRect: () => ({ top: 0 }) };
-    state.$nextTick = callback => callback();
-    state.locate({ querySelector: () => list });
-    assert.equal(state.query, '');
-    assert.equal(state.changesOnly, false);
+    state.collapseGroups();
+    assert.equal(state.isGroupOpen('valve'), false);
+    assert.equal(state.isGroupOpen('motor'), false);
+    assert.equal(state.activeKey, 'a');
+    assert.equal(state.query, 'xv');
+    assert.equal(state.changesOnly, true);
+    state.collapsedGroups = [];
     assert.equal(state.isGroupOpen('valve'), true);
-    assert.equal(list.scrollTop, 220);
-    assert.equal(focused, true);
+    assert.equal(state.isGroupOpen('motor'), true);
 });
 
 test('navigation expands the equipment and its section, scrolls and focuses without opening other cards', () => {

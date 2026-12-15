@@ -18,10 +18,14 @@
                 <button type="button" x-bind:aria-pressed="!changesOnly" x-on:click="changesOnly = false">Tous</button>
                 <button type="button" x-bind:aria-pressed="changesOnly" x-on:click="changesOnly = true">Modifiés</button>
             </div>
-            <x-filament::button size="sm" color="gray" outlined icon="heroicon-o-map-pin" x-bind:disabled="!activeItem"
-                x-on:click="locate($el.closest('.document-index'))">
-                Localiser
-            </x-filament::button>
+            <div class="document-index-fold" role="group" aria-label="Ouvrir ou fermer les sections du sommaire">
+                <x-filament::icon-button size="sm" color="gray" icon="heroicon-m-chevron-double-up"
+                    label="Tout replier dans le sommaire" tooltip="Tout replier"
+                    x-bind:disabled="!groups.some(group => isGroupOpen(group.key))" x-on:click="collapseGroups()" />
+                <x-filament::icon-button size="sm" color="gray" icon="heroicon-m-chevron-double-down"
+                    label="Tout déplier dans le sommaire" tooltip="Tout déplier"
+                    x-bind:disabled="!groups.some(group => !isGroupOpen(group.key))" x-on:click="collapsedGroups = []" />
+            </div>
         </div>
     </div>
 

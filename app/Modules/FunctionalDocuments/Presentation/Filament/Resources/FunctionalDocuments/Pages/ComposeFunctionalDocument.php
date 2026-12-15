@@ -17,6 +17,7 @@ use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Concerns\ComposesDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Repeater;
@@ -41,6 +42,7 @@ class ComposeFunctionalDocument extends Page
     use ComposesDocument {
         form as protected composerForm;
         prototypeCommentAction as protected baseCommentAction;
+        rubricHeaderActions as protected baseRubricHeaderActions;
         rubricDefinition as protected catalogueRubricDefinition;
     }
     use InteractsWithRecord;
@@ -205,16 +207,13 @@ class ComposeFunctionalDocument extends Page
     {
         $revision = $this->draft();
         $title = $revision->metadata_snapshot['title'] ?? $this->getRecord()->title;
-        [$secondary, $primary] = collect($this->getCachedHeaderActions())
-            ->partition(fn (Action $action): bool => in_array($action->getName(), ['history', 'metadata'], true));
 
         return view('filament.pages.partials.functional-document-header', [
             'title' => $title,
             'breadcrumbs' => filament()->hasBreadcrumbs() ? [...$this->getResourceBreadcrumbs(), $title] : [],
             'revisionLabel' => $revision->label,
             'canEdit' => $this->canEdit,
-            'primaryActions' => $primary->all(),
-            'secondaryActions' => $secondary->all(),
+            'actions' => $this->getCachedHeaderActions(),
         ]);
     }
 
@@ -385,8 +384,13 @@ class ComposeFunctionalDocument extends Page
                 ->action(fn (array $data) => $this->submitPublication($data['publication_comment']))
                 ->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'production' && auth()->user()->can('requestPublication', $this->draft())),
             Action::make('startRevision')->label('Nouvelle révision')->icon('heroicon-o-plus')->requiresConfirmation()->action('startRevision')->visible(fn (): bool => ! $this->getRecord()->draft()->exists() && auth()->user()->can('startRevision', $this->getRecord())),
-            Action::make('history')->label('Historique')->icon('heroicon-o-clock')->color('gray')->link()->schema([Select::make('revision')->label('Révision')->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => 'Brouillon', 'submitted' => 'En attente', 'published' => 'Publiée'][$revision->status]])->all())->required()])->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
-            Action::make('metadata')->label('Métadonnées')->icon('heroicon-o-circle-stack')->color('gray')->link()->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
+            ActionGroup::make([
+                Action::make('history')->label('Historique')->icon('heroicon-o-clock')
+                    ->schema([Select::make('revision')->label('Révision')->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => 'Brouillon', 'submitted' => 'En attente', 'published' => 'Publiée'][$revision->status]])->all())->required()])
+                    ->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
+                Action::make('metadata')->label('Métadonnées')->icon('heroicon-o-circle-stack')
+                    ->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
+            ])->label('Autres actions')->icon('heroicon-m-ellipsis-vertical')->color('gray')->iconButton(),
         ];
     }
 
@@ -424,6 +428,32 @@ class ComposeFunctionalDocument extends Page
 
             return ! isset($this->savedTargets[$id]);
         });
+    }
+
+    protected function rubricHeaderActions(): array
+    {
+        return [
+            ...$this->baseRubricHeaderActions(),
+            fn (): Action => Action::make('rubricHistory')->label('Historique de la rubrique')->icon('heroicon-o-clock')
+                ->iconButton()->color('gray')->slideOver()->modalWidth(Width::Large)
+                ->modalSubmitAction(false)->modalCancelActionLabel('Fermer')
+                ->disabled(fn (array $arguments, Builder $component): bool => ! isset($this->savedTargets[$this->historyRubricId($component, $arguments)]))
+                ->modalContent(function (array $arguments, Builder $component): View {
+                    $id = $this->historyRubricId($component, $arguments);
+                    abort_unless(isset($this->savedTargets[$id]), 404);
+
+                    return view('filament.pages.partials.rubric-history-panel', [
+                        'revisionId' => $this->draft()->id,
+                        'rubricId' => $id,
+                        'title' => $this->commentContext($component, $arguments)['title'] ?? 'Rubrique',
+                    ]);
+                }),
+        ];
+    }
+
+    private function historyRubricId(Builder $component, array $arguments): string
+    {
+        return $component->getRawState()[$arguments['item'] ?? '']['data']['_tracking_id'] ?? '';
     }
 
     public function refreshComments(): void

@@ -341,11 +341,16 @@ trait ComposesDocument
                         ->preview($this->rubricPreviewView());
                 }, $configuration['rubrics']);
             })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()
-            ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
+            ->extraItemActions($this->rubricHeaderActions())
             ->addBetweenAction(fn (Action $action): Action => $action->hidden())
             ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
             ->addActionLabel('Ajouter une rubrique')->columnSpanFull()
             ->afterStateUpdated(fn (CatalogueRubricBuilder $component) => $component->sortStateByCatalogue()));
+    }
+
+    protected function rubricHeaderActions(): array
+    {
+        return [fn (): Action => $this->prototypeCommentAction()];
     }
 
     /** Aucune persistance documentaire ; seules les validations techniques existantes sont exécutées. */

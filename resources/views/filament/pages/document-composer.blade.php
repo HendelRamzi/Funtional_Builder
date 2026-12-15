@@ -50,6 +50,7 @@
             .document-index-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
             .document-index-controls { display: grid; gap: .75rem; padding: .875rem .875rem .75rem; }
             .document-index-toolbar { flex-wrap: wrap; }
+            .document-index-fold { display: flex; gap: .125rem; }
             .document-index-filters { display: inline-flex; gap: .125rem; padding: .125rem; border: 1px solid var(--index-border); border-radius: .5rem; }
             .document-index-filters button { padding: .25rem .5rem; border-radius: .375rem; font-size: .75rem; cursor: pointer; color: var(--index-muted); }
             .document-index-filters button[aria-pressed="true"] { background: var(--index-active); color: var(--index-accent); font-weight: 600; }

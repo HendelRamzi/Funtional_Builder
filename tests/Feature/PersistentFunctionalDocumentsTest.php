@@ -19,6 +19,7 @@ use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\CreateFunctionalDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\RubricHistory;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Database\Seeders\DocumentBuilderDemoSeeder;
 use Filament\Actions\Testing\TestAction;
@@ -308,6 +309,63 @@ class PersistentFunctionalDocumentsTest extends TestCase
             $composer->revisionBadgeTooltip(['_tracking_id' => $childId, 'text' => 'Brouillon différent'], 'modified'),
         );
         $this->travelBack();
+    }
+
+    public function test_rubric_history_shows_each_saved_value_and_stops_at_the_revision_being_viewed(): void
+    {
+        [$first, $viewer, $state] = $this->documentExample();
+        $otherAuthor = User::factory()->superAdmin()->create(['name' => 'Ingénieure du journal']);
+        $save = app(SaveRevision::class);
+        $first = $save->handle($first, $viewer, 0, $state, []);
+        app(RevisionWorkflow::class)->publish($first, $viewer, publicationComment: 'Révision validée.');
+        $draft = app(RevisionWorkflow::class)->start($first->document, $viewer)->fresh();
+        $content = app(RevisionContent::class);
+        $form = $content->formState($content->read($draft)->toArray());
+        $section = array_key_first($form['sections']);
+        $equipment = array_key_first($form['sections'][$section]['data']['equipments']);
+        $rubricsPath = "sections.$section.data.equipments.$equipment.rubrics";
+        $rubric = array_key_first(data_get($form, $rubricsPath));
+        $rubricId = data_get($form, "$rubricsPath.$rubric.data._tracking_id");
+        $group = "$rubricsPath.$rubric.data.content.abrir";
+        $block = array_key_first(data_get($form, $group));
+        $items = "$group.$block.data.items";
+        $item = array_key_first(data_get($form, $items));
+        $itemId = data_get($form, "$items.$item._tracking_id");
+
+        foreach (['Consigne une', 'Consigne deux', 'Consigne trois', 'Consigne quatre'] as $index => $text) {
+            data_set($form, "$items.$item.text", $text);
+            $draft = $save->handle($draft, $index % 2 ? $otherAuthor : $viewer, $draft->save_version, $form, []);
+        }
+        $draft = $save->handle($draft, $otherAuthor, $draft->save_version, $form, [$itemId => true]);
+        $draft = $save->handle($draft, $viewer, $draft->save_version, $form, []);
+        $draft = $save->handle($draft, $otherAuthor, $draft->save_version, $form, [$rubricId => true]);
+        $draft = $save->handle($draft, $viewer, $draft->save_version, $form, []);
+
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])
+            ->assertActionExists('history')->assertActionExists('metadata');
+        $sectionKey = array_key_first($page->get('data.sections'));
+        $equipmentKey = array_key_first($page->get("data.sections.$sectionKey.data.equipments"));
+        $schemaPath = "sections.$sectionKey.data.equipments.$equipmentKey.rubrics";
+        $rubricKey = array_key_first(array_filter($page->get('data.'.$schemaPath), fn (array $row): bool => $row['data']['_tracking_id'] === $rubricId));
+        $action = TestAction::make('rubricHistory')->schemaComponent($schemaPath, 'form')->arguments(['item' => $rubricKey]);
+        $page->mountAction($action)
+            ->assertActionMounted($action)
+            ->assertMountedActionModalSee('Historique de la rubrique');
+        $journal = $page->getMountedActionModalHtml();
+        $this->assertStringContainsString('Ingénieure du journal', $journal);
+        foreach (['Consigne une', 'Consigne deux', 'Consigne trois', 'Consigne quatre', 'Restauration', 'Suppression', 'Avant', 'Après'] as $text) {
+            $this->assertStringContainsString($text, $journal);
+        }
+
+        Livewire::test(RubricHistory::class, ['revisionId' => $draft->id, 'rubricId' => $rubricId])
+            ->assertSee('Page 1')->call('nextPage', 'rubricHistoryPage')->assertSee('Page 2')
+            ->assertSee('Ajout')->assertDontSee('Consigne quatre');
+        Livewire::test(RubricHistory::class, ['revisionId' => $first->id, 'rubricId' => $rubricId])
+            ->assertSee('Ajout')->assertDontSee('Consigne quatre');
+        $unrelated = DocumentRevision::factory()->create();
+        Livewire::test(RubricHistory::class, ['revisionId' => $unrelated->id, 'rubricId' => $rubricId])->assertNotFound();
+        $this->actingAs(User::factory()->create());
+        Livewire::test(RubricHistory::class, ['revisionId' => $draft->id, 'rubricId' => $rubricId])->assertForbidden();
     }
 
     public function test_first_revision_deletes_saved_elements_immediately_and_does_not_reload_them(): void

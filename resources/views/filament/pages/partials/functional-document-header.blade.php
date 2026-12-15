@@ -47,8 +47,6 @@
             </div>
         </div>
 
-        <x-filament::actions :actions="$primaryActions" />
+        <x-filament::actions :actions="$actions" />
     </div>
-
-    <x-filament::actions :actions="$secondaryActions" />
 </header>
