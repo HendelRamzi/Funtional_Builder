@@ -4,6 +4,7 @@ namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\FunctionalDocuments\Domain\EquipmentTag;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -56,7 +57,7 @@ final class ImportFunctionalDocument
                 $catalogue ??= collect($this->configurations->all())->groupBy('section_code');
                 $rubrics = array_column(array_column($equipment['rubrics'], 'data'), 'rubric_id');
                 $missing[$equipment['_tracking_id']] = [
-                    'tag' => $equipment['tag'],
+                    'tag' => EquipmentTag::label($section['type'], $equipment['tag'], $equipment['description'] ?? null),
                     'options' => $catalogue->get($section['type'], collect())
                         ->filter(fn (array $type): bool => array_diff($rubrics, array_column($type['rubrics'], 'id')) === [])
                         ->pluck('label', 'id')->all(),
@@ -79,7 +80,7 @@ final class ImportFunctionalDocument
                     $type = $selected[$id] ?? null;
                     if ((! is_int($type) && ! is_string($type)) || ! isset($missing[$id]['options'][$type])) {
                         throw ValidationException::withMessages([
-                            'types.'.$id => 'Choisissez un type compatible pour '.$equipment['tag'].'.',
+                            'types.'.$id => 'Choisissez un type compatible pour '.$missing[$id]['tag'].'.',
                         ]);
                     }
                     $equipment['equipment_type_id'] = (int) $type;

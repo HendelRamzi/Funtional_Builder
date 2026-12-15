@@ -10,6 +10,7 @@ use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\CatalogueRubricBuilder;
 use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
+use App\Modules\FunctionalDocuments\Domain\EquipmentTag;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
@@ -248,26 +249,32 @@ trait ComposesDocument
             ->fillForm(fn (array $arguments, Repeater $component): array => [
                 'tag' => '', 'description' => ($component->getRawState() ?? [])[$arguments['item']]['description'] ?? '',
             ])
-            ->action(function (array $arguments, array $data, Repeater $component): void {
+            ->action(function (array $arguments, array $data, Repeater $component) use ($sectionCode): void {
                 $this->authorizeEquipmentDuplication();
                 $items = $component->getRawState() ?? [];
                 $source = $items[$arguments['item']] ?? null;
                 abort_unless($source && ! PrototypeRevisions::deleted($component) && ! isset($this->revisionDeleted[$source['_tracking_id'] ?? '']), 403);
                 $tag = trim($data['tag'] ?? '');
+                $description = $data['description'] ?? '';
+                $normalizedTag = EquipmentTag::key($sectionCode, $tag, $description);
                 foreach ($this->data['sections'] ?? [] as $section) {
                     if (isset($this->revisionDeleted[$section['data']['_tracking_id'] ?? ''])) {
                         continue;
                     }
                     foreach ($section['data']['equipments'] ?? [] as $row) {
-                        if ($tag !== '' && ! isset($this->revisionDeleted[$row['_tracking_id']]) && mb_strtolower(trim($row['tag'] ?? '')) === mb_strtolower($tag)) {
-                            throw ValidationException::withMessages(['tag' => 'Ce tag est déjà utilisé.']);
+                        if ($normalizedTag !== null && ! isset($this->revisionDeleted[$row['_tracking_id']])
+                            && EquipmentTag::key($section['type'], $row['tag'] ?? null, $row['description'] ?? null) === $normalizedTag) {
+                            $message = EquipmentTag::label($sectionCode, $tag, $description) === $tag
+                                ? 'Ce tag est déjà utilisé.'
+                                : 'Cette combinaison de tag et de description est déjà utilisée.';
+                            throw ValidationException::withMessages(['tag' => $message]);
                         }
                     }
                 }
                 $ids = [];
                 $copy = $this->copyEquipmentState($source, $ids);
                 $copy['tag'] = $tag;
-                $copy['description'] = $data['description'] ?? '';
+                $copy['description'] = $description;
                 $this->rememberEquipmentCopy($ids);
                 $key = (string) Str::uuid();
                 $items[$key] = $copy;

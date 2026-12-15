@@ -11,6 +11,7 @@ use App\Modules\FunctionalDocuments\Application\DeleteDocument;
 use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
+use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
@@ -352,6 +353,61 @@ class FunctionalWordImportTest extends TestCase
                 ->fillForm(['destination' => 'auto'])
                 ->callMountedAction()->assertHasNoErrors()
                 ->assertMountedActionModalSee('1 à vérifier');
+        } finally {
+            fclose($file);
+        }
+    }
+
+    public function test_pulsadores_in_otros_use_the_tag_and_description_as_their_unique_identity(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $project = Project::factory()->create();
+        app(SaveEquipment::class)->handle([
+            'code' => 'BOTON', 'label' => 'Pulsador', 'section_code' => 'otros', 'rubric_selection' => [],
+        ]);
+        $word = new PhpWord;
+        $word->addTitleStyle(1, ['bold' => true]);
+        $word->addTitleStyle(2, ['bold' => true]);
+        $body = $word->addSection();
+        $body->addTitle('Otros', 1);
+        $body->addTitle('Pulsador Arranque común', 2);
+        $body->addTitle('PULSADOR: Paro línea', 2);
+
+        $file = tmpfile();
+        try {
+            $path = stream_get_meta_data($file)['uri'];
+            (new Word2007($word))->save($path);
+            $parser = app(PreviewFunctionalWordImport::class);
+            $lines = $parser->read($path);
+            $preview = $parser->review($lines);
+            $this->assertSame([], $preview['warnings']);
+
+            $duplicate = [...$lines, [...$lines[2], 'text' => 'pulsador  PARO   LÍNEA']];
+            $this->assertContains('Tag en double « pulsador · PARO LÍNEA ».', $parser->review($duplicate)['warnings']);
+            $ordinary = [$lines[0], [...$lines[1], 'text' => 'Selector A'], [...$lines[2], 'text' => 'Selector B']];
+            $this->assertContains('Tag en double « Selector ».', $parser->review($ordinary)['warnings']);
+            $outside = [[...$lines[0], 'text' => 'Válvulas'], $lines[1], [...$lines[2], 'text' => 'Pulsador Paro línea']];
+            $this->assertContains('Tag en double « Pulsador ».', $parser->review($outside)['warnings']);
+
+            $document = app(ImportFunctionalDocument::class)->handle($admin, $project->id, 'Pulsadores', (string) Str::uuid(), $preview['state'], []);
+            $revision = $document->revisions()->sole();
+            $content = app(RevisionContent::class);
+            $tree = $content->read($revision);
+            $equipment = collect($tree->sections[0]['equipments'])->keyBy('description');
+            $this->assertSame('Pulsador', $equipment['Arranque común']['tag']);
+            $this->assertSame('PULSADOR', $equipment['Paro línea']['tag']);
+            $this->assertCount(2, $revision->entries()->whereNotNull('normalized_tag')->pluck('normalized_tag')->unique());
+
+            $state = $content->formState($tree->toArray());
+            $equipmentPath = 'sections.'.array_key_first($state['sections']).'.data.equipments.'.$equipment['Arranque común']['id'];
+            data_set($state, $equipmentPath.'.description', str_repeat('Arranque ', 40));
+            $revision = app(SaveRevision::class)->handle($revision, $admin, $revision->save_version, $state, []);
+            $this->assertSame(2, $revision->save_version);
+
+            data_set($state, $equipmentPath.'.description', '  PARO   LÍNEA ');
+            $this->expectException(ValidationException::class);
+            $this->expectExceptionMessage('Cette combinaison de tag et de description est déjà utilisée.');
+            app(SaveRevision::class)->handle($revision, $admin, $revision->save_version, $state, []);
         } finally {
             fclose($file);
         }

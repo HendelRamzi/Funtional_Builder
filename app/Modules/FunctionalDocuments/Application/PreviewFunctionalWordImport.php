@@ -4,6 +4,7 @@ namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
+use App\Modules\FunctionalDocuments\Domain\EquipmentTag;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -42,11 +43,13 @@ final class PreviewFunctionalWordImport
                 ->mapWithKeys(fn (Rubric $rubric): array => [$rubric->id => $compiled[$rubric->id]])->all();
             $equipments = [];
             foreach ($rows as $row) {
-                $tag = mb_strtolower($row['tag']);
-                if (isset($tags[$tag])) {
-                    $warnings[] = 'Tag en double « '.$row['tag'].' ».';
+                $key = EquipmentTag::key($code, $row['tag'], $row['description']);
+                if ($key !== null) {
+                    if (isset($tags[$key])) {
+                        $warnings[] = 'Tag en double « '.EquipmentTag::label($code, $row['tag'], $row['description']).' ».';
+                    }
+                    $tags[$key] = true;
                 }
-                $tags[$tag] = true;
                 $equipments[] = $this->equipment(
                     $row, $code, $sections[$code], $catalogue->get($code, collect())->all(), $eligible, $positions,
                     $corrections, $aliases[$code] ?? [], $targets, $sources, $warnings,
@@ -108,6 +111,9 @@ final class PreviewFunctionalWordImport
             }
             if ($line['heading'] === 2) {
                 [$tag, $description] = array_pad(preg_split('/\s+/u', $line['text'], 2), 2, null);
+                if ($section === 'otros' && preg_match('/^(pulsador)\h*[:–—]\h*(.*)$/isuD', $line['text'], $pulsador)) {
+                    [, $tag, $description] = $pulsador;
+                }
                 $equipment = count($parsed[$section]);
                 $parsed[$section][] = [
                     'tag' => $tag, 'description' => preg_replace('/^[-–—]\h*/u', '', $description ?? ''),
@@ -147,7 +153,7 @@ final class PreviewFunctionalWordImport
 
     private function equipment(array $row, string $section, string $sectionLabel, array $types, array $eligible, array $positions, array $corrections, array $aliases, array &$targets, array &$sources, array &$warnings): array
     {
-        $location = $sectionLabel.' / '.$row['tag'];
+        $location = $sectionLabel.' / '.EquipmentTag::label($section, $row['tag'], $row['description']);
         $equipmentId = (string) Str::uuid();
         $targetLocation = ['section' => $section, 'tag' => $row['tag'], 'equipment' => $equipmentId];
         $titles = [];

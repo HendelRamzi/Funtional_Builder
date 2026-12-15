@@ -8,6 +8,7 @@ use App\Modules\ContentConfiguration\Application\ListGroupContent;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Domain\DocumentContent;
+use App\Modules\FunctionalDocuments\Domain\EquipmentTag;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElement;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElementVersion;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
@@ -111,8 +112,9 @@ final class RevisionContent
                 $equipmentStatus = $this->deletion($equipmentId, $deleted, $old, $user, (bool) $status['deleted_at']);
                 $tag = trim((string) ($item['tag'] ?? ''));
                 $description = (string) ($item['description'] ?? '');
+                $equipmentLabel = EquipmentTag::label($code, $tag, $description);
                 $equipmentContext = [
-                    'tag' => $tag !== '' ? $tag : 'Équipement sans tag',
+                    'tag' => $equipmentLabel !== '' ? $equipmentLabel : 'Équipement sans tag',
                     'equipmentId' => $equipmentId, 'equipmentKey' => (string) $equipmentKey,
                     'rubricsPath' => "sections.$sectionKey.data.equipments.$equipmentKey.rubrics",
                 ];
@@ -126,9 +128,10 @@ final class RevisionContent
                             $this->validation->warn('Non renseignée (facultatif).', 'description', 'Description');
                         }
                     }
-                    $normalized = mb_strtolower($tag);
-                    $this->validation->check($tag === '' || ! isset($tags[$normalized]), 'Ce tag est déjà utilisé.', 'tag', 'Tag');
-                    if ($tag !== '') {
+                    $normalized = EquipmentTag::key($code, $tag, $description);
+                    if ($normalized !== null) {
+                        $message = $equipmentLabel === $tag ? 'Ce tag est déjà utilisé.' : 'Cette combinaison de tag et de description est déjà utilisée.';
+                        $this->validation->check(! isset($tags[$normalized]), $message, 'tag', 'Tag');
                         $tags[$normalized] = true;
                     }
                 }
@@ -158,7 +161,7 @@ final class RevisionContent
                 }
                 $rubrics = $this->orderRubrics($rubrics, $rubricPositions);
                 $type['rubrics'] = array_values($snapshotRubrics + array_intersect_key($allowed, $origins));
-                $equipments[] = ['id' => $equipmentId, 'source_key' => $source, 'type' => $type, 'tag' => $tag ?: null, 'description' => $description ?: null, 'rubrics' => $rubrics, ...$equipmentStatus];
+                $equipments[] = ['id' => $equipmentId, 'source_key' => $source, 'type' => $type, 'tag' => $tag ?: null, 'description' => $description !== '' ? $description : null, 'rubrics' => $rubrics, ...$equipmentStatus];
             }
             // L'ordre alphabétique reste déterministe, y compris en cas de tags provisoirement vides.
             usort($equipments, fn ($a, $b): int => strnatcasecmp($a['tag'] ?? '', $b['tag'] ?? '') ?: strcmp($a['id'], $b['id']));

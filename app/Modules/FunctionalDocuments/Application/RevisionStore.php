@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Domain\DocumentContent;
+use App\Modules\FunctionalDocuments\Domain\EquipmentTag;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentChange;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElement;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElementVersion;
@@ -176,7 +177,7 @@ final class RevisionStore
         DB::table('revision_elements')->where('revision_id', $revision->id)->whereNotNull('parent_element_id')->delete();
         DB::table('revision_elements')->where('revision_id', $revision->id)->delete();
         $entries = [];
-        $visit = function (array $nodes, string $kind, ?string $parent = null) use (&$visit, &$entries, $revision, $user): void {
+        $visit = function (array $nodes, string $kind, ?string $parent = null, string $section = '') use (&$visit, &$entries, $revision, $user): void {
             foreach ($nodes as $position => $node) {
                 $element = DocumentElement::firstOrCreate(['id' => $node['id']], ['functional_document_id' => $revision->functional_document_id, 'kind' => $kind, 'source_key' => $node['source_key'] ?? null, 'equipment_type_id' => $kind === 'equipment' ? Equipment::find($node['source_key'])?->id : null, 'rubric_id' => $kind === 'rubric' ? Rubric::find($node['source_key'])?->id : null, 'created_by' => $user->id]);
                 if ($element->functional_document_id !== $revision->functional_document_id || $element->kind !== $kind) {
@@ -205,11 +206,12 @@ final class RevisionStore
                 $payload = $this->compactStatus($payload);
                 $hash = $this->hash(['payload' => $payload, 'definition' => $definitionId]);
                 $version = DocumentElementVersion::firstOrCreate(['element_id' => $element->id, 'content_hash' => $hash], ['definition_version_id' => $definitionId, 'payload_schema_version' => 1, 'payload' => $payload, 'created_by' => $user->id]);
-                $entry = ['revision_id' => $revision->id, 'functional_document_id' => $revision->functional_document_id, 'element_id' => $element->id, 'element_version_id' => $version->id, 'parent_element_id' => $parent, 'position' => $position, 'family_key' => $kind === 'section' ? $node['family'] : null, 'normalized_tag' => $kind === 'equipment' && filled($node['tag']) ? mb_strtolower(trim($node['tag'])) : null, 'rubric_origin_key' => $kind === 'rubric' ? $node['source_key'] : null];
+                $normalizedTag = $kind === 'equipment' ? EquipmentTag::key($section, $node['tag'] ?? null, $node['description'] ?? null) : null;
+                $entry = ['revision_id' => $revision->id, 'functional_document_id' => $revision->functional_document_id, 'element_id' => $element->id, 'element_version_id' => $version->id, 'parent_element_id' => $parent, 'position' => $position, 'family_key' => $kind === 'section' ? $node['family'] : null, 'normalized_tag' => $normalizedTag, 'rubric_origin_key' => $kind === 'rubric' ? $node['source_key'] : null];
                 DB::table('revision_elements')->insert($entry);
                 $entries[$element->id] = $entry;
                 if ($kind === 'section') {
-                    $visit($node['equipments'], 'equipment', $element->id);
+                    $visit($node['equipments'], 'equipment', $element->id, $node['family']);
                 } elseif ($kind === 'equipment') {
                     $visit($node['rubrics'], 'rubric', $element->id);
                 }
