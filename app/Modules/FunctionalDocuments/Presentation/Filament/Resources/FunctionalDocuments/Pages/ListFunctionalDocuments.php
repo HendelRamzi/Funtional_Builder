@@ -124,7 +124,8 @@ class ListFunctionalDocuments extends ListRecords
                         }),
                     Select::make('destination')->label('Destination dans le formulaire')
                         ->options(fn (Get $get): array => $this->wordImportDestinationOptions($get('source_line')))
-                        ->searchable()->live()->required(),
+                        ->searchable()->live()->required()
+                        ->afterStateUpdated(fn () => $this->dispatch('word-import-reveal-destination')),
                     Toggle::make('remember')->label('Mémoriser ce titre comme alias')
                         ->helperText('Cet alias sera réutilisé dans la même section et pour ce modèle Word.')
                         ->visible(fn (Get $get): bool => $this->wordImportTemplate !== ''
@@ -150,6 +151,9 @@ class ListFunctionalDocuments extends ListRecords
                 $this->correctWordImportLine($data);
                 $this->wordImportReviewCursor = (int) $data['source_line'];
                 $this->getMountedActionSchema()?->fill([]);
+                if ($data['destination'] !== 'auto') {
+                    $this->dispatch('word-import-reveal-destination');
+                }
                 $action->halt();
             });
     }
@@ -242,14 +246,16 @@ class ListFunctionalDocuments extends ListRecords
     private function selectedWordImportTarget(): ?array
     {
         $data = $this->mountedActions[0]['data'] ?? [];
-        $target = $this->wordImportTargets[$data['source_line'] ?? -1] ?? null;
-        $destination = $data['destination'] ?? null;
+        $selected = $data['source_line'] ?? null;
+        $source = $selected ?? $this->wordImportReviewCursor ?? -1;
+        $target = $this->wordImportTargets[$source] ?? null;
+        $destination = $selected === null ? ($this->wordImportCorrections[$source] ?? null) : ($data['destination'] ?? null);
         if ($target === null || ! isset($target['options'][$destination])) {
             return null;
         }
 
         return [
-            'section' => $target['section'], 'tag' => $target['tag'],
+            'section' => $target['section'], 'tag' => $target['tag'], 'equipment' => $target['equipment'] ?? null,
             'rubric' => $target['kind'] === 'rubric' ? (int) $destination : $target['rubric'],
             'group' => $target['kind'] === 'group' ? $destination : null,
         ];
@@ -295,6 +301,9 @@ class ListFunctionalDocuments extends ListRecords
                 'source_line' => (string) $source,
                 'destination' => $this->wordImportCorrections[$source] ?? null,
             ]);
+            if (isset($this->wordImportCorrections[$source])) {
+                $this->dispatch('word-import-reveal-destination');
+            }
         }
     }
 

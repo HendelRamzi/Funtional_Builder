@@ -148,6 +148,8 @@ final class PreviewFunctionalWordImport
     private function equipment(array $row, string $section, string $sectionLabel, array $types, array $eligible, array $positions, array $corrections, array $aliases, array &$targets, array &$sources, array &$warnings): array
     {
         $location = $sectionLabel.' / '.$row['tag'];
+        $equipmentId = (string) Str::uuid();
+        $targetLocation = ['section' => $section, 'tag' => $row['tag'], 'equipment' => $equipmentId];
         $titles = [];
         foreach ($eligible as $definition) {
             $titles[WordRubricContent::label($definition['label'])][] = $definition;
@@ -176,18 +178,18 @@ final class PreviewFunctionalWordImport
                 }
                 $sources[$index] = 'ambiguous';
                 $warnings[] = $location.' — Rubrique inconnue ou indisponible « '.$rubric['title'].' ».';
-                $targets[$index] = $this->rubricTarget($allowed, $section, $row['tag'], $rubric['title']);
+                $targets[$index] = $this->rubricTarget($allowed, $targetLocation, $rubric['title']);
 
                 continue;
             }
             if (isset($corrections[$index])) {
                 $sources[$index] = 'corrected';
-                $targets[$index] = $this->rubricTarget($allowed, $section, $row['tag'], $rubric['title']);
+                $targets[$index] = $this->rubricTarget($allowed, $targetLocation, $rubric['title']);
             }
             if (isset($rubrics[$id])) {
                 $warnings[] = $location.' — Rubrique en double « '.$rubric['title'].' ».';
                 $sources[$index] = 'ambiguous';
-                $targets[$index] = $this->rubricTarget(array_diff_key($allowed, $rubrics), $section, $row['tag'], $rubric['title']);
+                $targets[$index] = $this->rubricTarget(array_diff_key($allowed, $rubrics), $targetLocation, $rubric['title']);
 
                 continue;
             }
@@ -196,7 +198,7 @@ final class PreviewFunctionalWordImport
             $review = $this->content->review($definition['groups'], $rubric['lines'], $corrections);
             $sources = array_replace($sources, $review['sources']);
             foreach ($review['targets'] as $line => $options) {
-                $targets[$line] = ['kind' => 'group', 'options' => $options, 'section' => $section, 'tag' => $row['tag'], 'rubric' => $id];
+                $targets[$line] = ['kind' => 'group', 'options' => $options, ...$targetLocation, 'rubric' => $id];
             }
             foreach ($review['warnings'] as $warning) {
                 $warnings[] = $location.' / '.$definition['label'].' — '.$warning;
@@ -210,14 +212,14 @@ final class PreviewFunctionalWordImport
         uksort($rubrics, fn (int $a, int $b): int => $positions[$a] <=> $positions[$b]);
 
         return [
-            '_tracking_id' => (string) Str::uuid(), 'equipment_type_id' => $type['id'] ?? null,
+            '_tracking_id' => $equipmentId, 'equipment_type_id' => $type['id'] ?? null,
             'tag' => $row['tag'], 'description' => $row['description'] ?: null, 'rubrics' => array_values($rubrics),
         ];
     }
 
-    private function rubricTarget(array $allowed, string $section, string $tag, string $title): array
+    private function rubricTarget(array $allowed, array $location, string $title): array
     {
-        return ['kind' => 'rubric', 'options' => array_column($allowed, 'label', 'id'), 'section' => $section, 'tag' => $tag, 'title' => $title];
+        return ['kind' => 'rubric', 'options' => array_column($allowed, 'label', 'id'), ...$location, 'title' => $title];
     }
 
     private function rubricId(string $title, array $titles, array $allowed, array $aliases, ?string $manual): ?int

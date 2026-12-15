@@ -3,6 +3,24 @@
         const line = $el.querySelector('#word-review-line-' + $event.detail.line);
         line?.querySelector('button')?.focus({ preventScroll: true });
         line?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    })"
+    x-on:word-import-reveal-destination.window="$nextTick(() => {
+        const panel = $refs.importTree;
+        const target = panel?.querySelector('[data-word-review-destination]');
+        if (!target) return;
+
+        for (let branch = target.parentElement.closest('details'); branch; branch = branch.parentElement.closest('details')) {
+            branch.open = true;
+        }
+
+        const panelBounds = panel.getBoundingClientRect();
+        const targetBounds = target.getBoundingClientRect();
+        if (targetBounds.top >= panelBounds.top && targetBounds.bottom <= panelBounds.bottom) return;
+
+        panel.scrollTo({
+            top: panel.scrollTop + targetBounds.top - panelBounds.top - Math.max(0, (panel.clientHeight - targetBounds.height) / 2),
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        });
     })">
     <style>
         .word-review {
@@ -123,15 +141,23 @@
 
     <section class="word-review-panel" aria-label="Arbre de l’import">
         <h3 class="word-review-heading"><x-filament::icon icon="heroicon-o-queue-list" aria-hidden="true" />Arbre de l’import</h3>
-        <div class="word-review-scroll">
+        <div class="word-review-scroll" x-ref="importTree">
             <div class="word-review-tree">
                 @forelse ($sections as $section)
                     <details open>
                         <summary class="word-review-node"><x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />{{ $sectionLabels[$section['type']] ?? $section['type'] }}</summary>
                         <div class="word-review-children">
                             @foreach ($section['data']['equipments'] as $equipment)
+                                @php
+                                    $isEquipmentTarget = $selectedTarget !== null && $selectedTarget['section'] === $section['type']
+                                        && (isset($selectedTarget['equipment'])
+                                            ? $selectedTarget['equipment'] === $equipment['_tracking_id']
+                                            : $selectedTarget['tag'] === $equipment['tag']);
+                                    $hasRubricTarget = $isEquipmentTarget && collect($equipment['rubrics'])
+                                        ->contains(fn (array $rubric): bool => (int) $rubric['data']['rubric_id'] === $selectedTarget['rubric']);
+                                @endphp
                                 <details open>
-                                    <summary class="word-review-node">
+                                    <summary class="word-review-node" @if ($isEquipmentTarget && ! $hasRubricTarget) data-selected data-word-review-destination="equipment" @endif>
                                         <x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />
                                         <span>{{ $equipment['tag'] }}{{ filled($equipment['description']) ? ' · '.$equipment['description'] : '' }}</span>
                                     </summary>
@@ -141,17 +167,18 @@
                                                 $rubricId = $rubric['data']['rubric_id'];
                                                 $definition = $rubricDefinitions->get($rubricId);
                                                 $groups = array_column($definition?->definition['groups'] ?? [], 'label', 'key');
-                                                $isTarget = $selectedTarget !== null && $selectedTarget['section'] === $section['type']
-                                                    && $selectedTarget['tag'] === $equipment['tag'] && $selectedTarget['rubric'] === (int) $rubricId;
+                                                $isTarget = $isEquipmentTarget && $selectedTarget['rubric'] === (int) $rubricId;
+                                                $hasGroupTarget = $isTarget && $selectedTarget['group'] !== null
+                                                    && isset($rubric['data']['content'][$selectedTarget['group']]);
                                             @endphp
                                             <details open>
-                                                <summary class="word-review-node" @if ($isTarget && $selectedTarget['group'] === null) data-selected @endif>
+                                                <summary class="word-review-node" @if ($isTarget && ! $hasGroupTarget) data-selected data-word-review-destination="rubric" @endif>
                                                     <x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />
                                                     {{ $definition?->label ?? $rubric['type'] }}
                                                 </summary>
                                                 <div class="word-review-children">
                                                     @foreach ($rubric['data']['content'] as $group => $blocks)
-                                                        <div class="word-review-content" @if ($isTarget && $selectedTarget['group'] === $group) data-selected @endif>
+                                                        <div class="word-review-content" @if ($hasGroupTarget && $selectedTarget['group'] === $group) data-selected data-word-review-destination="group" @endif>
                                                             @if (filled($groups[$group] ?? null))
                                                                 <p>{{ $groups[$group] }}</p>
                                                             @endif

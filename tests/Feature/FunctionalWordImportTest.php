@@ -233,8 +233,13 @@ class FunctionalWordImportTest extends TestCase
             $this->assertStringNotContainsString('Contenu sous un titre vide', $page->get('wordImportJson'));
 
             $page->call('selectWordImportLine', 6)
-                ->fillForm(['destination' => (string) $interlocks->id, 'remember' => true])
+                ->set('mountedActions.0.data.destination', (string) $interlocks->id)
+                ->assertDispatched('word-import-reveal-destination')
+                ->assertMountedActionModalSeeHtml('data-word-review-destination="equipment"')
+                ->fillForm(['remember' => true])
                 ->callMountedAction()->assertHasNoErrors()
+                ->assertDispatched('word-import-reveal-destination')
+                ->assertMountedActionModalSeeHtml('data-word-review-destination="rubric"')
                 ->assertActionMounted('wordImportPreview')
                 ->assertSet('wordImportSources.6', 'corrected');
 
@@ -327,10 +332,13 @@ class FunctionalWordImportTest extends TestCase
                 ->assertSet('mountedActions.0.data.source_line', '9')
                 ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 11)
                 ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 9)
-                ->fillForm(['destination' => 'stop'])
+                ->set('mountedActions.0.data.destination', 'stop')
+                ->assertDispatched('word-import-reveal-destination')
+                ->assertMountedActionModalSeeHtml('data-word-review-destination="rubric"')
                 ->callMountedAction()->assertHasNoErrors()
                 ->assertActionMounted('wordImportPreview')
                 ->assertSet('wordImportSources.9', 'corrected')
+                ->assertMountedActionModalSeeHtml('data-word-review-destination="group"')
                 ->assertMountedActionModalSee('1 à vérifier')
                 ->call('nextWordImportReviewLine')->assertDispatched('word-import-review-line', line: 11)
                 ->fillForm(['destination' => 'start'])
