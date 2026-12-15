@@ -6,7 +6,7 @@ use Illuminate\Support\Str;
 
 final class EquipmentTag
 {
-    private const array DESCRIPTION_TAGS = ['pulsador', 'secuencia', 'selector'];
+    private const array OTROS_DESCRIPTION_TAGS = ['pulsador', 'selector'];
 
     public static function key(string $section, ?string $tag, ?string $description): ?string
     {
@@ -32,6 +32,8 @@ final class EquipmentTag
 
     public static function usesDescription(string $section, string $tag): bool
     {
-        return $section === 'otros' && in_array(strtolower(trim($tag)), self::DESCRIPTION_TAGS, true);
+        $tag = strtolower(trim($tag));
+
+        return $tag === 'secuencia' || ($section === 'otros' && in_array($tag, self::OTROS_DESCRIPTION_TAGS, true));
     }
 }

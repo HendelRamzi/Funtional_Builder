@@ -15,6 +15,7 @@ use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ListFunctionalDocuments;
@@ -394,12 +395,16 @@ class FunctionalWordImportTest extends TestCase
         }
     }
 
-    public function test_special_tags_in_otros_use_the_tag_and_description_as_their_unique_identity(): void
+    public function test_special_tags_use_the_tag_and_description_in_otros_and_custom_sequence_sections(): void
     {
         $admin = User::factory()->superAdmin()->create();
         $project = Project::factory()->create();
         app(SaveEquipment::class)->handle([
             'code' => 'OTROS', 'label' => 'Otros', 'section_code' => 'otros', 'rubric_selection' => [],
+        ]);
+        $sequences = DocumentSectionType::create(['label' => 'SECUENCIAS']);
+        app(SaveEquipment::class)->handle([
+            'code' => 'SECUENCIA', 'label' => 'Secuencia', 'section_code' => $sequences->code, 'rubric_selection' => [],
         ]);
         $word = new PhpWord;
         $word->addTitleStyle(1, ['bold' => true]);
@@ -412,6 +417,10 @@ class FunctionalWordImportTest extends TestCase
         $body->addTitle('SECUENCIA — Paro línea', 2);
         $body->addTitle('Selector habilitar P3CA1XV01', 2);
         $body->addTitle('SELECTOR:habilitar P3CA1XV02', 2);
+        $body->addTitle('Secuencias', 1);
+        $body->addTitle('Secuencia Krofta', 2);
+        $body->addTitle('Secuencia Poseidon', 2);
+        $body->addTitle('Secuencia Purgomat', 2);
 
         $file = tmpfile();
         try {
@@ -422,12 +431,15 @@ class FunctionalWordImportTest extends TestCase
             $preview = $parser->review($lines);
             $this->assertSame([], $preview['warnings']);
 
-            $duplicate = [...$lines, [...$lines[2], 'text' => 'pulsador  PARO   LÍNEA']];
+            $otrosLines = array_slice($lines, 0, 7);
+            $duplicate = [...$otrosLines, [...$lines[2], 'text' => 'pulsador  PARO   LÍNEA']];
             $this->assertContains('Tag en double « pulsador · PARO LÍNEA ».', $parser->review($duplicate)['warnings']);
-            $duplicate = [...$lines, [...$lines[4], 'text' => 'secuencia paro LÍNEA'], [...$lines[6], 'text' => 'selector habilitar  P3CA1XV02']];
+            $duplicate = [...$otrosLines, [...$lines[4], 'text' => 'secuencia paro LÍNEA'], [...$lines[6], 'text' => 'selector habilitar  P3CA1XV02']];
             $warnings = $parser->review($duplicate)['warnings'];
             $this->assertContains('Tag en double « secuencia · paro LÍNEA ».', $warnings);
             $this->assertContains('Tag en double « selector · habilitar P3CA1XV02 ».', $warnings);
+            $duplicate = [...$lines, [...$lines[8], 'text' => 'SECUENCIA: KROFTA']];
+            $this->assertContains('Tag en double « SECUENCIA · KROFTA ».', $parser->review($duplicate)['warnings']);
             $ordinary = [$lines[0], [...$lines[1], 'text' => 'XV-100 A'], [...$lines[2], 'text' => 'XV-100 B']];
             $this->assertContains('Tag en double « XV-100 ».', $parser->review($ordinary)['warnings']);
             $outside = [[...$lines[0], 'text' => 'Válvulas'], $lines[5], [...$lines[6], 'text' => 'Selector habilitar P3CA1XV02']];
@@ -444,7 +456,9 @@ class FunctionalWordImportTest extends TestCase
             $this->assertSame('Paro línea', $equipment['SECUENCIA']['description']);
             $this->assertSame('habilitar P3CA1XV01', $equipment['Selector']['description']);
             $this->assertSame('habilitar P3CA1XV02', $equipment['SELECTOR']['description']);
-            $this->assertCount(6, $revision->entries()->whereNotNull('normalized_tag')->pluck('normalized_tag')->unique());
+            $sequenceEquipment = collect($tree->sections)->firstWhere('family', $sequences->code)['equipments'];
+            $this->assertEqualsCanonicalizing(['Krofta', 'Poseidon', 'Purgomat'], array_column($sequenceEquipment, 'description'));
+            $this->assertCount(9, $revision->entries()->whereNotNull('normalized_tag')->pluck('normalized_tag')->unique());
 
             $state = $content->formState($tree->toArray());
             $equipmentPath = 'sections.'.array_key_first($state['sections']).'.data.equipments.'.$equipment['Selector']['id'];
