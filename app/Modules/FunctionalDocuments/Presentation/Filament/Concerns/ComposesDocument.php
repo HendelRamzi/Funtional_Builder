@@ -162,6 +162,13 @@ trait ComposesDocument
                         $original = $this->revisionReference[$id]['tag'] ?? null;
                         $deleted = PrototypeRevisions::deletedId($this, $id);
                         $status = PrototypeRevisions::lineStatus($this, $state, $tag, $original, $deleted);
+                        $reference = $this->revisionReference[$id] ?? [];
+                        $navigationStatus = $status;
+                        if ($this->showRevisionChanges && $navigationStatus === null && $reference !== []
+                            && ((string) ($reference['description'] ?? '') !== (string) ($state['description'] ?? '')
+                                || (string) ($reference['tag'] ?? '') !== (string) ($state['tag'] ?? ''))) {
+                            $navigationStatus = 'modified';
+                        }
                         $title = in_array($status, ['added', 'deleted'], true)
                             ? view('filament.pages.partials.rubric-revision-title', [
                                 'title' => $deleted ? ($original ?? $tag) : $tag,
@@ -172,7 +179,7 @@ trait ComposesDocument
                             : PrototypeRevisions::line($this, $state, $tag, $original, $deleted);
 
                         return new HtmlString(
-                            '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'">'.$title.'</span>',
+                            '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'" data-navigation-status="'.e($navigationStatus ?? '').'">'.$title.'</span>',
                         );
                     })
                     ->cloneable()->cloneAction(fn (Action $action): Action => $this->duplicateEquipmentAction($action, $sectionCode))

@@ -280,6 +280,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
 
         $this->travelTo(now()->setDate(2026, 12, 14)->setTime(10, 15));
         data_set($form, "$changed.text", 'Nouvelle consigne Lucie');
+        data_set($form, "$path.description", 'Description révisée');
         $draft = app(SaveRevision::class)->handle($draft, $firstAuthor, 0, $form, []);
 
         $this->travelTo(now()->setTime(11, 45));
@@ -293,6 +294,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->assertSeeHtml('x-tooltip')
             ->assertSeeHtml('Lucie Audit')
             ->assertSeeHtml('Sami Audit')
+            ->assertSeeHtml('data-navigation-status="modified"')
             ->assertSeeHtml('data-rubric-status="deleted"');
         $composer = $page->instance();
         $this->assertSame(

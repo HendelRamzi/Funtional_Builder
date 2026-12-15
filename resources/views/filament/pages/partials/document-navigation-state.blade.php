@@ -1,5 +1,7 @@
 {
     query: '',
+    changesOnly: false,
+    collapsedGroups: [],
     items: [],
     activeKey: null,
     observer: null,
@@ -7,9 +9,21 @@
     frame: null,
     highlightTimer: null,
     root: null,
+    searchText(value) {
+        return (value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    },
+    get searchItems() {
+        const query = this.searchText(this.query.trim());
+        return this.items.filter(item => !query || this.searchText(item.tag + ' ' + (item.description || '')).includes(query));
+    },
     get matchingItems() {
-        const query = this.query.trim().toLowerCase();
-        return this.items.filter(item => !query || item.tag.toLowerCase().includes(query));
+        return this.searchItems.filter(item => !this.changesOnly || item.status);
+    },
+    get activeItem() {
+        return this.items.find(item => item.key === this.activeKey);
+    },
+    get activePosition() {
+        return this.matchingItems.findIndex(item => item.key === this.activeKey);
     },
     get groups() {
         const groups = new Map();
@@ -19,13 +33,54 @@
         }
         return Array.from(groups.values());
     },
+    toggleGroup(key) {
+        this.collapsedGroups = this.collapsedGroups.includes(key)
+            ? this.collapsedGroups.filter(group => group !== key)
+            : [...this.collapsedGroups, key];
+    },
+    isGroupOpen(key) {
+        return !this.collapsedGroups.includes(key);
+    },
+    adjacentItem(direction) {
+        const position = this.activePosition;
+        return this.matchingItems[position + direction];
+    },
+    move(direction, panel) {
+        const item = this.adjacentItem(direction);
+        if (!item) return;
+        this.navigate(item.key);
+        this.revealIndexItem(panel, item.key);
+    },
+    locate(panel) {
+        const item = this.activeItem;
+        if (!item) return;
+        if (!this.searchItems.some(match => match.key === item.key)) this.query = '';
+        if (!item.status) this.changesOnly = false;
+        this.collapsedGroups = this.collapsedGroups.filter(group => group !== item.sectionCode);
+        this.revealIndexItem(panel, item.key, true);
+    },
+    revealIndexItem(panel, key, focus = false) {
+        this.$nextTick(() => {
+            const list = panel.querySelector('.document-index-list');
+            const target = list?.querySelector('[data-index-key=' + CSS.escape(key) + ']');
+            if (!target) return;
+            const offset = target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+            if (offset < 0 || offset + target.offsetHeight > list.clientHeight) {
+                list.scrollTop += offset - (list.clientHeight - target.offsetHeight) / 2;
+            }
+            if (focus) target.focus({ preventScroll: true });
+        });
+    },
     init() {
-        this.$watch('query', () => { if (this.root) this.filter(); });
+        this.$watch('query', () => {
+            if (this.query.trim()) this.collapsedGroups = [];
+            if (this.root) this.filter();
+        });
         // Les références des enfants Alpine sont disponibles après leur initialisation.
         this.$nextTick(() => {
             this.root = this.$refs.structure;
             this.observer = new MutationObserver(() => this.schedule());
-            this.observer.observe(this.root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-tag', 'data-description', 'data-comments-open', 'data-comments-resolved'] });
+            this.observer.observe(this.root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-tag', 'data-description', 'data-comments-open', 'data-comments-resolved', 'data-navigation-status', 'data-revision'] });
             this.sync();
         });
     },
@@ -42,27 +97,30 @@
             const key = marker.dataset.documentEquipment;
             card.id = 'document-equipment-' + key;
             card.classList.add('document-equipment-target');
-            return { key, tag: marker.dataset.tag || '', description: marker.dataset.description || '', sectionCode: list.dataset.documentEquipmentList, sectionLabel: list.dataset.documentSectionLabel, openComments: Number(marker.dataset.commentsOpen || 0), resolvedComments: Number(marker.dataset.commentsResolved || 0) };
+            const status = marker.dataset.navigationStatus || (card.querySelector('[data-revision]') ? 'modified' : '');
+            return { key, status, tag: marker.dataset.tag || '', description: marker.dataset.description || '', sectionCode: list.dataset.documentEquipmentList, sectionLabel: list.dataset.documentSectionLabel, openComments: Number(marker.dataset.commentsOpen || 0), resolvedComments: Number(marker.dataset.commentsResolved || 0) };
         }).filter(Boolean);
+        if (!this.activeItem) this.activeKey = null;
         this.filter();
         this.observeVisible();
     },
     card(key) { return this.root.querySelector('#' + CSS.escape('document-equipment-' + key)); },
     filter() {
-        const matches = new Set(this.matchingItems.map(item => item.key));
+        const matches = new Set(this.searchItems.map(item => item.key));
+        const sections = new Set(this.searchItems.map(item => item.sectionCode));
         for (const item of this.items) {
             this.card(item.key)?.toggleAttribute('data-navigation-hidden', !matches.has(item.key));
         }
         for (const list of this.root.querySelectorAll('[data-document-equipment-list]')) {
             const section = list.closest('li.fi-fo-builder-item');
-            const hasMatches = this.matchingItems.some(item => item.sectionCode === list.dataset.documentEquipmentList);
-            section?.toggleAttribute('data-navigation-hidden', Boolean(this.query.trim()) && !hasMatches);
+            section?.toggleAttribute('data-navigation-hidden', Boolean(this.query.trim()) && !sections.has(list.dataset.documentEquipmentList));
         }
-        if (!matches.has(this.activeKey)) this.activeKey = null;
     },
     navigate(key) {
         const card = this.card(key);
         if (!card) return;
+        const sectionCode = this.items.find(item => item.key === key)?.sectionCode;
+        this.collapsedGroups = this.collapsedGroups.filter(group => group !== sectionCode);
         // Les événements natifs ouvrent uniquement la carte et ses sections parentes.
         for (let element = card; element && element !== this.root; element = element.parentElement) {
             if (element.matches('li.fi-fo-repeater-item, li.fi-fo-builder-item')) {
@@ -115,11 +173,23 @@
     },
     observeVisible() {
         this.intersection?.disconnect();
+        const visible = new Set();
         this.intersection = new IntersectionObserver(entries => {
-            const visible = entries.filter(entry => entry.isIntersecting && !entry.target.hasAttribute('data-navigation-hidden'))
-                .sort((left, right) => left.boundingClientRect.top - right.boundingClientRect.top);
-            if (visible.length) this.activeKey = visible[0].target.id.replace('document-equipment-', '');
-        }, { rootMargin: '-100px 0px -55% 0px', threshold: 0 });
+            for (const entry of entries) {
+                if (entry.isIntersecting) visible.add(entry.target);
+                else visible.delete(entry.target);
+            }
+            let top = null;
+            let topOffset = Infinity;
+            for (const card of visible) {
+                if (card.hasAttribute('data-navigation-hidden')) continue;
+                const offset = card.getBoundingClientRect().top;
+                if (offset >= topOffset) continue;
+                top = card;
+                topOffset = offset;
+            }
+            if (top) this.activeKey = top.id.replace('document-equipment-', '');
+        }, { rootMargin: '-100px 0px 0px 0px', threshold: 0 });
         for (const item of this.items) {
             const card = this.card(item.key);
             if (card) this.intersection.observe(card);

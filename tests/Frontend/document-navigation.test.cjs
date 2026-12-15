@@ -20,18 +20,18 @@ function card() {
     };
 }
 
-test('search matches partial tags, ignores case and resets without changing the equipment list', () => {
+test('search matches tags and descriptions without case or accent sensitivity', () => {
     const state = navigator();
     state.items = [
         { key: 'a', tag: 'XV-101', sectionCode: 'valve', sectionLabel: 'Valves' },
         { key: 'b', tag: 'XV-102', sectionCode: 'valve', sectionLabel: 'Valves' },
-        { key: 'c', tag: 'M-201', sectionCode: 'motor', sectionLabel: 'Moteurs' },
+        { key: 'c', tag: 'M-201', description: 'Moteur de sécurité', sectionCode: 'motor', sectionLabel: 'Moteurs' },
     ];
     const original = JSON.stringify(state.items);
     state.query = ' xv-10 ';
     assert.deepEqual(Array.from(state.matchingItems, item => item.key), ['a', 'b']);
     assert.equal(state.groups.length, 1);
-    state.query = 'M-201';
+    state.query = 'securite';
     assert.equal(state.matchingItems[0].key, 'c');
     state.query = 'absent';
     assert.equal(state.matchingItems.length, 0);
@@ -57,11 +57,53 @@ test('filter hides only unmatched cards and sections, then restores them without
     assert.equal(cards.a.hasAttribute('data-navigation-hidden'), false);
     assert.equal(cards.b.hasAttribute('data-navigation-hidden'), true);
     assert.equal(sections.motor.hasAttribute('data-navigation-hidden'), true);
-    assert.equal(state.activeKey, null);
+    assert.equal(state.activeKey, 'b');
     state.query = '';
     state.filter();
     assert.equal(cards.b.hasAttribute('data-navigation-hidden'), false);
     assert.equal(sections.motor.hasAttribute('data-navigation-hidden'), false);
+});
+
+test('the revision filter, position and arrows use the same equipment list', () => {
+    const state = navigator();
+    state.items = [
+        { key: 'a', tag: 'XV-101', status: 'added', sectionCode: 'valve' },
+        { key: 'b', tag: 'XV-102', status: '', sectionCode: 'valve' },
+        { key: 'c', tag: 'M-201', status: 'modified', sectionCode: 'motor' },
+    ];
+    state.changesOnly = true;
+    state.activeKey = 'a';
+    assert.equal(state.activePosition, 0);
+    assert.equal(state.adjacentItem(1).key, 'c');
+    assert.equal(state.adjacentItem(-1), undefined);
+    state.query = 'M-201';
+    assert.equal(state.adjacentItem(1).key, 'c');
+    state.activeKey = 'c';
+    assert.equal(state.activePosition, 0);
+    assert.equal(state.adjacentItem(1), undefined);
+    state.toggleGroup('motor');
+    assert.equal(state.isGroupOpen('motor'), false);
+    state.toggleGroup('motor');
+    assert.equal(state.isGroupOpen('motor'), true);
+});
+
+test('locate reveals an active row hidden by search, change filter and a collapsed group', () => {
+    const state = navigator();
+    state.items = [{ key: 'a', tag: 'XV-101', status: '', sectionCode: 'valve' }];
+    state.activeKey = 'a';
+    state.query = 'nonmatching';
+    state.changesOnly = true;
+    state.toggleGroup('valve');
+    let focused = false;
+    const target = { offsetHeight: 40, getBoundingClientRect: () => ({ top: 300 }), focus: () => { focused = true; } };
+    const list = { querySelector: () => target, clientHeight: 200, scrollTop: 0, getBoundingClientRect: () => ({ top: 0 }) };
+    state.$nextTick = callback => callback();
+    state.locate({ querySelector: () => list });
+    assert.equal(state.query, '');
+    assert.equal(state.changesOnly, false);
+    assert.equal(state.isGroupOpen('valve'), true);
+    assert.equal(list.scrollTop, 220);
+    assert.equal(focused, true);
 });
 
 test('navigation expands the equipment and its section, scrolls and focuses without opening other cards', () => {
@@ -112,12 +154,28 @@ test('initialization waits for child refs and observers are released when the pa
     assert.equal(intersectionDisconnected, true);
 });
 
+test('the first visible equipment stays active when a later one enters the viewport', () => {
+    let updateVisibility;
+    const state = navigator({ IntersectionObserver: class {
+        constructor(callback) { updateVisibility = callback; }
+        observe() {}
+    } });
+    const first = { ...card(), id: 'document-equipment-a', getBoundingClientRect: () => ({ top: 100 }) };
+    const second = { ...card(), id: 'document-equipment-b', getBoundingClientRect: () => ({ top: 500 }) };
+    state.observeVisible();
+    updateVisibility([{ target: first, isIntersecting: true }]);
+    updateVisibility([{ target: second, isIntersecting: true }]);
+    assert.equal(state.activeKey, 'a');
+    updateVisibility([{ target: first, isIntersecting: false }]);
+    assert.equal(state.activeKey, 'b');
+});
+
 test('synchronization follows equipment additions, tag edits and deletions while a filter is active', () => {
     const state = navigator({ IntersectionObserver: class { observe() {} disconnect() {} } });
     const section = card();
     const list = { dataset: { documentEquipmentList: 'valve', documentSectionLabel: 'Valves' }, closest: () => section };
     function marker(key, tag) {
-        const item = { ...card(), classList: { add() {} } };
+        const item = { ...card(), classList: { add() {} }, querySelector: () => null };
         return {
             dataset: { documentEquipment: key, tag, description: 'Valve' },
             item,
@@ -135,9 +193,11 @@ test('synchronization follows equipment additions, tag edits and deletions while
     // Les deux états coexistent et se mettent à jour après une réponse serveur.
     markers[0].dataset.commentsOpen = '2';
     markers[0].dataset.commentsResolved = '1';
+    markers[0].item.querySelector = () => ({});
     state.sync();
     assert.equal(state.items[0].openComments, 2);
     assert.equal(state.items[0].resolvedComments, 1);
+    assert.equal(state.items[0].status, 'modified');
     markers.push(marker('b', 'XV-102'));
     state.sync();
     assert.equal(state.matchingItems.length, 2);
