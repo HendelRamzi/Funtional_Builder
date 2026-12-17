@@ -87,6 +87,74 @@ test('the revision filter, position and arrows use the same equipment list', () 
     assert.equal(state.isGroupOpen('motor'), true);
 });
 
+test('equipment view keeps one editable card mounted and returns to it in document view', () => {
+    const state = navigator({ CustomEvent: class { constructor(type) { this.type = type; } } });
+    const sections = { valve: card(), motor: card() };
+    const cards = { a: card(), b: card(), c: card() };
+    const lists = Object.keys(sections).map(code => ({ dataset: { documentEquipmentList: code }, closest: () => sections[code] }));
+    state.root = { querySelector: selector => cards[selector.replace('#document-equipment-', '')], querySelectorAll: () => lists };
+    state.items = [
+        { key: 'a', tag: 'Pulsador', description: 'Arrêt', status: '', sectionCode: 'valve' },
+        { key: 'b', tag: 'Pulsador', description: 'Marche', status: 'modified', sectionCode: 'valve' },
+        { key: 'c', tag: 'MP334', status: 'modified', sectionCode: 'motor' },
+    ];
+    state.$refs = {};
+    state.$nextTick = () => {};
+    state.$dispatch = () => {};
+    const expandEvents = [];
+    for (const [key, element] of Object.entries(cards)) {
+        element.matches = () => true;
+        element.dispatchEvent = event => expandEvents.push([key, event.type]);
+    }
+
+    state.changesOnly = true;
+    state.activeKey = 'a';
+    state.showView('equipment');
+    assert.equal(state.activeKey, 'b');
+    assert.equal(cards.a.hasAttribute('data-navigation-hidden'), true);
+    assert.equal(cards.b.hasAttribute('data-navigation-hidden'), false);
+    assert.equal(sections.motor.hasAttribute('data-navigation-hidden'), true);
+    assert.deepEqual(expandEvents, [['b', 'expand']]);
+
+    cards.b.draftValue = 'Texte en cours';
+    state.move(1);
+    assert.equal(state.activeKey, 'c');
+    assert.equal(state.activePosition, 1);
+    assert.equal(sections.valve.hasAttribute('data-navigation-hidden'), true);
+    assert.equal(sections.motor.hasAttribute('data-navigation-hidden'), false);
+    state.move(-1);
+    assert.equal(state.activeKey, 'b');
+    assert.equal(cards.b.draftValue, 'Texte en cours');
+
+    state.observeVisible = () => {};
+    state.showView('document');
+    assert.equal(state.activeKey, 'b');
+    assert.equal(state.changesOnly, true);
+    assert.equal(cards.a.hasAttribute('data-navigation-hidden'), false);
+    assert.equal(cards.c.hasAttribute('data-navigation-hidden'), false);
+});
+
+test('equipment view recovers from an empty search without showing unrelated cards', () => {
+    const state = navigator();
+    const onlyCard = card();
+    state.root = { querySelector: () => onlyCard, querySelectorAll: () => [] };
+    state.expandCard = () => {};
+    state.items = [{ key: 'a', tag: 'XV-101', sectionCode: 'valve' }];
+    state.activeKey = 'a';
+    state.viewMode = 'equipment';
+
+    state.query = 'inconnu';
+    state.filter();
+    assert.equal(state.activeItem, undefined);
+    assert.equal(state.adjacentItem(1), undefined);
+    assert.equal(onlyCard.hasAttribute('data-navigation-hidden'), true);
+
+    state.query = 'XV-101';
+    state.filter();
+    assert.equal(state.activeKey, 'a');
+    assert.equal(onlyCard.hasAttribute('data-navigation-hidden'), false);
+});
+
 test('collapsing and expanding the summary leaves the active equipment and filters intact', () => {
     const state = navigator();
     state.items = [

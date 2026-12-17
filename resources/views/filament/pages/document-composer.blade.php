@@ -12,19 +12,63 @@
     @endif
     {{-- Le filtre ne modifie jamais l'état du formulaire : les cartes restent montées. --}}
     <div x-data="@include('filament.pages.partials.document-navigation-state')" x-on:form-validation-error.window="query = ''"
+        x-bind:data-document-view="viewMode" @if (method_exists($this, 'saveDocument') && ! $this->canEdit) data-document-read-only @endif
         x-on:document-validation-focus.window="focusValidationIssue($event.detail)" class="document-workspace">
         <style>
-            .document-workspace { display: grid; gap: 1.5rem; align-items: start; }
+            .document-workspace {
+                --document-surface: white;
+                --document-border: var(--gray-200);
+                --document-muted: var(--gray-600);
+                --document-accent: var(--primary-700);
+                --document-active: color-mix(in srgb, var(--primary-500) 12%, transparent);
+                display: grid; gap: 1.25rem 1.5rem; align-items: start;
+            }
+            .dark .document-workspace {
+                --document-surface: var(--gray-900);
+                --document-border: var(--gray-800);
+                --document-muted: var(--gray-400);
+                --document-accent: var(--primary-400);
+            }
             .document-validation-summary { grid-column: 1 / -1; }
             .document-structure { min-width: 0; }
+            .document-view-toolbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+            .document-view-switch { display: inline-flex; gap: .125rem; padding: .125rem; border: 1px solid var(--document-border); border-radius: .625rem; background: var(--document-surface); }
+            .document-view-switch button { display: inline-flex; align-items: center; gap: .375rem; padding: .4rem .7rem; border-radius: .5rem; font-size: .875rem; cursor: pointer; }
+            .document-view-switch button .fi-icon { width: 1rem; height: 1rem; }
+            .document-view-switch button[aria-pressed=true] { color: var(--document-accent); background: var(--document-active); }
+            .document-view-switch button:focus-visible { outline: 2px solid var(--document-accent); outline-offset: -2px; }
+            .document-focus-heading {
+                display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem;
+                padding: 1rem; margin-bottom: .875rem; border: 1px solid var(--document-border);
+                border-radius: .875rem; background: var(--document-surface); scroll-margin-top: 6rem;
+            }
+            .document-focus-title { flex: 1 1 16rem; min-width: 0; }
+            .document-focus-title p, .document-focus-controls { color: var(--document-muted); font-size: .8125rem; }
+            .document-focus-title h2 { font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; scroll-margin-top: 7rem; }
+            .document-focus-controls { display: flex; align-items: center; gap: .625rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+            .document-focus-controls .fi-icon-btn { border: 1px solid var(--document-border); border-radius: .5rem; }
+            .document-focus-empty { margin-bottom: 1rem; }
+            .document-workspace[data-document-view=equipment] [data-document-section-card] { background: transparent; box-shadow: none; }
+            .document-workspace[data-document-view=equipment] [data-document-section-card] > .fi-fo-builder-item-content { padding: 0; border: 0; }
+            .document-workspace[data-document-view=equipment] :is(
+                [data-document-section-card] > .fi-fo-builder-item-header,
+                [data-document-equipment-list] > .fi-fo-repeater-actions,
+                [data-document-equipment-list] > .fi-fo-repeater-add,
+                .document-structure .fi-fo-builder:not(.fi-fo-builder .fi-fo-builder) > :is(.fi-fo-builder-block-picker, .fi-fo-builder-actions)
+            ) { display: none; }
+            .document-workspace[data-document-view=equipment][data-document-read-only] .document-equipment-target
+                > .fi-fo-repeater-item-content > .fi-sc > .fi-grid-col:has(> .fi-sc-component > .fi-fo-field
+                    :is([data-document-validation-field$=":tag"], [data-document-validation-field$=":description"])):not(:has([data-revision=modified])) { display: none; }
+            .document-workspace[data-document-view=equipment] .document-equipment-target > .fi-fo-repeater-item-header
+                > .fi-fo-repeater-item-header-label:not(:has([data-equipment-status])) { visibility: hidden; }
             .document-index-desktop { display: none; }
             .document-index {
-                --index-surface: white;
-                --index-border: var(--gray-200);
-                --index-muted: var(--gray-600);
+                --index-surface: var(--document-surface);
+                --index-border: var(--document-border);
+                --index-muted: var(--document-muted);
                 --index-hover: var(--gray-50);
-                --index-accent: var(--primary-700);
-                --index-active: color-mix(in srgb, var(--primary-500) 12%, transparent);
+                --index-accent: var(--document-accent);
+                --index-active: var(--document-active);
                 overflow: hidden;
                 border: 1px solid var(--index-border);
                 border-radius: .875rem;
@@ -32,12 +76,7 @@
                 font-size: .875rem;
             }
             .dark .document-index {
-                --index-surface: var(--gray-900);
-                --index-border: var(--gray-800);
-                --index-muted: var(--gray-400);
                 --index-hover: var(--gray-800);
-                --index-accent: var(--primary-400);
-                --index-active: color-mix(in srgb, var(--primary-500) 12%, transparent);
             }
             .document-index-header, .document-index-toolbar, .document-index-footer {
                 display: flex; align-items: center; justify-content: space-between; gap: .5rem;
@@ -81,7 +120,7 @@
             .document-index-footer strong { font-weight: 600; overflow-wrap: anywhere; }
             .document-structure [data-navigation-hidden] { display: none !important; }
             .document-equipment-target { scroll-margin-top: 7rem; }
-            .document-equipment-highlight { outline: 2px solid #d97706; outline-offset: 3px; border-radius: .75rem; }
+            .document-workspace[data-document-view=document] .document-equipment-highlight { outline: 2px solid #d97706; outline-offset: 3px; border-radius: .75rem; }
             @media (min-width: 1024px) {
                 .document-workspace { grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr); }
                 .document-index-desktop { display: block; position: sticky; top: 6rem; }
@@ -99,19 +138,48 @@
             ])
         @endif
 
-        <div class="document-index-mobile">
-            <x-filament::button color="gray" outlined icon="heroicon-o-list-bullet" x-on:click="$dispatch('open-modal', { id: 'document-index-mobile' })">
+        <div class="document-view-toolbar">
+            <div class="document-view-switch" role="group" aria-label="Vue du formulaire">
+                <button type="button" aria-controls="document-structure" x-bind:aria-pressed="viewMode === 'document'" x-on:click="showView('document')">
+                    <x-filament::icon icon="heroicon-o-document-text" aria-hidden="true" /> Document
+                </button>
+                <button type="button" aria-controls="document-structure" x-bind:aria-pressed="viewMode === 'equipment'" x-on:click="showView('equipment')">
+                    <x-filament::icon icon="heroicon-o-square-3-stack-3d" aria-hidden="true" /> Équipement
+                </button>
+            </div>
+            <x-filament::button class="document-index-mobile" color="gray" outlined icon="heroicon-o-list-bullet" x-on:click="$dispatch('open-modal', { id: 'document-index-mobile' })">
                 Sommaire
             </x-filament::button>
         </div>
 
-        <main class="document-structure" x-ref="structure" aria-label="Structure du document">
-            <div x-cloak x-show="query.trim() && searchItems.length === 0" style="margin-bottom: 1rem;">
+        <main id="document-structure" class="document-structure" aria-label="Structure du document">
+            <header class="document-focus-heading" x-cloak x-show="viewMode === 'equipment' && activeItem">
+                <div class="document-focus-title">
+                    <p x-text="activeItem?.sectionLabel"></p>
+                    <h2 x-ref="equipmentHeading" x-text="[activeItem?.tag || 'Nouvel équipement', activeItem?.description].filter(Boolean).join(' — ')"></h2>
+                </div>
+                <div class="document-focus-controls" role="group" aria-label="Parcourir les équipements">
+                    <x-filament::icon-button color="gray" icon="heroicon-m-chevron-left" label="Équipement précédent" tooltip="Équipement précédent"
+                        x-bind:disabled="!adjacentItem(-1)" x-on:click="move(-1)" />
+                    <span role="status" x-text="(activePosition + 1) + ' sur ' + matchingItems.length"></span>
+                    <x-filament::icon-button color="gray" icon="heroicon-m-chevron-right" label="Équipement suivant" tooltip="Équipement suivant"
+                        x-bind:disabled="!adjacentItem(1)" x-on:click="move(1)" />
+                </div>
+            </header>
+            <div class="document-focus-empty" x-cloak x-show="viewMode === 'equipment' && !activeItem">
+                <x-filament::section>
+                    <p x-text="!items.length ? 'Aucun équipement dans ce document.' : 'Aucun équipement ne correspond aux filtres.'"></p>
+                    <x-filament::button class="mt-3" color="gray" outlined x-show="items.length" x-on:click="query = ''; changesOnly = false">
+                        Réinitialiser les filtres
+                    </x-filament::button>
+                </x-filament::section>
+            </div>
+            <div x-cloak x-show="viewMode === 'document' && query.trim() && searchItems.length === 0" style="margin-bottom: 1rem;">
                 <x-filament::section heading="Aucun équipement trouvé" description="Essayez un autre tag ou une autre description.">
                     <x-filament::button color="gray" outlined x-on:click="query = ''">Tout afficher</x-filament::button>
                 </x-filament::section>
             </div>
-            <form wire:submit="validateDocument"
+            <form wire:submit="validateDocument" x-ref="structure"
                 @if (method_exists($this, 'saveDocument'))
                     x-on:click="if ($event.target.closest('[data-document-rubric-picker] .fi-fo-builder-block-picker > .fi-dropdown-trigger')) $wire.refreshDocumentStatus()"
                 @endif
@@ -125,7 +193,7 @@
             </form>
         </main>
 
-        <aside class="document-index-desktop" aria-label="Sommaire du document">
+        <aside class="document-index-desktop" x-ref="desktopIndex" aria-label="Sommaire du document">
             @include('filament.pages.partials.document-navigation', ['navigationId' => 'desktop'])
         </aside>
 

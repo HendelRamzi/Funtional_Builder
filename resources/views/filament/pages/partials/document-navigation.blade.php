@@ -79,7 +79,7 @@
             x-text="!items.length ? 'Aucun équipement dans ce document.' : !searchItems.length ? 'Aucun équipement ne correspond à la recherche.' : 'Aucun équipement modifié dans cette sélection.'"></p>
     </div>
 
-    <footer class="document-index-footer" x-cloak x-show="matchingItems.length">
+    <footer class="document-index-footer" x-cloak x-show="viewMode === 'document' && matchingItems.length">
         <x-filament::icon-button color="gray" icon="heroicon-m-arrow-up" label="Équipement précédent" tooltip="Équipement précédent"
             x-bind:disabled="!adjacentItem(-1)" x-on:click="move(-1, $el.closest('.document-index'))" />
         <span x-show="activePosition >= 0">
