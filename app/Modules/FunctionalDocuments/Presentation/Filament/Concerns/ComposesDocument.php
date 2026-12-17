@@ -159,11 +159,22 @@ trait ComposesDocument
                         $counts = $this->commentCounts($key, aggregate: true);
 
                         $id = $state['_tracking_id'] ?? '';
-                        $tag = $state['tag'] ?? 'Nouvel équipement';
-                        $original = $this->revisionReference[$id]['tag'] ?? null;
-                        $deleted = PrototypeRevisions::deletedId($this, $id);
-                        $status = PrototypeRevisions::lineStatus($this, $state, $tag, $original, $deleted);
+                        $tag = trim($state['tag'] ?? '');
+                        $description = trim($state['description'] ?? '');
+                        $label = $tag !== '' ? $tag : 'Nouvel équipement';
+                        if ($description !== '') {
+                            $label .= ' — '.$description;
+                        }
+
                         $reference = $this->revisionReference[$id] ?? [];
+                        $original = $reference['tag'] ?? null;
+                        $originalDescription = trim($reference['description'] ?? '');
+                        if ($original !== null && $originalDescription !== '') {
+                            $original .= ' — '.$originalDescription;
+                        }
+
+                        $deleted = PrototypeRevisions::deletedId($this, $id);
+                        $status = PrototypeRevisions::lineStatus($this, $state, $label, $original, $deleted);
                         $navigationStatus = $status;
                         if ($this->showRevisionChanges && $navigationStatus === null && $reference !== []
                             && ((string) ($reference['description'] ?? '') !== (string) ($state['description'] ?? '')
@@ -172,12 +183,12 @@ trait ComposesDocument
                         }
                         $title = in_array($status, ['added', 'deleted'], true)
                             ? view('filament.pages.partials.rubric-revision-title', [
-                                'title' => $deleted ? ($original ?? $tag) : $tag,
+                                'title' => $deleted ? ($original ?? $label) : $label,
                                 'status' => $status,
                                 'equipment' => true,
                                 'tooltip' => PrototypeRevisions::badgeTooltip($this, $state, $status),
                             ])->render()
-                            : PrototypeRevisions::line($this, $state, $tag, $original, $deleted);
+                            : PrototypeRevisions::line($this, $state, $label, $original, $deleted);
 
                         return new HtmlString(
                             '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'" data-navigation-status="'.e($navigationStatus ?? '').'">'.$title.'</span>',
