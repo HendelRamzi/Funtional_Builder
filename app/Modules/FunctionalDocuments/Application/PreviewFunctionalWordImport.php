@@ -30,7 +30,7 @@ final class PreviewFunctionalWordImport
     public function review(array $lines, array $corrections = [], array $aliases = []): array
     {
         $sections = DocumentSectionType::options();
-        [$parsed, $sources, $warnings] = $this->structure($lines, $sections);
+        [$parsed, $sources, $warnings, $deletionProtection] = $this->structure($lines, $sections);
         $catalogue = collect($this->configurations->all())->groupBy('section_code');
         $rubrics = Rubric::query()->with('sections')->inCatalogueOrder()->get();
         $compiled = $rubrics->mapWithKeys(fn (Rubric $rubric): array => [$rubric->id => $rubric->compiledDefinition()->toArray()]);
@@ -39,6 +39,10 @@ final class PreviewFunctionalWordImport
         $targets = $tags = [];
 
         foreach ($parsed as $code => $rows) {
+            $warningOffset = count($warnings);
+            if ($rows === []) {
+                $deletionProtection['sections'][$code] = true;
+            }
             $eligible = $rubrics->filter(fn (Rubric $rubric): bool => $rubric->allowsSection($code))
                 ->mapWithKeys(fn (Rubric $rubric): array => [$rubric->id => $compiled[$rubric->id]])->all();
             $equipments = [];
@@ -46,14 +50,21 @@ final class PreviewFunctionalWordImport
                 $key = EquipmentTag::key($code, $row['tag'], $row['description']);
                 if ($key !== null) {
                     if (isset($tags[$key])) {
+                        $deletionProtection['sections'][$tags[$key]] = true;
                         $warnings[] = 'Tag en double « '.EquipmentTag::label($code, $row['tag'], $row['description']).' ».';
                     }
-                    $tags[$key] = true;
+                    $tags[$key] = $code;
                 }
                 $equipments[] = $this->equipment(
                     $row, $code, $sections[$code], $catalogue->get($code, collect())->all(), $eligible, $positions,
                     $corrections, $aliases[$code] ?? [], $targets, $sources, $warnings,
                 );
+            }
+            foreach (array_slice($warnings, $warningOffset) as $warning) {
+                if (! str_ends_with($warning, '— Type d’équipement à confirmer.')) {
+                    $deletionProtection['sections'][$code] = true;
+                    break;
+                }
             }
             $state['sections'][] = ['type' => $code, 'data' => [
                 '_tracking_id' => (string) Str::uuid(), 'equipments' => $equipments,
@@ -63,7 +74,7 @@ final class PreviewFunctionalWordImport
             array_unshift($warnings, 'Aucune section du catalogue n’a été reconnue en Heading 01.');
         }
 
-        return compact('state', 'warnings', 'sources', 'targets');
+        return compact('state', 'warnings', 'sources', 'targets', 'deletionProtection');
     }
 
     private function structure(array $lines, array $sections): array
@@ -85,6 +96,7 @@ final class PreviewFunctionalWordImport
         }
 
         $parsed = $sources = $warnings = [];
+        $deletionProtection = ['sections' => [], 'absent' => false];
         $section = $equipment = $rubric = null;
         foreach ($lines as $index => $line) {
             $sources[$index] = 'ignored';
@@ -92,6 +104,7 @@ final class PreviewFunctionalWordImport
                 $section = $lookup[WordRubricContent::label($line['text'])] ?? null;
                 $equipment = $rubric = null;
                 if ($section === null) {
+                    $deletionProtection['absent'] = true;
                     $warnings[] = 'Section non reconnue « '.$line['text'].' ».';
                 } else {
                     $parsed[$section] ??= [];
@@ -106,6 +119,7 @@ final class PreviewFunctionalWordImport
             if ($line['heading'] === 2 && $line['text'] === '') {
                 $equipment = $rubric = null;
                 $warnings[] = $sections[$section].' — Heading 02 sans tag.';
+                $deletionProtection['sections'][$section] = true;
 
                 continue;
             }
@@ -127,6 +141,7 @@ final class PreviewFunctionalWordImport
             }
             if ($equipment === null) {
                 if ($line['heading'] === 3) {
+                    $deletionProtection['sections'][$section] = true;
                     $warnings[] = $sections[$section].' — rubrique sans Heading 02 « '.$line['text'].' ».';
                 }
 
@@ -136,6 +151,7 @@ final class PreviewFunctionalWordImport
             $row = &$parsed[$section][$equipment];
             if ($line['heading'] === 3 && $line['text'] === '') {
                 $rubric = null;
+                $deletionProtection['sections'][$section] = true;
             } elseif ($line['heading'] === 3) {
                 $rubric = $index;
                 $row['rubrics'][$rubric] = ['title' => $line['text'], 'lines' => []];
@@ -149,7 +165,7 @@ final class PreviewFunctionalWordImport
             unset($row);
         }
 
-        return [$parsed, $sources, $warnings];
+        return [$parsed, $sources, $warnings, $deletionProtection];
     }
 
     private function equipment(array $row, string $section, string $sectionLabel, array $types, array $eligible, array $positions, array $corrections, array $aliases, array &$targets, array &$sources, array &$warnings): array

@@ -68,7 +68,7 @@ final class ImportFunctionalDocument
         return $missing;
     }
 
-    private function assignTypes(array $state, array $selected): array
+    public function assignTypes(array $state, array $selected): array
     {
         $missing = $this->missingTypes($state);
         $hasEquipment = false;

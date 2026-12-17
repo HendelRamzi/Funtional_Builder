@@ -84,6 +84,7 @@ final class ReadRubricHistory
             'author' => $event->author?->name ?? 'Auteur inconnu',
             'date' => $event->created_at,
             'revision' => $event->revision->label,
+            'importedFile' => $event->details['word_import'] ?? null,
             'operation' => $event->operation,
             'changes' => $changes,
         ];

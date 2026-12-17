@@ -169,7 +169,7 @@ final class RevisionStore
         return RubricDefinitionVersion::whereIn('id', array_unique($ids))->get()->keyBy('id');
     }
 
-    public function write(DocumentRevision $revision, array $tree, User $user, bool $journal = true): void
+    public function write(DocumentRevision $revision, array $tree, User $user, bool $journal = true, ?string $importedFile = null): void
     {
         $before = $revision->entries()->get()->keyBy('element_id');
         // Enfant d'abord : les clés étrangères empêchent les rattachements hors composition.
@@ -229,7 +229,15 @@ final class RevisionStore
             if ($old && $new && $old->element_version_id === $new['element_version_id'] && $old->parent_element_id === $new['parent_element_id'] && $old->position === $new['position']) {
                 continue;
             }
-            DocumentChange::create(['revision_id' => $revision->id, 'save_version' => $revision->save_version, 'element_id' => $id, 'operation' => $new === null ? 'deleted' : ($old === null ? (isset($previouslyDeleted[$id]) ? 'restored' : 'added') : ($old->element_version_id !== $new['element_version_id'] ? 'modified' : 'moved')), 'previous_version_id' => $old?->element_version_id, 'new_version_id' => $new['element_version_id'] ?? null, 'details' => ['previous_parent' => $old?->parent_element_id, 'previous_position' => $old?->position, 'parent' => $new['parent_element_id'] ?? null, 'position' => $new['position'] ?? null, 'deleted_individually' => $nodes[$id]['deleted_individually'] ?? false], 'author_id' => $user->id]);
+            $details = [
+                'previous_parent' => $old?->parent_element_id, 'previous_position' => $old?->position,
+                'parent' => $new['parent_element_id'] ?? null, 'position' => $new['position'] ?? null,
+                'deleted_individually' => $nodes[$id]['deleted_individually'] ?? false,
+            ];
+            if ($importedFile !== null) {
+                $details['word_import'] = $importedFile;
+            }
+            DocumentChange::create(['revision_id' => $revision->id, 'save_version' => $revision->save_version, 'element_id' => $id, 'operation' => $new === null ? 'deleted' : ($old === null ? (isset($previouslyDeleted[$id]) ? 'restored' : 'added') : ($old->element_version_id !== $new['element_version_id'] ? 'modified' : 'moved')), 'previous_version_id' => $old?->element_version_id, 'new_version_id' => $new['element_version_id'] ?? null, 'details' => $details, 'author_id' => $user->id]);
         }
     }
 

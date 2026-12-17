@@ -44,7 +44,9 @@ class DocumentRevisionResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return app(AccessScope::class)->revisions(parent::getEloquentQuery(), auth()->user())->with('document.project');
+        return app(AccessScope::class)->revisions(parent::getEloquentQuery(), auth()->user())
+            ->with('document.project')
+            ->withExists(['changes as has_word_imports' => fn (Builder $query): Builder => $query->whereNotNull('details->word_import')]);
     }
 
     public static function table(Table $table): Table
@@ -68,6 +70,14 @@ class DocumentRevisionResource extends Resource
         ])->recordUrl(fn (DocumentRevision $record): string => static::composerUrl($record))
             ->recordActions([
                 Action::make('open')->label('Ouvrir')->icon(Heroicon::ArrowTopRightOnSquare)->url(fn (DocumentRevision $record): string => static::composerUrl($record)),
+                Action::make('wordImports')->label('Imports Word')->icon(Heroicon::OutlinedDocumentText)
+                    ->visible(fn (DocumentRevision $record): bool => (bool) $record->has_word_imports)
+                    ->authorize('view')
+                    ->modalContent(fn (DocumentRevision $record): View => view('filament.pages.partials.revision-word-imports', [
+                        'imports' => $record->changes()->whereNotNull('details->word_import')->with('author:id,name')
+                            ->reorder('id', 'desc')->get()->unique('save_version'),
+                    ]))
+                    ->modalSubmitAction(false)->modalCancelActionLabel('Fermer'),
                 Action::make('motivos')->label('Motivos')->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
                     ->visible(fn (DocumentRevision $record): bool => $record->status === 'published' && filled($record->publication_comment))
                     ->authorize('view')

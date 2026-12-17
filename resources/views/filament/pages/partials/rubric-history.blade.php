@@ -64,6 +64,9 @@
                                     @if ($event['date'])
                                         · <time datetime="{{ $event['date']->toIso8601String() }}">{{ $event['date']->format('d/m/Y à H:i T') }}</time>
                                     @endif
+                                    @if ($event['importedFile'])
+                                        · {{ $event['importedFile'] }}
+                                    @endif
                                 </p>
                             </div>
                             <x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />

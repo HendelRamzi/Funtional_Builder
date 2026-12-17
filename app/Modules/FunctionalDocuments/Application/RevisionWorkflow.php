@@ -26,7 +26,7 @@ final class RevisionWorkflow
         Gate::forUser($actor)->authorize('startRevision', $document->fresh());
 
         return DB::transaction(function () use ($document, $actor): DocumentRevision {
-            $document = $document->fresh();
+            $document = FunctionalDocument::query()->lockForUpdate()->findOrFail($document->id);
             $this->ensure(! $document->draft()->exists(), 'Une revision est deja en cours.');
             // Après suppression de toutes les révisions, le fonctionnel peut repartir à vide.
             if (! $document->revisions()->exists()) {

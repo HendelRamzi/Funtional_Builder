@@ -13,11 +13,11 @@ final class SaveRevision
 {
     public function __construct(private RevisionContent $content, private RevisionStore $store) {}
 
-    public function handle(DocumentRevision $revision, User $user, int $version, array $state, array $deleted, array $copies = [], ?RevisionValidationReport $report = null): DocumentRevision
+    public function handle(DocumentRevision $revision, User $user, int $version, array $state, array $deleted, array $copies = [], ?RevisionValidationReport $report = null, ?string $importedFile = null): DocumentRevision
     {
         Gate::forUser($user)->authorize('update', $revision->fresh());
 
-        return DB::transaction(function () use ($revision, $user, $version, $state, $deleted, $copies, $report): DocumentRevision {
+        return DB::transaction(function () use ($revision, $user, $version, $state, $deleted, $copies, $report, $importedFile): DocumentRevision {
             $changed = DocumentRevision::whereKey($revision->id)->where('status', 'draft')->where('save_version', $version)->update(['save_version' => $version + 1]);
             if ($changed !== 1) {
                 throw ValidationException::withMessages(['document' => 'Cette revision a change ou est en lecture seule. Votre saisie est conservee.']);
@@ -34,7 +34,7 @@ final class SaveRevision
                     }
                 }
             }
-            $this->store->write($revision, $tree, $user);
+            $this->store->write($revision, $tree, $user, importedFile: $importedFile);
             if ($revision->base_revision_id === null && $revision->initial_reference === null) {
                 $revision->initial_reference = $this->store->manifest($revision);
             }
