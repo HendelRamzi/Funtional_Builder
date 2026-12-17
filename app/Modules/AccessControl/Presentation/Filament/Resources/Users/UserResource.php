@@ -37,7 +37,9 @@ class UserResource extends Resource
             TextInput::make('name')->label(__('Nom'))->required()->maxLength(255),
             TextInput::make('email')->label(__('Adresse e-mail'))->email()->required()->maxLength(255),
             TextInput::make('password')->label(__('Mot de passe'))->password()->revealable()->minLength(8)->required(fn (string $operation): bool => $operation === 'create')->dehydrated(fn (?string $state): bool => filled($state)),
-            Select::make('role_names')->label(__('Rôles'))->multiple()->options(fn (): array => Role::where('guard_name', 'web')->orderBy('name')->pluck('name', 'name')->map(__(...))->all())->default([ApplicationRole::Engineer->value])->required()->visible(fn (): bool => auth()->user()->isSuperAdmin()),
+            Select::make('role_names')->label(__('Rôles'))->multiple()->options(fn (): array => Role::where('guard_name', 'web')->orderBy('name')
+                ->pluck('name', 'name')->map(fn (string $role): string => __($role))->all())
+                ->default([ApplicationRole::Engineer->value])->required()->visible(fn (): bool => auth()->user()->isSuperAdmin()),
             Toggle::make('is_active')->label(__('Compte actif'))->default(true)->visible(fn (): bool => auth()->user()->isSuperAdmin()),
         ])->columns(2)->columnSpanFull()]);
     }
