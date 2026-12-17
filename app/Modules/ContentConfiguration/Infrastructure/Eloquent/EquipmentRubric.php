@@ -23,7 +23,7 @@ class EquipmentRubric extends Pivot
             $equipment = Equipment::findOrFail($association->equipment_id);
             $rubric = Rubric::with('sections')->findOrFail($association->rubric_id);
             if (! $rubric->allowsSection($equipment->section_code)) {
-                throw ValidationException::withMessages(['rubrics' => 'Cette rubrique est interdite pour cette section.']);
+                throw ValidationException::withMessages(['rubrics' => __('Cette rubrique est interdite pour cette section.')]);
             }
         });
     }

@@ -3,7 +3,7 @@
         {{ $this->form }}
         <div>
             <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="save">
-                Enregistrer
+                {{ __('Enregistrer') }}
             </x-filament::button>
         </div>
     </form>

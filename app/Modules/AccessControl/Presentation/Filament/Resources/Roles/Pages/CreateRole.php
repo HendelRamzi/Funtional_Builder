@@ -61,11 +61,11 @@ class CreateRole extends SpatieCreateRole
     {
         $labels = [
             ...AccessPermission::resourceLabels(),
-            'comments' => 'Commentaires',
-            'catalogue' => 'Administration du catalogue',
-            'panel' => 'Accès à l’application',
+            'comments' => __('Commentaires'),
+            'catalogue' => __('Administration du catalogue'),
+            'panel' => __('Accès à l’application'),
             'prototype' => 'Prototype',
-            'other' => 'Autres permissions',
+            'other' => __('Autres permissions'),
         ];
         $guard = config('filament-spatie-roles-permissions.default_guard_name') ?? 'web';
         $permissionModel = config('permission.models.permission');

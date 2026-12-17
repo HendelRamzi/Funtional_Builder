@@ -22,6 +22,16 @@ class WordResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'id';
 
+    public static function getModelLabel(): string
+    {
+        return __('document Word');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Documents Word');
+    }
+
     public static function form(Schema $schema): Schema
     {
         return WordForm::configure($schema);

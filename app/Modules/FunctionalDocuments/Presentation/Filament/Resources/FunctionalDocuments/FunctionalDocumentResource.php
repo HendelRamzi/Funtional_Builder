@@ -48,15 +48,9 @@ class FunctionalDocumentResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'title';
 
-    protected static ?string $modelLabel = 'fonctionnel';
-
-    protected static ?string $pluralModelLabel = 'Fonctionnels';
-
-    protected static string|UnitEnum|null $navigationGroup = 'Documentation';
-
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([Select::make('project_id')->label('Projet')->relationship('project', 'name', modifyQueryUsing: fn (Builder $query) => app(AccessScope::class)->projects($query, auth()->user()))->searchable()->preload()->required()->disabled(fn (string $operation): bool => $operation !== 'create')->dehydrated(fn (string $operation): bool => $operation === 'create'), TextInput::make('title')->label('Titre')->required()->maxLength(255)]);
+        return $schema->components([Select::make('project_id')->label(__('Projet'))->relationship('project', 'name', modifyQueryUsing: fn (Builder $query) => app(AccessScope::class)->projects($query, auth()->user()))->searchable()->preload()->required()->disabled(fn (string $operation): bool => $operation !== 'create')->dehydrated(fn (string $operation): bool => $operation === 'create'), TextInput::make('title')->label(__('Titre'))->required()->maxLength(255)]);
     }
 
     public static function table(Table $table): Table
@@ -65,36 +59,36 @@ class FunctionalDocumentResource extends Resource
 
         return $table
             ->columns([
-                TextColumn::make('title')->label('Titre')->searchable(query: fn (Builder $query, string $search): Builder => $query
+                TextColumn::make('title')->label(__('Titre'))->searchable(query: fn (Builder $query, string $search): Builder => $query
                     ->whereLike('functional_documents.title', '%'.$search.'%')
                     ->orWhere(fn (Builder $query): Builder => DocumentTableFilters::displayedRevision($query,
                         fn (Builder $revision): Builder => DocumentTableFilters::equipmentSearch($revision, '%'.mb_strtolower($search).'%'))))->sortable(),
-                TextColumn::make('project.name')->label('Projet')->searchable(['name', 'code']),
-                TextColumn::make('currentPublishedRevision.label')->label('Révision publiée')->placeholder('Aucune'),
-                TextColumn::make('draft.label')->label('En cours')->placeholder('Aucune'),
-                TextColumn::make('last_activity_at')->label('Modifié le')->dateTime()->sortable(),
+                TextColumn::make('project.name')->label(__('Projet'))->searchable(['name', 'code']),
+                TextColumn::make('currentPublishedRevision.label')->label(__('Révision publiée'))->placeholder(__('Aucune')),
+                TextColumn::make('draft.label')->label(__('En cours'))->placeholder(__('Aucune')),
+                TextColumn::make('last_activity_at')->label(__('Modifié le'))->dateTime()->sortable(),
             ])
-            ->searchPlaceholder('Titre, projet ou équipement')
+            ->searchPlaceholder(__('Titre, projet ou équipement'))
             ->filters(static::documentFilters(), layout: FiltersLayout::Modal)
             ->filtersFormWidth(Width::TwoExtraLarge)->filtersFormColumns(2)
             ->recordUrl($composeUrl)
             ->recordActions([
                 ActionGroup::make([
-                    Action::make('compose')->label('Construire')->icon(Heroicon::PencilSquare)->url($composeUrl),
-                    EditAction::make()->label('Métadonnées'),
+                    Action::make('compose')->label(__('Construire'))->icon(Heroicon::PencilSquare)->url($composeUrl),
+                    EditAction::make()->label(__('Métadonnées')),
                     DeleteAction::make()
-                        ->modalDescription('Suppression définitive du fonctionnel, de toutes ses révisions, de leur contenu et de leurs commentaires.')
+                        ->modalDescription(__('Suppression définitive du fonctionnel, de toutes ses révisions, de leur contenu et de leurs commentaires.'))
                         ->using(fn (FunctionalDocument $record): bool => app(DeleteDocument::class)->handle($record, auth()->user())),
-                    Action::make('assignEngineers')->label('Affecter les ingénieurs')->icon(Heroicon::UserGroup)
+                    Action::make('assignEngineers')->label(__('Affecter les ingénieurs'))->icon(Heroicon::UserGroup)
                         ->visible(fn (FunctionalDocument $record): bool => auth()->user()->can('assignEngineers', $record))
                         ->schema([
-                            Select::make('engineers')->label('Ingénieurs')->multiple()
+                            Select::make('engineers')->label(__('Ingénieurs'))->multiple()
                                 ->options(fn (): array => User::role(ApplicationRole::Engineer->value)->where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
                                 ->searchable()->preload(),
                         ])
                         ->fillForm(fn (FunctionalDocument $record): array => ['engineers' => $record->engineers()->pluck('users.id')->all()])
                         ->action(fn (FunctionalDocument $record, array $data) => app(AssignDocumentEngineers::class)->handle($record, auth()->user(), $data['engineers'] ?? [])),
-                ])->label('Actions')->icon(Heroicon::EllipsisVertical)->iconButton(),
+                ])->label(__('Actions'))->icon(Heroicon::EllipsisVertical)->iconButton(),
             ]);
     }
 
@@ -108,12 +102,12 @@ class FunctionalDocumentResource extends Resource
     {
         return [
             DocumentTableFilters::project('project'),
-            SelectFilter::make('document_state')->label('État du document')->options([
-                'empty' => 'Sans révision', 'draft' => 'Brouillon en cours',
-                'submitted' => 'En attente de publication', 'published' => 'Publié sans révision en cours',
+            SelectFilter::make('document_state')->label(__('État du document'))->options([
+                'empty' => __('Sans révision'), 'draft' => __('Brouillon en cours'),
+                'submitted' => __('En attente de publication'), 'published' => __('Publié sans révision en cours'),
             ])->query(fn (Builder $query, array $data): Builder => DocumentTableFilters::documentState($query, $data['value'] ?? null)),
-            SelectFilter::make('engineer')->label('Ingénieur affecté')->searchable()->options(fn (): array => [
-                'mine' => 'Mes fonctionnels', 'unassigned' => 'Sans ingénieur affecté',
+            SelectFilter::make('engineer')->label(__('Ingénieur affecté'))->searchable()->options(fn (): array => [
+                'mine' => __('Mes fonctionnels'), 'unassigned' => __('Sans ingénieur affecté'),
             ] + User::query()->whereIn('id', app(AccessScope::class)->documents(FunctionalDocument::query(), auth()->user())
                 ->join('functional_document_user', 'functional_documents.id', '=', 'functional_document_user.functional_document_id')
                 ->select('functional_document_user.user_id'))->orderBy('name')->pluck('name', 'id')->all())
@@ -123,16 +117,16 @@ class FunctionalDocumentResource extends Resource
                     'unassigned' => $query->whereDoesntHave('engineers'),
                     default => $query->whereHas('engineers', fn (Builder $users): Builder => $users->whereKey($data['value'])),
                 }),
-            DocumentTableFilters::dates('last_activity', 'Dernière modification', new Expression(self::LAST_ACTIVITY)),
-            SelectFilter::make('project_lifecycle')->label('Phase du projet')->options(['development' => 'Développement', 'production' => 'Production'])
+            DocumentTableFilters::dates('last_activity', __('Dernière modification'), new Expression(self::LAST_ACTIVITY)),
+            SelectFilter::make('project_lifecycle')->label(__('Phase du projet'))->options(['development' => __('Développement'), 'production' => __('Production')])
                 ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                     fn (Builder $query, string $phase): Builder => $query->whereRelation('project', 'lifecycle', $phase))),
-            SelectFilter::make('project_manager')->label('Chef de projet')->searchable()
+            SelectFilter::make('project_manager')->label(__('Chef de projet'))->searchable()
                 ->options(fn (): array => User::query()->whereIn('id', app(AccessScope::class)->projects(Project::query(), auth()->user())
                     ->select('projects.project_manager_id'))->orderBy('name')->pluck('name', 'id')->all())
                 ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                     fn (Builder $query, $manager): Builder => $query->whereRelation('project', 'project_manager_id', $manager))),
-            SelectFilter::make('section')->label('Section présente')->multiple()->searchable()
+            SelectFilter::make('section')->label(__('Section présente'))->multiple()->searchable()
                 ->options(fn (): array => DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all())
                 ->query(fn (Builder $query, array $data): Builder => $query->when($data['values'] ?? [],
                     fn (Builder $query, array $sections): Builder => DocumentTableFilters::displayedRevision($query,
@@ -141,17 +135,17 @@ class FunctionalDocumentResource extends Resource
                             ->whereExists(fn (QueryBuilder $child): QueryBuilder => $child->selectRaw('1')->from('revision_elements as section_children')
                                 ->whereColumn('section_children.revision_id', 'revision_elements.revision_id')
                                 ->whereColumn('section_children.parent_element_id', 'revision_elements.element_id')))))),
-            Filter::make('open_comments')->label('Commentaires ouverts')
+            Filter::make('open_comments')->label(__('Commentaires ouverts'))
                 ->query(fn (Builder $query): Builder => DocumentTableFilters::displayedRevision($query,
                     fn (Builder $revision): Builder => $revision->whereHas('threads', fn (Builder $threads): Builder => $threads->whereNull('resolved_at')))),
-            SelectFilter::make('publication')->label('Publication')->options(['published' => 'Déjà publié', 'unpublished' => 'Jamais publié'])
+            SelectFilter::make('publication')->label(__('Publication'))->options(['published' => __('Déjà publié'), 'unpublished' => __('Jamais publié')])
                 ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                     'published' => $query->whereRelation('revisions', 'status', 'published'),
                     'unpublished' => $query->whereDoesntHave('revisions', fn (Builder $revisions): Builder => $revisions->where('status', 'published')),
                     default => $query,
                 }),
             // La révision en vigueur peut revenir à une publication plus ancienne après une suppression.
-            DocumentTableFilters::dates('published_at', 'Publication en vigueur le', new Expression(
+            DocumentTableFilters::dates('published_at', __('Publication en vigueur le'), new Expression(
                 '(SELECT published_at FROM document_revisions WHERE document_revisions.id = functional_documents.current_published_revision_id)'
             )),
         ];
@@ -160,5 +154,20 @@ class FunctionalDocumentResource extends Resource
     public static function getPages(): array
     {
         return ['index' => Pages\ListFunctionalDocuments::route('/'), 'create' => Pages\CreateFunctionalDocument::route('/create'), 'edit' => Pages\EditFunctionalDocument::route('/{record}/edit'), 'compose' => Pages\ComposeFunctionalDocument::route('/{record}/compose')];
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('fonctionnel');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Fonctionnels');
+    }
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return __('Documentation');
     }
 }

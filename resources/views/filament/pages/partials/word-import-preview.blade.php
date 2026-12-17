@@ -96,15 +96,15 @@
         .word-review-content { padding: .25rem .45rem; color: var(--wr-muted); }
         .word-review-content[data-selected] { color: var(--wr-ink); background: var(--wr-selection); border-radius: .375rem; }
     </style>
-    <section class="word-review-panel" aria-label="Texte Word">
+    <section class="word-review-panel" aria-label="{{ __('Texte Word') }}">
         <div class="word-review-heading">
             <x-filament::icon icon="heroicon-o-document" aria-hidden="true" />
-            <h3>Texte Word</h3>
+            <h3>{{ __('Texte Word') }}</h3>
             <div class="word-review-controls" aria-live="polite">
                 @if ($pending !== [])
-                    <x-filament::badge color="warning">{{ count($pending) }} à vérifier</x-filament::badge>
+                    <x-filament::badge color="warning">{{ __(':count à vérifier', ['count' => count($pending)]) }}</x-filament::badge>
                     <x-filament::icon-button type="button" color="gray" size="sm" icon="heroicon-m-arrow-right"
-                        label="Aller au prochain élément à vérifier" tooltip="Prochain élément à vérifier"
+                        label="{{ __('Aller au prochain élément à vérifier') }}" tooltip="{{ __('Prochain élément à vérifier') }}"
                         wire:click="nextWordImportReviewLine" wire:loading.attr="disabled" />
                 @endif
             </div>
@@ -128,13 +128,13 @@
                         <div class="word-review-text" style="--wr-indent: {{ $indent }}" @if ($line['heading'] !== null) data-structure @endif>
                             @if (isset($targets[$index]))
                                 <button type="button" class="word-review-pick word-review-original" wire:click="selectWordImportLine({{ $index }})" @if ($index === $selectedSource) aria-current="true" @endif>
-                                    <span>{{ $line['text'] ?: 'Titre Word vide' }}</span>
+                                    <span>{{ $line['text'] ?: __('Titre Word vide') }}</span>
                                     @if (isset($pending[$index]))
-                                        <span class="word-review-pending-label">À vérifier</span>
+                                        <span class="word-review-pending-label">{{ __('À vérifier') }}</span>
                                     @endif
                                 </button>
                             @else
-                                {{ $line['text'] ?: 'Titre Word vide' }}
+                                {{ $line['text'] ?: __('Titre Word vide') }}
                             @endif
                         </div>
                     </li>
@@ -143,8 +143,8 @@
         </div>
     </section>
 
-    <section class="word-review-panel" aria-label="Arbre de l’import">
-        <h3 class="word-review-heading"><x-filament::icon icon="heroicon-o-queue-list" aria-hidden="true" />Arbre de l’import</h3>
+    <section class="word-review-panel" aria-label="{{ __('Arbre de l’import') }}">
+        <h3 class="word-review-heading"><x-filament::icon icon="heroicon-o-queue-list" aria-hidden="true" />{{ __('Arbre de l’import') }}</h3>
         <div class="word-review-scroll" x-ref="importTree">
             <div class="word-review-tree">
                 @forelse ($sections as $section)
@@ -191,7 +191,7 @@
                                                                     <p style="white-space: pre-line;">{{ $block['data']['text'] }}</p>
                                                                 @else
                                                                     @if (filled($block['data']['unit'] ?? null))
-                                                                        <p>Unité {{ $block['data']['unit'] }}</p>
+                                                                        <p>{{ __('Unité') }} {{ $block['data']['unit'] }}</p>
                                                                     @endif
                                                                     @include('filament.pages.partials.word-import-tree-items', ['items' => $block['data']['items'] ?? $block['data']['alarms'] ?? []])
                                                                 @endif
@@ -207,7 +207,7 @@
                         </div>
                     </details>
                 @empty
-                    <p class="word-review-content">Aucune section reconnue.</p>
+                    <p class="word-review-content">{{ __('Aucune section reconnue.') }}</p>
                 @endforelse
             </div>
         </div>

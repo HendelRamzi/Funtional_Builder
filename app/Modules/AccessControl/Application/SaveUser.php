@@ -27,7 +27,7 @@ final class SaveUser
             'role_names' => ['required', 'array', 'min:1'], 'role_names.*' => ['required', 'string', 'distinct', Rule::exists('roles', 'name')->where('guard_name', 'web')],
         ])->validate();
         if ($record?->id === $actor->id && ((! ($values['is_active'] ?? true)) || ($actor->isSuperAdmin() && ! in_array(ApplicationRole::SuperAdmin->value, $roles, true)))) {
-            throw ValidationException::withMessages(['role_names' => 'Conservez votre accès administrateur depuis cette session.']);
+            throw ValidationException::withMessages(['role_names' => __('Conservez votre accès administrateur depuis cette session.')]);
         }
 
         return DB::transaction(function () use ($values, $roles, $actor, $record): User {

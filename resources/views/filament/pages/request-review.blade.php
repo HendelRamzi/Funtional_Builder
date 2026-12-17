@@ -10,11 +10,11 @@
             }
         }
         $operations = [
-            'added' => ['Ajouts', 'Ajouté', 'ajout', 'ajouts', 'success'],
-            'modified' => ['Modifications', 'Modifié', 'modification', 'modifications', 'warning'],
-            'deleted' => ['Suppressions', 'Supprimé', 'suppression', 'suppressions', 'danger'],
+            'added' => [__('Ajouts'), __('Ajouté'), __('ajout'), __('ajouts'), 'success'],
+            'modified' => [__('Modifications'), __('Modifié'), __('modification'), __('modifications'), 'warning'],
+            'deleted' => [__('Suppressions'), __('Supprimé'), __('suppression'), __('suppressions'), 'danger'],
         ];
-        $events = ['submitted' => 'Envoyée', 'approved' => 'Approuvée', 'rejected' => 'Refusée', 'cancelled' => 'Retirée', 'reassigned' => 'Réaffectée'];
+        $events = ['submitted' => __('Envoyée'), 'approved' => __('Approuvée'), 'rejected' => __('Refusée'), 'cancelled' => __('Retirée'), 'reassigned' => __('Réaffectée')];
     @endphp
     <style>
         .request-review-header,
@@ -87,14 +87,14 @@
     @error('document')<x-filament::badge color="danger" role="alert">{{ $message }}</x-filament::badge>@enderror
 
     <div class="request-review">
-        <x-filament::section heading="Changements de la révision">
+        <x-filament::section heading="{{ __('Changements de la révision') }}">
             @if ($groups === [])
-                <p class="request-review-muted">Aucune différence avec la référence.</p>
+                <p class="request-review-muted">{{ __('Aucune différence avec la référence.') }}</p>
             @else
                 <div x-data="{ filter: 'all' }">
-                    <div class="request-review-filters" role="group" aria-label="Filtrer les changements">
+                    <div class="request-review-filters" role="group" aria-label="{{ __('Filtrer les changements') }}">
                         <button type="button" class="request-review-filter" x-bind:aria-pressed="filter === 'all'" x-on:click="filter = 'all'">
-                            Tous <span>{{ array_sum($counts) }}</span>
+                            {{ __('Tous') }} <span>{{ array_sum($counts) }}</span>
                         </button>
                         @foreach ($counts as $operation => $count)
                             @if ($count > 0)
@@ -140,17 +140,17 @@
                                                     <div class="request-review-values" @if ($change['operation'] === 'modified') data-comparison @endif>
                                                         @if ($change['operation'] === 'modified')
                                                             <div>
-                                                                <small class="request-review-muted">Avant</small>
-                                                                <p>{{ $change['before'] === '' ? 'Vide' : $change['before'] }}</p>
+                                                                <small class="request-review-muted">{{ __('Avant') }}</small>
+                                                                <p>{{ $change['before'] === '' ? __('Vide') : $change['before'] }}</p>
                                                             </div>
                                                             <div>
-                                                                <small class="request-review-muted">Après</small>
-                                                                <p>{{ $change['after'] === '' ? 'Vide' : $change['after'] }}</p>
+                                                                <small class="request-review-muted">{{ __('Après') }}</small>
+                                                                <p>{{ $change['after'] === '' ? __('Vide') : $change['after'] }}</p>
                                                             </div>
                                                         @elseif ($change['operation'] === 'deleted')
-                                                            <del>{{ $change['before'] === '' ? 'Vide' : $change['before'] }}</del>
+                                                            <del>{{ $change['before'] === '' ? __('Vide') : $change['before'] }}</del>
                                                         @else
-                                                            <p>{{ $change['after'] === '' ? 'Vide' : $change['after'] }}</p>
+                                                            <p>{{ $change['after'] === '' ? __('Vide') : $change['after'] }}</p>
                                                         @endif
                                                     </div>
                                                     <x-filament::badge size="sm" :color="$operations[$change['operation']][4]">
@@ -168,22 +168,22 @@
             @endif
         </x-filament::section>
 
-        <aside class="request-review-rail" aria-label="Détails et décision">
-            <x-filament::section heading="Motif de la demande">
+        <aside class="request-review-rail" aria-label="{{ __('Détails et décision') }}">
+            <x-filament::section heading="{{ __('Motif de la demande') }}">
                 <p class="request-review-message">{{ $this->record->message ?: 'Aucun message joint.' }}</p>
                 <div class="request-review-person">
                     <span class="request-review-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr($this->record->requester->name, 0, 1)) }}</span>
                     <div>
                         <strong>{{ $this->record->requester->name }}</strong>
                         <time class="request-review-muted" datetime="{{ $this->record->submitted_at->toIso8601String() }}">
-                            {{ $this->record->submitted_at->format('d/m/Y à H:i') }}
+                            {{ $this->record->submitted_at->format(__('d/m/Y à H:i')) }}
                         </time>
                     </div>
                 </div>
             </x-filament::section>
 
             @if ($actions->isNotEmpty())
-                <x-filament::section heading="Décision">
+                <x-filament::section heading="{{ __('Décision') }}">
                     <div class="request-review-actions">
                         @foreach ($actions as $action)
                             @if ($action->getName() === 'cancel')
@@ -195,18 +195,18 @@
                     </div>
                 </x-filament::section>
             @elseif (filled($this->record->decision_message))
-                <x-filament::section heading="Décision">
+                <x-filament::section heading="{{ __('Décision') }}">
                     <p class="request-review-message">{{ $this->record->decision_message }}</p>
                 </x-filament::section>
             @endif
 
             @if ($this->record->events->isNotEmpty())
-                <x-filament::section heading="Historique de la requête" collapsible collapsed>
+                <x-filament::section heading="{{ __('Historique de la requête') }}" collapsible collapsed>
                     <ol class="request-review-timeline">
                         @foreach ($this->record->events as $event)
                             <li>
                                 <strong>{{ $events[$event->event] ?? $event->event }}</strong>
-                                <time class="request-review-muted" datetime="{{ $event->created_at->toIso8601String() }}">{{ $event->created_at->format('d/m/Y à H:i') }}</time>
+                                <time class="request-review-muted" datetime="{{ $event->created_at->toIso8601String() }}">{{ $event->created_at->format(__('d/m/Y à H:i')) }}</time>
                                 @if ($event->comment)
                                     <p class="request-review-message">{{ $event->comment }}</p>
                                 @endif

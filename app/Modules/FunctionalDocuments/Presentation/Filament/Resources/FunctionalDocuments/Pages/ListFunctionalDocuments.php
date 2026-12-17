@@ -32,11 +32,11 @@ class ListFunctionalDocuments extends ListRecords
     public function getTabs(): array
     {
         return [
-            'all' => Tab::make('Tous'),
-            'mine' => Tab::make('Mes fonctionnels')->modifyQueryUsing(fn (Builder $query): Builder => $query
+            'all' => Tab::make(__('Tous')),
+            'mine' => Tab::make(__('Mes fonctionnels'))->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->whereHas('engineers', fn (Builder $users): Builder => $users->whereKey(auth()->id()))),
-            'draft' => Tab::make('Brouillons en cours')->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::documentState($query, 'draft')),
-            'submitted' => Tab::make('En attente de publication')->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::documentState($query, 'submitted')),
+            'draft' => Tab::make(__('Brouillons en cours'))->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::documentState($query, 'draft')),
+            'submitted' => Tab::make(__('En attente de publication'))->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::documentState($query, 'submitted')),
         ];
     }
 
@@ -53,10 +53,10 @@ class ListFunctionalDocuments extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('importWord')->label('Importar')->icon(Heroicon::OutlinedArrowUpTray)
+            Action::make('importWord')->label(__('Importar'))->icon(Heroicon::OutlinedArrowUpTray)
                 ->color('gray')->authorize(fn (): bool => FunctionalDocumentResource::canCreate())
-                ->modalHeading('Importer un document Word')
-                ->modalSubmitActionLabel('Analyser le document')
+                ->modalHeading(__('Importer un document Word'))
+                ->modalSubmitActionLabel(__('Analyser le document'))
                 ->schema($this->wordImportUploadFields())->action(fn (array $data) => $this->previewWordImport($data['document'], $data['template'] ?? '')),
             CreateAction::make(),
         ];
@@ -66,10 +66,10 @@ class ListFunctionalDocuments extends ListRecords
     {
         return Action::make('wordImportCreate')
             ->authorize(fn (): bool => FunctionalDocumentResource::canCreate() && $this->wordImportKey !== null)
-            ->modalHeading('Créer le fonctionnel importé')
-            ->modalSubmitActionLabel('Créer le fonctionnel')
+            ->modalHeading(__('Créer le fonctionnel importé'))
+            ->modalSubmitActionLabel(__('Créer le fonctionnel'))
             ->extraModalFooterActions([
-                Action::make('backToWordReview')->label('Retour à l’aperçu')->color('gray')
+                Action::make('backToWordReview')->label(__('Retour à l’aperçu'))->color('gray')
                     ->action(fn () => $this->replaceMountedAction('wordImportPreview')),
             ])
             ->fillForm(fn (): array => ['title' => $this->wordImportTitle])
@@ -79,20 +79,20 @@ class ListFunctionalDocuments extends ListRecords
             ]))
             ->schema(fn (): array => [
                 Group::make([
-                    Select::make('project_id')->label('Projet')->required()->searchable()
+                    Select::make('project_id')->label(__('Projet'))->required()->searchable()
                         ->options(fn (): array => $this->wordImportProjectOptions()),
-                    TextInput::make('title')->label('Nom du fonctionnel')->required()->trim()->maxLength(255),
+                    TextInput::make('title')->label(__('Nom du fonctionnel'))->required()->trim()->maxLength(255),
                 ])->columns(['md' => 2]),
                 ...$this->wordImportTypeFields(),
-                Checkbox::make('accept_omissions')->label('Créer le brouillon avec le contenu affiché dans l’arbre.')
-                    ->helperText('Les passages qui n’ont pas pu être associés resteront hors du brouillon.')
+                Checkbox::make('accept_omissions')->label(__('Créer le brouillon avec le contenu affiché dans l’arbre.'))
+                    ->helperText(__('Les passages qui n’ont pas pu être associés resteront hors du brouillon.'))
                     ->visible($this->wordImportHasOmissions(...))->accepted($this->wordImportHasOmissions(...)),
             ])
             ->action(function (array $data, Action $action): void {
                 $this->wordImportErrors = [];
                 if ($this->wordImportHasOmissions() && ! ($data['accept_omissions'] ?? false)) {
                     throw ValidationException::withMessages([
-                        $this->getMountedActionSchema()->getStatePath().'.accept_omissions' => 'Confirmez le contenu à importer.',
+                        $this->getMountedActionSchema()->getStatePath().'.accept_omissions' => __('Confirmez le contenu à importer.'),
                     ]);
                 }
 
@@ -112,7 +112,7 @@ class ListFunctionalDocuments extends ListRecords
                     $action->halt();
                 }
 
-                Notification::make()->title('Fonctionnel importé')->success()->send();
+                Notification::make()->title(__('Fonctionnel importé'))->success()->send();
                 $this->redirect(FunctionalDocumentResource::getUrl('compose', ['record' => $document]));
             });
     }
@@ -132,9 +132,9 @@ class ListFunctionalDocuments extends ListRecords
         $this->wordImportMissingTypes ??= app(ImportFunctionalDocument::class)->missingTypes($this->wordImportState());
         $fields = [];
         foreach ($this->wordImportMissingTypes as $id => $entry) {
-            $fields[] = Select::make('types.'.$id)->label('Type d’équipement · '.$entry['tag'])
+            $fields[] = Select::make('types.'.$id)->label(__('Type d’équipement · :tag', ['tag' => $entry['tag']]))
                 ->options($entry['options'])->searchable()->required()
-                ->helperText($entry['options'] === [] ? 'Aucun type compatible dans le catalogue.' : null);
+                ->helperText($entry['options'] === [] ? __('Aucun type compatible dans le catalogue.') : null);
         }
 
         return $fields;

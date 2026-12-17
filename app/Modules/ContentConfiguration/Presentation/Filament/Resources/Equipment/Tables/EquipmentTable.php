@@ -14,13 +14,13 @@ class EquipmentTable
     {
         return $table
             ->columns([
-                TextColumn::make('code')->label('Code')->searchable()->sortable(),
-                TextColumn::make('label')->label('Libellé')->searchable()->sortable(),
-                TextColumn::make('section.label')->label('Section'),
-                TextColumn::make('rubrics_count')->counts('rubrics')->label('Rubriques'),
+                TextColumn::make('code')->label(__('Code'))->searchable()->sortable(),
+                TextColumn::make('label')->label(__('Libellé'))->searchable()->sortable(),
+                TextColumn::make('section.label')->label(__('Section')),
+                TextColumn::make('rubrics_count')->counts('rubrics')->label(__('Rubriques')),
             ])
             ->filters([
-                SelectFilter::make('section_code')->label('Section')->options(DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all()),
+                SelectFilter::make('section_code')->label(__('Section'))->options(DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all()),
             ])
             ->recordActions([
                 EditAction::make(),

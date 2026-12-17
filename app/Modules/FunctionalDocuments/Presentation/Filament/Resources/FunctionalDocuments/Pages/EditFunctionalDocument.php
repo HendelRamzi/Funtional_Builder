@@ -22,14 +22,14 @@ class EditFunctionalDocument extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('startRevision')->label('Créer une révision')
+            Action::make('startRevision')->label(__('Créer une révision'))
                 ->visible(fn (): bool => ! $this->getRecord()->revisions()->exists() && auth()->user()->can('startRevision', $this->getRecord()))
                 ->action(function (): void {
                     $revision = app(RevisionWorkflow::class)->start($this->getRecord(), auth()->user());
                     $this->redirect(FunctionalDocumentResource::getUrl('compose', ['record' => $this->getRecord(), 'revision' => $revision->id]));
                 }),
             DeleteAction::make()
-                ->modalDescription('Suppression définitive du fonctionnel et de toutes ses révisions.')
+                ->modalDescription(__('Suppression définitive du fonctionnel et de toutes ses révisions.'))
                 ->using(fn (FunctionalDocument $record): bool => app(DeleteDocument::class)->handle($record, auth()->user())),
         ];
     }
@@ -41,7 +41,7 @@ class EditFunctionalDocument extends EditRecord
         return DB::transaction(function () use ($record, $data) {
             $draft = $record->draft()->first();
             if ($draft?->status === 'submitted') {
-                throw ValidationException::withMessages(['data.title' => 'La révision est en attente de publication.']);
+                throw ValidationException::withMessages(['data.title' => __('La révision est en attente de publication.')]);
             }
             $record->update(['title' => $data['title'], 'updated_by' => auth()->id()]);
 

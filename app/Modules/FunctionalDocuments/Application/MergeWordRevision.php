@@ -82,13 +82,13 @@ final class MergeWordRevision
                 if ($available !== []) {
                     $this->matches[$wordId] = [
                         'label' => $this->label($kind, $row, $section),
-                        'options' => ['new' => 'Ajouter un équipement'] + array_map(fn (array $candidate): string => $this->label($kind, $candidate, $section), $available),
+                        'options' => ['new' => __('Ajouter un équipement')] + array_map(fn (array $candidate): string => $this->label($kind, $candidate, $section), $available),
                     ];
                 }
                 $selected = $matches[$wordId] ?? 'new';
                 if ($selected !== 'new') {
                     if (! isset($available[$selected])) {
-                        throw ValidationException::withMessages(['import' => 'Choisissez des équipements de destination distincts dans la même section.']);
+                        throw ValidationException::withMessages(['import' => __('Choisissez des équipements de destination distincts dans la même section.')]);
                     }
                     $paired[$index] = $selected;
                     $used[$selected] = true;
@@ -180,7 +180,7 @@ final class MergeWordRevision
                     continue;
                 }
                 if ($current['type'] !== $block['type']) {
-                    throw ValidationException::withMessages(['import' => 'Le format Word de '.$groupLabel.' ne correspond pas à celui de la révision.']);
+                    throw ValidationException::withMessages(['import' => __('Le format Word de :group ne correspond pas à celui de la révision.', ['group' => $groupLabel])]);
                 }
                 $groups[$group] = [$this->mergeNode('block', $before, $current, $block, [...$path, $group], $groupLabel, $section, $complete, $matches, $choices)];
             }

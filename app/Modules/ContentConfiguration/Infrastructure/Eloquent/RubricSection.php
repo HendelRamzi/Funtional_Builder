@@ -41,7 +41,7 @@ class RubricSection extends Model
         $rubric = Rubric::find($this->getRawOriginal('rubric_id'));
         if ($rubric?->section_scope === SectionScope::Restricted
             && $rubric->equipments()->where('section_code', $this->getRawOriginal('section_code'))->exists()) {
-            throw ValidationException::withMessages(['sections' => 'Cette section est utilisée par un équipement associé.']);
+            throw ValidationException::withMessages(['sections' => __('Cette section est utilisée par un équipement associé.')]);
         }
     }
 }

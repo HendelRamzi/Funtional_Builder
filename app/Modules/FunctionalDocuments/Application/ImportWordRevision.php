@@ -36,11 +36,11 @@ final class ImportWordRevision
     {
         Gate::forUser($actor)->authorize('view', $document);
         if ($document->draft?->status === 'submitted') {
-            throw ValidationException::withMessages(['import' => 'La révision est en attente de publication. Elle est en lecture seule.']);
+            throw ValidationException::withMessages(['import' => __('La révision est en attente de publication. Elle est en lecture seule.')]);
         }
         abort_unless($this->available($actor, $document), 403);
         if (! $document->draft && ! $document->current_published_revision_id && $document->revisions()->exists()) {
-            throw ValidationException::withMessages(['import' => 'Le fonctionnel doit avoir une révision publiée avant de démarrer une nouvelle révision.']);
+            throw ValidationException::withMessages(['import' => __('Le fonctionnel doit avoir une révision publiée avant de démarrer une nouvelle révision.')]);
         }
 
         return [
@@ -54,10 +54,10 @@ final class ImportWordRevision
     public function preview(User $actor, FunctionalDocument $document, array $expected, array $word, bool $complete, array $matches = [], array $choices = [], array $deletionProtection = []): array
     {
         if ($this->snapshot($actor, $document) !== $expected) {
-            throw ValidationException::withMessages(['import' => 'Le fonctionnel a changé depuis le début de l’import. Relancez l’analyse du Word.']);
+            throw ValidationException::withMessages(['import' => __('Le fonctionnel a changé depuis le début de l’import. Relancez l’analyse du Word.')]);
         }
         if (! collect($word['sections'])->contains(fn (array $section): bool => $section['data']['equipments'] !== [])) {
-            throw ValidationException::withMessages(['import' => 'Le document Word doit contenir au moins un équipement reconnu.']);
+            throw ValidationException::withMessages(['import' => __('Le document Word doit contenir au moins un équipement reconnu.')]);
         }
 
         $draft = $document->draft;
@@ -89,24 +89,24 @@ final class ImportWordRevision
             $plan = $this->preview($actor, $document, $expected, $word, $complete, $matches, $choices, $deletionProtection);
             foreach ($plan['matches'] as $id => $match) {
                 if (! isset($matches[$id], $match['options'][$matches[$id]])) {
-                    throw ValidationException::withMessages(['import' => 'Confirmez si « '.$match['label'].' » est nouveau ou correspond à un équipement existant.']);
+                    throw ValidationException::withMessages(['import' => __('Confirmez si « :label » est nouveau ou correspond à un équipement existant.', ['label' => $match['label']])]);
                 }
             }
 
             $accepted = [];
             foreach ($plan['changes'] as $id => $change) {
                 if ($change['conflict'] && ! in_array($choices[$id] ?? null, ['keep', 'word'], true)) {
-                    throw ValidationException::withMessages(['import' => 'Choisissez une valeur pour chaque conflit.']);
+                    throw ValidationException::withMessages(['import' => __('Choisissez une valeur pour chaque conflit.')]);
                 }
                 if (! $change['conflict'] || $choices[$id] === 'word') {
                     $accepted[] = $change;
                 }
             }
             if ($accepted === []) {
-                throw ValidationException::withMessages(['import' => 'Aucun changement à enregistrer.']);
+                throw ValidationException::withMessages(['import' => __('Aucun changement à enregistrer.')]);
             }
             if (in_array('deleted', array_column($accepted, 'operation'), true) && ! ($decisions['confirm_deletions'] ?? false)) {
-                throw ValidationException::withMessages(['import' => 'Confirmez les suppressions affichées.']);
+                throw ValidationException::withMessages(['import' => __('Confirmez les suppressions affichées.')]);
             }
 
             $state = $this->wordImport->assignTypes($plan['state'], $decisions['types'] ?? []);

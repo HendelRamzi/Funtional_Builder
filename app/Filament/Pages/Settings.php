@@ -10,11 +10,10 @@ use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Pages\Page;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Htmlable;
 
 class Settings extends Page
 {
-    protected static ?string $title = 'Paramètres';
-
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedCog6Tooth;
 
     protected static ?SubNavigationPosition $subNavigationPosition = SubNavigationPosition::Start;
@@ -23,24 +22,38 @@ class Settings extends Page
 
     public static function canAccess(): bool
     {
+        return auth()->user()?->can(AccessPermission::PanelAccess->value) ?? false;
+    }
+
+    public static function canManageCatalogue(): bool
+    {
         return auth()->user()?->can(AccessPermission::RubricsReorder->value) ?? false;
+    }
+
+    public function getTitle(): string|Htmlable
+    {
+        return __('Paramètres');
     }
 
     #[Unexposed]
     public static function getNavigationItemActiveRoutePattern(): array
     {
-        return [Settings::getRouteName(), FunctionalSettings::getRouteName(), FunctionalSectionSettings::getRouteName()];
+        return [Settings::getRouteName(), FunctionalSettings::getRouteName(), FunctionalSectionSettings::getRouteName(), LanguageSettings::getRouteName()];
     }
 
     #[Unexposed]
     public function getSubNavigation(): array
     {
+        if (! static::canManageCatalogue()) {
+            return [];
+        }
+
         return [
-            NavigationItem::make('Rubriques')
+            NavigationItem::make(__('Rubriques'))
                 ->icon(Heroicon::OutlinedListBullet)
                 ->url(Settings::getUrl())
                 ->isActiveWhen(fn (): bool => static::class === self::class),
-            NavigationItem::make('Functionales')
+            NavigationItem::make(__('Functionales'))
                 ->icon(Heroicon::OutlinedDocumentText)
                 ->url(FunctionalSettings::getUrl())
                 ->isActiveWhen(fn (): bool => static::class === FunctionalSettings::class),
@@ -50,21 +63,32 @@ class Settings extends Page
     protected function getViewData(): array
     {
         return [
-            'category' => 'Rubriques',
-            'settings' => [
+            'category' => __('Rubriques'),
+            'settings' => static::canManageCatalogue() ? [
                 [
-                    'title' => 'Ordonner les rubriques',
-                    'description' => 'Définissez l’ordre commun du catalogue et du menu « Ajouter une rubrique ».',
+                    'title' => __('Ordonner les rubriques'),
+                    'description' => __('Définissez l’ordre commun du catalogue et du menu « Ajouter une rubrique ».'),
                     'icon' => Heroicon::OutlinedBarsArrowUp,
                     'url' => Rubric::query()->exists() ? RubricCatalogueOrder::getUrl() : null,
                 ],
                 [
-                    'title' => 'Temporizadores',
-                    'description' => 'Personnalisez le texte du retard d’activation des alarmes.',
+                    'title' => __('Temporizadores'),
+                    'description' => __('Personnalisez le texte du retard d’activation des alarmes.'),
                     'icon' => Heroicon::OutlinedClock,
                     'url' => Temporizadores::getUrl(),
                 ],
+            ] : [],
+            'preferences' => [
+                'title' => __('Langue de l’interface'),
+                'description' => __('Choisissez votre langue préférée pour utiliser l’application.'),
+                'icon' => Heroicon::OutlinedLanguage,
+                'url' => LanguageSettings::getUrl(),
             ],
         ];
+    }
+
+    public static function getNavigationLabel(): string|Htmlable
+    {
+        return __('Paramètres');
     }
 }

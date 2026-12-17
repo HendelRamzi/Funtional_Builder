@@ -34,7 +34,7 @@ class DocumentBuilderDemo extends DocumentComposer
     {
         return $schema->statePath('commentDraft')->components([
             Textarea::make('body')
-                ->label('Message')->hiddenLabel()->placeholder('Écrire un commentaire…')
+                ->label(__('Message'))->hiddenLabel()->placeholder(__('Écrire un commentaire…'))
                 ->required()->maxLength(3000)->rows(3),
         ]);
     }

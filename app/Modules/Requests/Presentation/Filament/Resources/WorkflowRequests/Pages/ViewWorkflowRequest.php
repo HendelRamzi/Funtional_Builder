@@ -56,7 +56,7 @@ class ViewWorkflowRequest extends ViewRecord
                 'scopes' => [],
             ];
             $groups[$key]['counts'][$operation]++;
-            $scope = $change['scope'] ?? (isset($change['equipment']) ? 'Équipement' : 'Section');
+            $scope = $change['scope'] ?? (isset($change['equipment']) ? __('Équipement') : __('Section'));
             $groups[$key]['scopes'][$scope][] = [...$change, 'operation' => $operation];
         }
 
@@ -66,15 +66,15 @@ class ViewWorkflowRequest extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('approve')->label(fn (): string => $this->reviewData()['approval_label'] ?? 'Approuver')
+            Action::make('approve')->label(fn (): string => $this->reviewData()['approval_label'] ?? __('Approuver'))
                 ->color('success')->icon(Heroicon::Check)->requiresConfirmation()
                 ->visible(fn (): bool => $this->record->status === 'pending' && auth()->user()->can('approve', $this->record))
                 ->action(fn () => $this->decide('approved')),
-            Action::make('reject')->label('Refuser')->color('danger')->outlined()
-                ->schema([Textarea::make('message')->label('Motif')->required()->maxLength(3000)])
+            Action::make('reject')->label(__('Refuser'))->color('danger')->outlined()
+                ->schema([Textarea::make('message')->label(__('Motif'))->required()->maxLength(3000)])
                 ->visible(fn (): bool => $this->record->status === 'pending' && auth()->user()->can('reject', $this->record))
                 ->action(fn (array $data) => $this->decide('rejected', $data['message'])),
-            Action::make('cancel')->label('Retirer ma demande')->color('gray')->link()->requiresConfirmation()
+            Action::make('cancel')->label(__('Retirer ma demande'))->color('gray')->link()->requiresConfirmation()
                 ->visible(fn (): bool => $this->record->status === 'pending' && $this->record->requester_id === auth()->id())
                 ->action(fn () => $this->decide('cancelled')),
         ];
@@ -85,6 +85,6 @@ class ViewWorkflowRequest extends ViewRecord
         app(RequestWorkflow::class)->decide($this->record, auth()->user(), $decision, $message);
         $this->record = $this->record->fresh();
         $this->review = null;
-        Notification::make()->title('Requête traitée')->success()->send();
+        Notification::make()->title(__('Requête traitée'))->success()->send();
     }
 }

@@ -28,7 +28,7 @@ final class SaveProject
         }
         $values = Validator::make($data, ['name' => ['required', 'string', 'max:255'], 'code' => ['required', 'string', 'max:100'], 'project_manager_id' => ['required', 'integer', 'exists:users,id']])->validate();
         if (! User::role(ApplicationRole::ProjectManager->value)->where('is_active', true)->whereKey($values['project_manager_id'])->exists()) {
-            throw ValidationException::withMessages(['project_manager_id' => 'Sélectionnez un chef de projet actif.']);
+            throw ValidationException::withMessages(['project_manager_id' => __('Sélectionnez un chef de projet actif.')]);
         }
 
         return DB::transaction(function () use ($actor, $values, $project): Project {
@@ -44,7 +44,7 @@ final class SaveProject
                 foreach (WorkflowRequest::where('type', 'revision.publish')->where('subject_type', 'document_revision')->where('status', 'pending')->whereIn('subject_id', $revisions)->get() as $request) {
                     $request->update(['assignee_id' => $project->project_manager_id]);
                     RequestEvent::create(['request_id' => $request->id, 'event' => 'reassigned', 'previous_status' => 'pending', 'new_status' => 'pending', 'actor_id' => $actor->id, 'details' => ['previous_assignee_id' => $previous, 'assignee_id' => $project->project_manager_id]]);
-                    DB::afterCommit(fn () => Notification::make()->title('Demande de publication réaffectée')->actions([Action::make('review')->label('Examiner')->url(WorkflowRequestResource::getUrl('view', ['record' => $request]))])->sendToDatabase($project->manager));
+                    DB::afterCommit(fn () => Notification::make()->title(__('Demande de publication réaffectée'))->actions([Action::make('review')->label(__('Examiner'))->url(WorkflowRequestResource::getUrl('view', ['record' => $request]))])->sendToDatabase($project->manager));
                 }
             }
 

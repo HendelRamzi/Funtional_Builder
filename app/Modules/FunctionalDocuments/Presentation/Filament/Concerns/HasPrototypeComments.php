@@ -32,14 +32,14 @@ trait HasPrototypeComments
     public function commentForm(Schema $schema): Schema
     {
         return $schema->statePath('commentDraft')->components([
-            Textarea::make('body')->label('Message')->required()->maxLength(3000)->rows(3),
+            Textarea::make('body')->label(__('Message'))->required()->maxLength(3000)->rows(3),
         ]);
     }
 
     /** Chaque instance clonée reçoit sa propre action d'en-tête. */
     protected function prototypeCommentAction(): Action
     {
-        return Action::make('comments')->label('Commentaires')->iconButton()
+        return Action::make('comments')->label(__('Commentaires'))->iconButton()
             ->icon(function (array $arguments, Builder|Repeater $component): Heroicon {
                 $context = $this->commentContext($component, $arguments);
                 $counts = $this->commentCounts($context['equipment'] ?? '', $context['rubric'] ?? null);
@@ -86,10 +86,10 @@ trait HasPrototypeComments
         if ($state === null || ($rubric !== null && ! isset($state['rubrics'][$rubric]))) {
             return [];
         }
-        $title = $state['tag'] ?? 'Nouvel équipement';
+        $title = $state['tag'] ?? __('Nouvel équipement');
         if ($rubric !== null) {
             $id = (int) str($state['rubrics'][$rubric]['type'])->after('rubric_')->toString();
-            $title .= ' · '.($this->rubricDefinition($id)['label'] ?? 'Rubrique');
+            $title .= ' · '.($this->rubricDefinition($id)['label'] ?? __('Rubrique'));
         }
 
         return ['equipment' => $equipment, 'rubric' => $rubric, 'title' => $title, 'aggregate' => false, 'filter' => 'all'];
@@ -102,7 +102,7 @@ trait HasPrototypeComments
         $state = $this->findCommentEquipment($equipment);
         abort_if($state === null, 404);
         $this->showPrototypeComments([
-            'equipment' => $equipment, 'rubric' => null, 'title' => $state['tag'] ?? 'Nouvel équipement',
+            'equipment' => $equipment, 'rubric' => null, 'title' => $state['tag'] ?? __('Nouvel équipement'),
             'aggregate' => true, 'filter' => $filter,
         ]);
     }
@@ -208,7 +208,7 @@ trait HasPrototypeComments
             if ($threadId !== null) {
                 $thread = $this->selectedCommentThread($threadId);
                 if ($thread['resolved']) {
-                    throw ValidationException::withMessages(['commentDraft.body' => 'Rouvrez la discussion pour y répondre.']);
+                    throw ValidationException::withMessages(['commentDraft.body' => __('Rouvrez la discussion pour y répondre.')]);
                 }
             } else {
                 $threadId = (string) Str::uuid();

@@ -26,12 +26,6 @@ class UserResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
 
-    protected static ?string $modelLabel = 'utilisateur';
-
-    protected static ?string $pluralModelLabel = 'Utilisateurs';
-
-    protected static string|\UnitEnum|null $navigationGroup = 'Administration';
-
     public static function getEloquentQuery(): Builder
     {
         return app(AccessScope::class)->users(parent::getEloquentQuery(), auth()->user())->with('roles');
@@ -39,24 +33,39 @@ class UserResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([Section::make('Compte')->schema([
-            TextInput::make('name')->label('Nom')->required()->maxLength(255),
-            TextInput::make('email')->label('Adresse e-mail')->email()->required()->maxLength(255),
-            TextInput::make('password')->label('Mot de passe')->password()->revealable()->minLength(8)->required(fn (string $operation): bool => $operation === 'create')->dehydrated(fn (?string $state): bool => filled($state)),
-            Select::make('role_names')->label('Rôles')->multiple()->options(fn (): array => Role::where('guard_name', 'web')->orderBy('name')->pluck('name', 'name')->all())->default([ApplicationRole::Engineer->value])->required()->visible(fn (): bool => auth()->user()->isSuperAdmin()),
-            Toggle::make('is_active')->label('Compte actif')->default(true)->visible(fn (): bool => auth()->user()->isSuperAdmin()),
+        return $schema->components([Section::make(__('Compte'))->schema([
+            TextInput::make('name')->label(__('Nom'))->required()->maxLength(255),
+            TextInput::make('email')->label(__('Adresse e-mail'))->email()->required()->maxLength(255),
+            TextInput::make('password')->label(__('Mot de passe'))->password()->revealable()->minLength(8)->required(fn (string $operation): bool => $operation === 'create')->dehydrated(fn (?string $state): bool => filled($state)),
+            Select::make('role_names')->label(__('Rôles'))->multiple()->options(fn (): array => Role::where('guard_name', 'web')->orderBy('name')->pluck('name', 'name')->map(__(...))->all())->default([ApplicationRole::Engineer->value])->required()->visible(fn (): bool => auth()->user()->isSuperAdmin()),
+            Toggle::make('is_active')->label(__('Compte actif'))->default(true)->visible(fn (): bool => auth()->user()->isSuperAdmin()),
         ])->columns(2)->columnSpanFull()]);
     }
 
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('name')->label('Nom')->searchable()->sortable(), TextColumn::make('email')->label('E-mail')->searchable(), TextColumn::make('roles.name')->label('Rôles')->badge(), IconColumn::make('is_active')->label('Actif')->boolean(),
+            TextColumn::make('name')->label(__('Nom'))->searchable()->sortable(), TextColumn::make('email')->label(__('E-mail'))->searchable(), TextColumn::make('roles.name')->label(__('Rôles'))->formatStateUsing(fn (string $state): string => __($state))->badge(), IconColumn::make('is_active')->label(__('Actif'))->boolean(),
         ])->recordActions([EditAction::make()]);
     }
 
     public static function getPages(): array
     {
         return ['index' => Pages\ListUsers::route('/'), 'create' => Pages\CreateUser::route('/create'), 'edit' => Pages\EditUser::route('/{record}/edit')];
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('utilisateur');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Utilisateurs');
+    }
+
+    public static function getNavigationGroup(): string|\UnitEnum|null
+    {
+        return __('Administration');
     }
 }

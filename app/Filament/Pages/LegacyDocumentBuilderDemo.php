@@ -21,6 +21,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\HtmlString;
 
 /** Bac à sable de composition : aucune donnée n’est écrite en base. */
@@ -34,10 +35,6 @@ class LegacyDocumentBuilderDemo extends Page
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
 
     protected static bool $shouldRegisterNavigation = false;
-
-    protected static ?string $navigationLabel = 'Test Builder / Repeater';
-
-    protected static ?string $title = 'Construction du document — prototype Filament';
 
     protected string $view = 'filament.pages.document-builder-demo';
 
@@ -92,7 +89,7 @@ class LegacyDocumentBuilderDemo extends Page
                         ->blocks($blocks)->blockNumbers(false)->collapsible()
                         ->reorderable(false)
                         ->deletable(false)
-                        ->addActionLabel('Ajouter une section')
+                        ->addActionLabel(__('Ajouter une section'))
                         ->addBetweenAction(fn (Action $action): Action => $action->hidden())
                         ->minItems(1),
                 ])->columnSpan(['default' => 1, 'lg' => 3]),
@@ -106,16 +103,16 @@ class LegacyDocumentBuilderDemo extends Page
             ->schema([
                 $this->revisionField(),
                 Hidden::make('_restore_revision'),
-                TextInput::make('tag')->label('Tag')->required()->maxLength(50)->distinct()->live(onBlur: true)
+                TextInput::make('tag')->label(__('Tag'))->required()->maxLength(50)->distinct()->live(onBlur: true)
                     ->readOnly(fn (Get $get): bool => $get('_revision') === 'deleted')
                     ->extraInputAttributes(fn (Get $get): array => $this->revisionAttributes($get('_revision'))),
-                TextInput::make('description')->label('Description')->required()->maxLength(255)
+                TextInput::make('description')->label(__('Description'))->required()->maxLength(255)
                     ->readOnly(fn (Get $get): bool => $get('_revision') === 'deleted')
                     ->extraInputAttributes(fn (Get $get): array => $this->revisionAttributes($get('_revision'))),
                 $this->rubricsBuilder(),
             ])->columns(2)
             ->itemLabel(fn (array $state): HtmlString => $this->revisionLabel(
-                ($state['tag'] ?? 'Nouvel équipement').' — '.($state['description'] ?? 'À compléter'),
+                ($state['tag'] ?? __('Nouvel équipement')).' — '.($state['description'] ?? __('À compléter')),
                 $state['_revision'] ?? 'added',
             ))
             ->collapsible()->reorderable(false)
@@ -143,7 +140,7 @@ class LegacyDocumentBuilderDemo extends Page
                     $component->rawState($items);
                 }))
             ->extraItemActions([
-                fn (): Action => Action::make('restoreEquipment')->label('Restaurer')->icon(Heroicon::ArrowUturnLeft)
+                fn (): Action => Action::make('restoreEquipment')->label(__('Restaurer'))->icon(Heroicon::ArrowUturnLeft)
                     ->visible(fn (array $arguments, Repeater $component): bool => ($component->getRawState()[$arguments['item']]['_revision'] ?? null) === 'deleted')
                     ->action(function (array $arguments, Repeater $component): void {
                         $items = $component->getRawState();
@@ -172,13 +169,13 @@ class LegacyDocumentBuilderDemo extends Page
                 ->preview('filament.pages.partials.document-rubric-preview');
         }
 
-        return Builder::make('rubrics')->label('Rubriques')->blocks($blocks)
+        return Builder::make('rubrics')->label(__('Rubriques'))->blocks($blocks)
             ->blockPreviews()->blockNumbers(false)->collapsible()
             ->addable(false)->deletable(false)->reorderable(false)
             ->editAction(fn (Action $action): Action => $action->visible(fn (array $arguments, Builder $component): bool => ($component->getRawState()[$arguments['item']]['data']['_revision'] ?? null) !== 'deleted'))
             ->extraItemActions([
                 // Chaque rubrique clonée reçoit ses propres instances d’actions.
-                fn (): Action => Action::make('deleteRubric')->label('Supprimer la rubrique')->icon(Heroicon::Trash)->color('danger')->requiresConfirmation()
+                fn (): Action => Action::make('deleteRubric')->label(__('Supprimer la rubrique'))->icon(Heroicon::Trash)->color('danger')->requiresConfirmation()
                     ->visible(fn (array $arguments, Builder $component): bool => ($component->getRawState()[$arguments['item']]['data']['_revision'] ?? null) !== 'deleted')
                     ->action(function (array $arguments, Builder $component): void {
                         $items = $component->getRawState();
@@ -187,7 +184,7 @@ class LegacyDocumentBuilderDemo extends Page
                         $items[$key]['data']['_revision'] = 'deleted';
                         $component->rawState($items);
                     }),
-                fn (): Action => Action::make('restoreRubric')->label('Restaurer la rubrique')->icon(Heroicon::ArrowUturnLeft)
+                fn (): Action => Action::make('restoreRubric')->label(__('Restaurer la rubrique'))->icon(Heroicon::ArrowUturnLeft)
                     ->visible(fn (array $arguments, Builder $component): bool => ! $this->equipmentIsDeleted($component)
                         && ($component->getRawState()[$arguments['item']]['data']['_revision'] ?? null) === 'deleted')
                     ->action(function (array $arguments, Builder $component): void {
@@ -209,32 +206,32 @@ class LegacyDocumentBuilderDemo extends Page
     /** Les choix contrôlés produisent un texte espagnol au format déterministe. */
     private function alarmsRepeater(): Repeater
     {
-        return Repeater::make('alarms')->label('Alarmas')->schema([
-            Select::make('code')->label('Type d’alarme')->options([
+        return Repeater::make('alarms')->label(__('Alarmas'))->schema([
+            Select::make('code')->label(__('Type d’alarme'))->options([
                 'AH' => 'AH (Alarme high)',
                 'AL' => 'AL (Alarme low)',
                 'WH' => 'WH (Warning high)',
                 'WL' => 'WL (Warning low)',
             ])->required()->distinct()->disableOptionsWhenSelectedInSiblingRepeaterItems(),
-            TextInput::make('value')->label('Valeur')->numeric()->step('any')->suffix('%')->required(),
-            TextInput::make('delay')->label('Retard d’activation (facultatif)')->numeric()->step('any')->minValue(0)->suffix('s')->nullable(),
+            TextInput::make('value')->label(__('Valeur'))->numeric()->step('any')->suffix('%')->required(),
+            TextInput::make('delay')->label(__('Retard d’activation (facultatif)'))->numeric()->step('any')->minValue(0)->suffix('s')->nullable(),
         ])->columns(3)->defaultItems(0)->maxItems(4)
-            ->addActionLabel('Ajouter une alarme')->columnSpanFull();
+            ->addActionLabel(__('Ajouter une alarme'))->columnSpanFull();
     }
 
     /** Les rubriques libres partagent les mêmes formats, dont les listes imbriquées. */
     private function contentBuilder(): Builder
     {
         $blocks = [
-            Block::make('heading')->label('Titre libre')->schema([
-                TextInput::make('text')->label('Titre')->required()->maxLength(255),
+            Block::make('heading')->label(__('Titre libre'))->schema([
+                TextInput::make('text')->label(__('Titre'))->required()->maxLength(255),
             ]),
-            Block::make('paragraph')->label('Paragraphe')->schema([
-                Textarea::make('text')->label('Texte')->required()->rows(4)->maxLength(10000),
+            Block::make('paragraph')->label(__('Paragraphe'))->schema([
+                Textarea::make('text')->label(__('Texte'))->required()->rows(4)->maxLength(10000),
             ]),
-            Block::make('bullet_list')->label('Liste à puces')->schema([$this->listItems()]),
-            Block::make('numbered_list')->label('Liste numérotée')->schema([$this->listItems()]),
-            Block::make('nested_list')->label('Liste imbriquée')->schema([$this->nestedListItems()]),
+            Block::make('bullet_list')->label(__('Liste à puces'))->schema([$this->listItems()]),
+            Block::make('numbered_list')->label(__('Liste numérotée'))->schema([$this->listItems()]),
+            Block::make('nested_list')->label(__('Liste imbriquée'))->schema([$this->nestedListItems()]),
         ];
 
         foreach ($blocks as $block) {
@@ -249,20 +246,20 @@ class LegacyDocumentBuilderDemo extends Page
                 ->schema([...RevisionedItems::fields(), ...$fields]);
         }
 
-        return RevisionedItems::configure(Builder::make('content')->label('Contenu de la rubrique')->blocks($blocks)
-            ->addActionLabel('Ajouter un format de contenu')->collapsible()->minItems(1)->columnSpanFull());
+        return RevisionedItems::configure(Builder::make('content')->label(__('Contenu de la rubrique'))->blocks($blocks)
+            ->addActionLabel(__('Ajouter un format de contenu'))->collapsible()->minItems(1)->columnSpanFull());
     }
 
     /** Chaque élément peut recevoir sa propre sous-liste, sans signification imposée. */
     private function nestedListItems(int $level = 1): Repeater
     {
         $text = $level === 1
-            ? TextInput::make('text')->label('Texte de l’élément')->maxLength(1000)
-            : Textarea::make('text')->label('Texte du sous-élément')->rows(2)->maxLength(2000);
+            ? TextInput::make('text')->label(__('Texte de l’élément'))->maxLength(1000)
+            : Textarea::make('text')->label(__('Texte du sous-élément'))->rows(2)->maxLength(2000);
         $fields = [
             ...RevisionedItems::fields(),
             $this->trackedText($text->required()),
-            Toggle::make('show_bullet')->label('Afficher la puce')->default(true)
+            Toggle::make('show_bullet')->label(__('Afficher la puce'))->default(true)
                 ->disabled(fn (Toggle $component): bool => RevisionedItems::status($component) === 'deleted')->dehydrated(),
         ];
 
@@ -271,23 +268,23 @@ class LegacyDocumentBuilderDemo extends Page
         }
 
         return RevisionedItems::configure(Repeater::make($level === 1 ? 'items' : 'children')
-            ->label('Éléments de niveau '.$level)
+            ->label(__('Éléments de niveau :level', ['level' => $level]))
             ->schema($fields)
             ->itemLabel(fn (array $state): HtmlString => $this->revisionLabel($state['text'] ?? 'Nouvel élément', $state['_revision'] ?? 'added'))
             ->collapsible()
             ->defaultItems($level === 1 ? 1 : 0)
             ->minItems($level === 1 ? 1 : 0)
-            ->addActionLabel($level === 1 ? 'Ajouter un élément' : 'Ajouter un sous-élément — niveau '.$level));
+            ->addActionLabel($level === 1 ? __('Ajouter un élément') : 'Ajouter un sous-élément — niveau '.$level));
     }
 
     /** Même structure pour les listes à puces et les listes numérotées. */
     private function listItems(): Repeater
     {
-        return RevisionedItems::configure(Repeater::make('items')->label('Éléments de la liste')->schema([
+        return RevisionedItems::configure(Repeater::make('items')->label(__('Éléments de la liste'))->schema([
             ...RevisionedItems::fields(),
-            $this->trackedText(Textarea::make('text')->label('Texte')->required()->rows(2)->maxLength(2000)),
+            $this->trackedText(Textarea::make('text')->label(__('Texte'))->required()->rows(2)->maxLength(2000)),
         ])->itemLabel(fn (array $state): HtmlString => $this->revisionLabel($state['text'] ?? 'Nouvel élément', $state['_revision'] ?? 'added'))
-            ->addActionLabel('Ajouter une ligne')->defaultItems(1)->minItems(1));
+            ->addActionLabel(__('Ajouter une ligne'))->defaultItems(1)->minItems(1));
     }
 
     /** Lecture seule et style partagés, y compris dans une modale imbriquée. */
@@ -309,7 +306,7 @@ class LegacyDocumentBuilderDemo extends Page
         $state = $this->form->getState();
         $count = array_sum(array_map(fn (array $section): int => count($section['data']['equipments'] ?? []), $state['sections']));
 
-        Notification::make()->title('Formulaire valide')
+        Notification::make()->title(__('Formulaire valide'))
             ->body($count.' équipements vérifiés. Aucun enregistrement en base.')
             ->success()->send();
     }
@@ -318,9 +315,9 @@ class LegacyDocumentBuilderDemo extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('resetDemo')->label('Recharger les exemples')->color('gray')
+            Action::make('resetDemo')->label(__('Recharger les exemples'))->color('gray')
                 ->requiresConfirmation()
-                ->modalDescription('Les modifications de ce prototype seront remplacées par les deux vannes initiales.')
+                ->modalDescription(__('Les modifications de ce prototype seront remplacées par les deux vannes initiales.'))
                 ->action(fn () => $this->form->fill($this->demoDocument())),
         ];
     }
@@ -472,5 +469,15 @@ class LegacyDocumentBuilderDemo extends Page
     private function lines(array $texts): array
     {
         return array_map(fn (string $text): array => ['text' => $text], $texts);
+    }
+
+    public static function getNavigationLabel(): string|Htmlable
+    {
+        return __('Test Builder / Repeater');
+    }
+
+    public function getTitle(): string|Htmlable
+    {
+        return __('Construction du document — prototype Filament');
     }
 }

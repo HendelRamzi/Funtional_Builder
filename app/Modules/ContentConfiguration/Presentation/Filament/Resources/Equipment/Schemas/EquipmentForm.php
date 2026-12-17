@@ -20,9 +20,9 @@ class EquipmentForm
     {
         return $schema
             ->components([
-                TextInput::make('code')->label('Code')->required()->maxLength(100)->unique(ignoreRecord: true),
-                TextInput::make('label')->label('Libellé')->required()->maxLength(255),
-                Select::make('section_code')->label('Section')->options(fn (?Equipment $record): array => DocumentSectionType::options($record?->section_code))
+                TextInput::make('code')->label(__('Code'))->required()->maxLength(100)->unique(ignoreRecord: true),
+                TextInput::make('label')->label(__('Libellé'))->required()->maxLength(255),
+                Select::make('section_code')->label(__('Section'))->options(fn (?Equipment $record): array => DocumentSectionType::options($record?->section_code))
                     ->required()->live()
                     ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
                         $selected = $get('rubric_selection') ?? [];
@@ -31,8 +31,8 @@ class EquipmentForm
                         $set('rubric_selection', array_values(array_intersect($selected, $available)));
                     })
                     ->columnSpanFull(),
-                CheckboxList::make('rubric_selection')->label('Rubriques proposées')
-                    ->helperText('Les rubriques cochées s’ajoutent dans l’ordre de sélection.')
+                CheckboxList::make('rubric_selection')->label(__('Rubriques proposées'))
+                    ->helperText(__('Les rubriques cochées s’ajoutent dans l’ordre de sélection.'))
                     ->options(fn (Get $get): array => self::rubricOptions($get('section_code')))
                     ->searchable()
                     ->columns(['md' => 3])

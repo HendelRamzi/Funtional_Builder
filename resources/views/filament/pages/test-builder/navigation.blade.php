@@ -1,11 +1,11 @@
-<nav class="tb-navigation" aria-label="Index des équipements">
+<nav class="tb-navigation" aria-label="{{ __('Index des équipements') }}">
     <div class="tb-outline-heading">
         @if ($navigationId === 'desktop')
-            <h2>Sommaire</h2>
+            <h2>{{ __('Sommaire') }}</h2>
         @endif
         <x-filament::dropdown placement="bottom-start" width="xs" class="tb-equipment-add">
             <x-slot name="trigger">
-                <button type="button" class="tb-icon-button" aria-label="Ajouter un équipement" title="Ajouter un équipement">
+                <button type="button" class="tb-icon-button" aria-label="{{ __('Ajouter un équipement') }}" title="{{ __('Ajouter un équipement') }}">
                     <x-filament::icon icon="heroicon-o-plus" />
                 </button>
             </x-slot>
@@ -14,18 +14,18 @@
                     <x-filament::dropdown.list.item x-on:click="addEquipment(section.key); close()" x-text="section.label" />
                 </template>
                 <x-filament::dropdown.list.item icon="heroicon-o-rectangle-group" x-on:click="manageSections(); close()">
-                    Gérer les sections
+                    {{ __('Gérer les sections') }}
                 </x-filament::dropdown.list.item>
             </x-filament::dropdown.list>
         </x-filament::dropdown>
     </div>
 
     <div class="tb-search-heading">
-        <label for="document-tag-{{ $navigationId }}">Rechercher un équipement</label>
-        <button type="button" x-cloak x-show="query.trim()" x-on:click="query = ''" aria-label="Effacer la recherche">Effacer</button>
+        <label for="document-tag-{{ $navigationId }}">{{ __('Rechercher un équipement') }}</label>
+        <button type="button" x-cloak x-show="query.trim()" x-on:click="query = ''" aria-label="{{ __('Effacer la recherche') }}">{{ __('Effacer') }}</button>
     </div>
     <x-filament::input.wrapper prefix-icon="heroicon-o-magnifying-glass">
-        <x-filament::input id="document-tag-{{ $navigationId }}" type="search" placeholder="Ex. XV-101" x-model.debounce.180ms="query" autocomplete="off" />
+        <x-filament::input id="document-tag-{{ $navigationId }}" type="search" placeholder="{{ __('Ex. XV-101') }}" x-model.debounce.180ms="query" autocomplete="off" />
     </x-filament::input.wrapper>
 
     <div class="tb-tree">
@@ -43,7 +43,7 @@
                                 :aria-current="equipmentKey === item.key ? 'true' : null" :aria-controls="'document-equipment-' + item.key"
                                 x-on:click="selectEquipment(section.key, item.key)">
                                 <span class="tb-tree-text">
-                                    <span x-text="item.tag || 'Nouvel équipement'"></span>
+                                    <span x-text="item.tag || @js(__('Nouvel équipement'))"></span>
                                     <small x-show="item.description" x-text="item.description"></small>
                                 </span>
                                 <x-filament::icon icon="heroicon-o-check" x-show="equipmentKey === item.key" />
@@ -52,13 +52,13 @@
                             <div class="tb-tree-comments" x-show="item.open || item.resolved" x-cloak>
                                 <button type="button" x-show="item.open"
                                     x-on:click="selectEquipment(section.key, item.key, true); $wire.openEquipmentComments(item.key, 'open')"
-                                    :aria-label="item.open + ' discussions ouvertes'" title="Discussions ouvertes">
+                                    :aria-label="item.open + ' discussions ouvertes'" title="{{ __('Discussions ouvertes') }}">
                                     <x-filament::icon icon="heroicon-o-chat-bubble-left" />
                                     <span x-text="item.open"></span>
                                 </button>
                                 <button type="button" x-show="item.resolved"
                                     x-on:click="selectEquipment(section.key, item.key, true); $wire.openEquipmentComments(item.key, 'resolved')"
-                                    :aria-label="item.resolved + ' discussions résolues'" title="Discussions résolues">
+                                    :aria-label="item.resolved + ' discussions résolues'" title="{{ __('Discussions résolues') }}">
                                     <x-filament::icon icon="heroicon-o-check-circle" />
                                     <span x-text="item.resolved"></span>
                                 </button>

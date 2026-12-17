@@ -5,7 +5,7 @@
 
         <div style="margin-top: 1.5rem">
             <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="validateDocument">
-                Vérifier le formulaire sans enregistrer
+                {{ __('Vérifier le formulaire sans enregistrer') }}
             </x-filament::button>
         </div>
     </form>

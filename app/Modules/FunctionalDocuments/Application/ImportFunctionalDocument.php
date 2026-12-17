@@ -80,7 +80,7 @@ final class ImportFunctionalDocument
                     $type = $selected[$id] ?? null;
                     if ((! is_int($type) && ! is_string($type)) || ! isset($missing[$id]['options'][$type])) {
                         throw ValidationException::withMessages([
-                            'types.'.$id => 'Choisissez un type compatible pour '.$missing[$id]['tag'].'.',
+                            'types.'.$id => __('Choisissez un type compatible pour :tag.', ['tag' => $missing[$id]['tag']]),
                         ]);
                     }
                     $equipment['equipment_type_id'] = (int) $type;
@@ -91,7 +91,7 @@ final class ImportFunctionalDocument
         unset($section);
 
         if (! $hasEquipment) {
-            throw ValidationException::withMessages(['document' => 'Le document Word doit contenir au moins un équipement reconnu.']);
+            throw ValidationException::withMessages(['document' => __('Le document Word doit contenir au moins un équipement reconnu.')]);
         }
 
         return $state;

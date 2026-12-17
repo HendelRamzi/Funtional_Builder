@@ -22,12 +22,12 @@
         </style>
 
         <div>
-            <strong>{{ $plan['draft'] !== null ? 'Fusion dans le brouillon '.$plan['draft'] : 'Création d’une révision en brouillon' }}</strong>
-            <div><small>{{ $filename }}{{ $plan['base'] !== null ? ' · Référence '.$plan['base'] : '' }}</small></div>
+            <strong>{{ $plan['draft'] !== null ? __('Fusion dans le brouillon :label', ['label' => $plan['draft']]) : __('Création d’une révision en brouillon') }}</strong>
+            <div><small>{{ $filename }}{{ $plan['base'] !== null ? ' · '.__('Référence :label', ['label' => $plan['base']]) : '' }}</small></div>
         </div>
 
         @if ($protectedDeletions)
-            <p>Les passages mal reconnus protègent les sections concernées des suppressions.</p>
+            <p>{{ __('Les passages mal reconnus protègent les sections concernées des suppressions.') }}</p>
         @endif
         @if ($warnings !== [])
             <details>
@@ -41,7 +41,7 @@
         @endif
 
         @php
-            $operations = ['added' => ['Ajout', 'success'], 'modified' => ['Modification', 'warning'], 'deleted' => ['Suppression', 'danger']];
+            $operations = ['added' => [__('Ajout'), 'success'], 'modified' => [__('Modification'), 'warning'], 'deleted' => [__('Suppression'), 'danger']];
             $display = function ($value) use (&$display): string {
                 if ($value === null || $value === '') {
                     return '—';
@@ -66,28 +66,28 @@
             };
         @endphp
         @if ($plan['changes'] === [])
-            <p>Aucun changement détecté avec les correspondances actuelles.</p>
+            <p>{{ __('Aucun changement détecté avec les correspondances actuelles.') }}</p>
         @else
-            <div class="word-revision-changes" aria-label="Changements proposés">
+            <div class="word-revision-changes" aria-label="{{ __('Changements proposés') }}">
                 @foreach ($plan['changes'] as $change)
                     <article class="word-revision-change" data-operation="{{ $change['operation'] }}" wire:key="word-revision-change-{{ $change['id'] }}">
                         <header>
                             <x-filament::badge :color="$operations[$change['operation']][1]">{{ $operations[$change['operation']][0] }}</x-filament::badge>
                             @if ($change['conflict'])
-                                <x-filament::badge color="warning">Conflit</x-filament::badge>
+                                <x-filament::badge color="warning">{{ __('Conflit') }}</x-filament::badge>
                             @endif
                             <strong>{{ $change['label'] }}</strong>
                         </header>
                         <dl class="word-revision-values">
-                            <div><dt><small>Avant</small></dt><dd>{{ $display($change['before']) }}</dd></div>
+                            <div><dt><small>{{ __('Avant') }}</small></dt><dd>{{ $display($change['before']) }}</dd></div>
                             <div><dt><small>Word</small></dt><dd>{{ $display($change['after']) }}</dd></div>
                         </dl>
                         @if ($change['conflict'])
                             <div class="word-revision-choice">
                                 <small>{{ match ($change['choice']) {
-                                    'keep' => 'Valeur du brouillon conservée',
+                                    'keep' => __('Valeur du brouillon conservée'),
                                     'word' => 'Valeur du Word retenue',
-                                    default => 'Choisissez la valeur à retenir sous l’aperçu',
+                                    default => __('Choisissez la valeur à retenir sous l’aperçu'),
                                 } }}</small>
                             </div>
                         @endif

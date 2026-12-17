@@ -40,11 +40,17 @@
         }
     </style>
 
-    <section class="settings-category" aria-labelledby="settings-category-heading">
-        <h2 id="settings-category-heading">{{ $category }}</h2>
+    @php($categories = $settings ? [$category => $settings] : [])
+    @isset($preferences)
+        @php($categories[__('Préférences personnelles')] = [$preferences])
+    @endisset
+
+    @foreach ($categories as $heading => $rows)
+    <section class="settings-category" aria-labelledby="settings-category-{{ $loop->index }}">
+        <h2 id="settings-category-{{ $loop->index }}">{{ $heading }}</h2>
 
         <div class="settings-actions">
-            @foreach ($settings as $setting)
+            @foreach ($rows as $setting)
                 @php($tag = $setting['url'] ? 'a' : 'div')
                 <{{ $tag }} class="settings-action"
                     @if ($setting['url'])
@@ -68,4 +74,5 @@
             @endforeach
         </div>
     </section>
+    @endforeach
 </x-filament-panels::page>

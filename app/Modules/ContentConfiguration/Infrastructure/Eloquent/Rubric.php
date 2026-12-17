@@ -44,7 +44,7 @@ class Rubric extends Model
             if ($rubric->exists && $rubric->isDirty('section_scope')) {
                 foreach ($rubric->equipments()->get() as $equipment) {
                     if (! $rubric->allowsSection($equipment->section_code)) {
-                        throw ValidationException::withMessages(['sections' => 'La restriction exclut un équipement déjà associé.']);
+                        throw ValidationException::withMessages(['sections' => __('La restriction exclut un équipement déjà associé.')]);
                     }
                 }
             }

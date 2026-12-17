@@ -251,7 +251,7 @@ final class PrototypeRevisions
                 }
                 $component->callAfterStateUpdated();
             }))
-            ->extraItemActions([fn (): Action => Action::make('restoreContent')->label('Restaurer')->icon(Heroicon::ArrowUturnLeft)
+            ->extraItemActions([fn (): Action => Action::make('restoreContent')->label(__('Restaurer'))->icon(Heroicon::ArrowUturnLeft)
                 ->visible(fn (array $arguments, Builder|Repeater $component): bool => self::canRestore($component, $arguments))
                 ->authorize(fn (array $arguments, Builder|Repeater $component): bool => self::canRestore($component, $arguments))
                 ->action(function (array $arguments, Builder|Repeater $component): void {

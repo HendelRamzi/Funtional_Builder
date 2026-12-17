@@ -21,8 +21,8 @@ final class RevisionBadgeActivity
         foreach ($events as $event) {
             $before = $this->rows($event->previousVersion);
             $after = $this->rows($event->newVersion);
-            $date = $event->created_at?->format('d/m/Y à H:i T') ?? 'Date inconnue';
-            $tooltip = ($event->author?->name ?? 'Auteur inconnu').' · '.$date;
+            $date = $event->created_at?->format(__('d/m/Y à H:i T')) ?? __('Date inconnue');
+            $tooltip = ($event->author?->name ?? __('Auteur inconnu')).' · '.$date;
 
             if ($before === [] && $after === []) {
                 $status = $event->operation === 'restored' ? 'added' : $event->operation;

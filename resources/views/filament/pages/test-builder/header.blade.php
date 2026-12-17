@@ -3,7 +3,7 @@
         @if (filament()->getCurrentOrDefaultPanel())
             <x-filament::dropdown placement="bottom-start" width="xs" class="tb-app-nav">
                 <x-slot name="trigger">
-                    <button type="button" class="tb-app-trigger" aria-label="Navigation de l’application">
+                    <button type="button" class="tb-app-trigger" aria-label="{{ __('Navigation de l’application') }}">
                         <x-filament::icon icon="heroicon-o-squares-2x2" />
                         <x-filament::icon icon="heroicon-m-chevron-down" />
                     </button>
@@ -32,35 +32,35 @@
                     <form method="post" action="{{ filament()->getLogoutUrl() }}">
                         @csrf
                         <x-filament::dropdown.list.item type="submit" icon="heroicon-o-arrow-right-start-on-rectangle">
-                            Se déconnecter
+                            {{ __('Se déconnecter') }}
                         </x-filament::dropdown.list.item>
                     </form>
                 @endif
             </x-filament::dropdown>
         @endif
-        <h1>Test Builder</h1>
+        <h1>{{ __('Test Builder') }}</h1>
     </div>
 
-    <div class="tb-view-switch" role="group" aria-label="Mode d’affichage">
+    <div class="tb-view-switch" role="group" aria-label="{{ __('Mode d’affichage') }}">
         <button type="button" :aria-pressed="mode === 'focused'" x-on:click="showMode('focused')">
-            <x-filament::icon icon="heroicon-o-view-columns" /> Équipement
+            <x-filament::icon icon="heroicon-o-view-columns" /> {{ __('Équipement') }}
         </button>
         <button type="button" :aria-pressed="mode === 'document'" x-on:click="showMode('document')">
-            <x-filament::icon icon="heroicon-o-document-text" /> Document complet
+            <x-filament::icon icon="heroicon-o-document-text" /> {{ __('Document complet') }}
         </button>
     </div>
 
     <div class="tb-commands">
         <x-filament::button class="tb-mobile-outline" size="sm" color="gray" outlined icon="heroicon-o-list-bullet"
             x-on:click="$dispatch('open-modal', { id: 'document-index-mobile' })">
-            Sommaire
+            {{ __('Sommaire') }}
         </x-filament::button>
         @foreach ($this->getCachedHeaderActions() as $action)
             {{ $action }}
         @endforeach
         <button type="submit" form="test-builder-form" class="fi-btn tb-verify" wire:loading.attr="disabled" wire:target="validateDocument">
             <x-filament::icon icon="heroicon-o-check" />
-            Vérifier le formulaire
+            {{ __('Vérifier le formulaire') }}
         </button>
     </div>
 </header>

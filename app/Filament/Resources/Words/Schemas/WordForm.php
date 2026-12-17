@@ -13,7 +13,7 @@ class WordForm
             ->schema([
                 // La composition du document reste isolée dans la page de prototype.
                 TextInput::make('definition')
-                    ->label('Libellé')
+                    ->label(__('Libellé'))
                     ->required()
                     ->maxLength(255)
                     ->columnSpanFull(),

@@ -114,7 +114,7 @@ class RevisionedItems
                 }))
             ->extraItemActions([
                 // Les actions doivent être instanciées séparément pour chaque clone.
-                fn (): Action => Action::make('restoreContent')->label('Restaurer')->icon(Heroicon::ArrowUturnLeft)
+                fn (): Action => Action::make('restoreContent')->label(__('Restaurer'))->icon(Heroicon::ArrowUturnLeft)
                     ->visible(fn (array $arguments, Builder|Repeater $component): bool => self::status($component) !== 'deleted'
                         && (self::itemData($component, $component->getRawState()[$arguments['item']])['_revision'] ?? null) === 'deleted')
                     ->action(function (array $arguments, Builder|Repeater $component): void {

@@ -147,8 +147,8 @@ trait ComposesDocument
                 PrototypeRevisions::identity(),
                 PrototypeRevisions::collection(Repeater::make('equipments')->hiddenLabel()->schema([
                     PrototypeRevisions::identity(),
-                    PrototypeRevisions::field(TextInput::make('tag')->label('Tag')->required($this->requiresCompleteContent())->live(debounce: 400), neutralText: true),
-                    PrototypeRevisions::field(TextInput::make('description')->label('Description')->required($this->requiresCompleteContent())->live(onBlur: true), neutralText: true),
+                    PrototypeRevisions::field(TextInput::make('tag')->label(__('Tag'))->required($this->requiresCompleteContent())->live(debounce: 400), neutralText: true),
+                    PrototypeRevisions::field(TextInput::make('description')->label(__('Description'))->required($this->requiresCompleteContent())->live(onBlur: true), neutralText: true),
                     // Le type est choisi à l'ajout et ne se modifie pas dans la carte.
                     Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($this->configurations))]),
                     $this->rubrics(),
@@ -161,7 +161,7 @@ trait ComposesDocument
                         $id = $state['_tracking_id'] ?? '';
                         $tag = trim($state['tag'] ?? '');
                         $description = trim($state['description'] ?? '');
-                        $label = $tag !== '' ? $tag : 'Nouvel équipement';
+                        $label = $tag !== '' ? $tag : __('Nouvel équipement');
                         if ($description !== '') {
                             $label .= ' — '.$description;
                         }
@@ -196,21 +196,21 @@ trait ComposesDocument
                     })
                     ->cloneable()->cloneAction(fn (Action $action): Action => $this->duplicateEquipmentAction($action, $sectionCode))
                     ->extraItemActions([fn (): Action => $this->prototypeCommentAction()])
-                    ->addActionLabel('Ajouter un équipement')->collapsible()->live()
+                    ->addActionLabel(__('Ajouter un équipement'))->collapsible()->live()
                     ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
                     ->addAction(fn (Action $action): Action => $action
                         ->authorize(fn (Repeater $component): bool => ! PrototypeRevisions::deleted($component))
-                        ->modalHeading('Ajouter un équipement — '.$label)
-                        ->modalSubmitActionLabel('Ajouter')
+                        ->modalHeading(__('Ajouter un équipement — :section', ['section' => $label]))
+                        ->modalSubmitActionLabel(__('Ajouter'))
                         ->schema([
-                            Select::make('equipment_type_id')->label('Type d’équipement')->options($this->availableEquipmentTypes($types))
+                            Select::make('equipment_type_id')->label(__('Type d’équipement'))->options($this->availableEquipmentTypes($types))
                                 ->required()->searchable()
-                                ->helperText($types === [] ? 'Aucun type d’équipement disponible.' : 'Choisissez le type pour charger ses rubriques.'),
+                                ->helperText($types === [] ? __('Aucun type d’équipement disponible.') : __('Choisissez le type pour charger ses rubriques.')),
                         ])
                         ->action(function (array $data, Repeater $component) use ($sectionCode): void {
                             $configuration = $this->configurations[$data['equipment_type_id']] ?? null;
                             if (! $configuration || $configuration['section_code'] !== $sectionCode) {
-                                throw ValidationException::withMessages(['equipment_type_id' => 'Ce type d’équipement est incompatible avec cette section.']);
+                                throw ValidationException::withMessages(['equipment_type_id' => __('Ce type d’équipement est incompatible avec cette section.')]);
                             }
                             $item = [
                                 '_tracking_id' => (string) Str::uuid(),
@@ -230,10 +230,10 @@ trait ComposesDocument
 
         return $schema->statePath('data')->columns(1)->components([
             Group::make([
-                PrototypeRevisions::collection(Builder::make('sections')->label('Sections')->hiddenLabel(! $showSectionsLabel)->blocks($sections)->blockNumbers(false)
+                PrototypeRevisions::collection(Builder::make('sections')->label(__('Sections'))->hiddenLabel(! $showSectionsLabel)->blocks($sections)->blockNumbers(false)
                     ->addBetweenAction(fn (Action $action): Action => $action->hidden())
                     ->collapsible()->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
-                    ->reorderable(false)->minItems(1)->addActionLabel('Ajouter une section'))
+                    ->reorderable(false)->minItems(1)->addActionLabel(__('Ajouter une section')))
                     ->addable(fn (Builder $component): bool => $component->getBlockPickerBlocks() !== []),
             ])->columnSpanFull(),
         ]);
@@ -242,9 +242,9 @@ trait ComposesDocument
     /** La copie possède ses propres identités ; les discussions restent sur l'original. */
     private function duplicateEquipmentAction(Action $action, string $sectionCode): Action
     {
-        return $action->label('Dupliquer cet équipement')->tooltip('Dupliquer cet équipement')
-            ->icon(Heroicon::Square2Stack)->modalHeading('Dupliquer un équipement')
-            ->modalSubmitActionLabel('Dupliquer')
+        return $action->label(__('Dupliquer cet équipement'))->tooltip(__('Dupliquer cet équipement'))
+            ->icon(Heroicon::Square2Stack)->modalHeading(__('Dupliquer un équipement'))
+            ->modalSubmitActionLabel(__('Dupliquer'))
             ->authorize(function (array $arguments, Repeater $component) use ($sectionCode): bool {
                 $row = ($component->getRawState() ?? [])[$arguments['item'] ?? ''] ?? null;
 
@@ -254,8 +254,8 @@ trait ComposesDocument
                     && ! isset($this->revisionDeleted[$row['_tracking_id'] ?? '']);
             })
             ->schema([
-                TextInput::make('tag')->label('Nouveau tag')->required($this->requiresCompleteContent())->maxLength(255),
-                TextInput::make('description')->label('Description')->maxLength(20000),
+                TextInput::make('tag')->label(__('Nouveau tag'))->required($this->requiresCompleteContent())->maxLength(255),
+                TextInput::make('description')->label(__('Description'))->maxLength(20000),
             ])
             ->fillForm(fn (array $arguments, Repeater $component): array => [
                 'tag' => '', 'description' => ($component->getRawState() ?? [])[$arguments['item']]['description'] ?? '',
@@ -276,8 +276,8 @@ trait ComposesDocument
                         if ($normalizedTag !== null && ! isset($this->revisionDeleted[$row['_tracking_id']])
                             && EquipmentTag::key($section['type'], $row['tag'] ?? null, $row['description'] ?? null) === $normalizedTag) {
                             $message = EquipmentTag::label($sectionCode, $tag, $description) === $tag
-                                ? 'Ce tag est déjà utilisé.'
-                                : 'Cette combinaison de tag et de description est déjà utilisée.';
+                                ? __('Ce tag est déjà utilisé.')
+                                : __('Cette combinaison de tag et de description est déjà utilisée.');
                             throw ValidationException::withMessages(['tag' => $message]);
                         }
                     }
@@ -362,7 +362,7 @@ trait ComposesDocument
             ->extraItemActions($this->rubricHeaderActions())
             ->addBetweenAction(fn (Action $action): Action => $action->hidden())
             ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
-            ->addActionLabel('Ajouter une rubrique')->columnSpanFull()
+            ->addActionLabel(__('Ajouter une rubrique'))->columnSpanFull()
             ->afterStateUpdated(fn (CatalogueRubricBuilder $component) => $component->sortStateByCatalogue()));
     }
 
@@ -376,7 +376,7 @@ trait ComposesDocument
     {
         $this->protectRevisionDeletions();
         $this->form->getState();
-        Notification::make()->title('Formulaire valide')->body('Contenu vérifié en mémoire. Aucun document enregistré.')->success()->send();
+        Notification::make()->title(__('Formulaire valide'))->body('Contenu vérifié en mémoire. Aucun document enregistré.')->success()->send();
     }
 
     /** Métadonnées de lecture pour les aperçus, issues uniquement du catalogue verrouillé. */
@@ -420,7 +420,7 @@ trait ComposesDocument
 
     protected function getHeaderActions(): array
     {
-        return [Action::make('resetDemo')->label('Recharger l’exemple')->requiresConfirmation()
+        return [Action::make('resetDemo')->label(__('Recharger l’exemple'))->requiresConfirmation()
             ->action(function (): void {
                 $this->commentThreads = [];
                 $this->commentTarget = null;
@@ -476,7 +476,7 @@ trait ComposesDocument
                 if ($example) {
                     $values = match ($group['item_format']) {
                         'alarms' => ['unit' => '%', 'alarms' => [['code' => 'AH', 'value' => 100, 'delay' => 20], ['code' => 'AL', 'value' => 15, 'delay' => null]]],
-                        'parameters', 'timers' => ['items' => [['value' => '10 s', 'description' => 'Durée de démonstration']]],
+                        'parameters', 'timers' => ['items' => [['value' => '10 s', 'description' => __('Durée de démonstration')]]],
                         default => $group['allowed_blocks'][0] === 'paragraph'
                             ? ['text' => 'Fonctionnement de la valve XV-101.']
                             : ['items' => $this->exampleListItems($group)],

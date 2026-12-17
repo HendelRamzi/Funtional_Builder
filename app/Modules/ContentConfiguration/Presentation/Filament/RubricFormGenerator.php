@@ -35,7 +35,7 @@ final class RubricFormGenerator
         foreach ($definition->groups as $group) {
             // Le compilateur garantit un unique format pour chaque groupe.
             $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems, $group['required']);
-            $field = Builder::make('content.'.$group['key'])->label($group['label'] ?? 'Contenu')
+            $field = Builder::make('content.'.$group['key'])->label($group['label'] ?? __('Contenu'))
                 ->hiddenLabel(blank($group['label']))
                 ->blocks([$block])->blockNumbers(false)->collapsible($group['allowed_blocks'][0] !== BlockType::NestedList->value)
                 ->blockHeaders($group['allowed_blocks'][0] !== BlockType::NestedList->value)
@@ -94,9 +94,9 @@ final class RubricFormGenerator
     private function block(BlockType $type, int $depth, int $textLimit, string $itemFormat, bool $retainedItems, bool $required): Block
     {
         $fields = match ($type) {
-            BlockType::Paragraph => [Textarea::make('text')->label('Texte')->required()->rows(4)->maxLength($textLimit)],
+            BlockType::Paragraph => [Textarea::make('text')->label(__('Texte'))->required()->rows(4)->maxLength($textLimit)],
             BlockType::BulletList => match ($itemFormat) {
-                'alarms' => [TextInput::make('unit')->label('Unité commune aux alarmes')->default('%')->required(fn (Get $get): bool => $required || ! empty($get('alarms')))->maxLength(30)->live(onBlur: true), $this->alarms($retainedItems)],
+                'alarms' => [TextInput::make('unit')->label(__('Unité commune aux alarmes'))->default('%')->required(fn (Get $get): bool => $required || ! empty($get('alarms')))->maxLength(30)->live(onBlur: true), $this->alarms($retainedItems)],
                 'parameters' => [$this->structuredItems('P', $textLimit, $required)],
                 'timers' => [$this->structuredItems('T', $textLimit, $required)],
                 default => [$this->listItems($textLimit, $required)],
@@ -111,9 +111,9 @@ final class RubricFormGenerator
     /** Les codes sont recalculés par le serveur selon l'ordre propre à cette liste. */
     private function structuredItems(string $prefix, int $textLimit, bool $required): Repeater
     {
-        return Repeater::make('items')->label('Éléments')->meta('code_prefix', $prefix)->schema([
-            TextInput::make('value')->label('Valeur')->required()->maxLength($textLimit),
-            Textarea::make('description')->label('Description')->required()->maxLength($textLimit),
+        return Repeater::make('items')->label(__('Éléments'))->meta('code_prefix', $prefix)->schema([
+            TextInput::make('value')->label(__('Valeur'))->required()->maxLength($textLimit),
+            Textarea::make('description')->label(__('Description'))->required()->maxLength($textLimit),
         ])->minItems($required ? 1 : 0)->defaultItems($required ? 1 : 0)->reorderableWithButtons()
             ->mutateDehydratedStateUsing(function (array $state) use ($prefix): array {
                 $items = array_values($state);
@@ -128,8 +128,8 @@ final class RubricFormGenerator
 
     private function listItems(int $textLimit, bool $required): Repeater
     {
-        return AutomaticListItems::configure(Repeater::make('items')->label('Éléments')->schema([
-            AutomaticListItems::text(TextInput::make('text')->label('Texte')->maxLength($textLimit)),
+        return AutomaticListItems::configure(Repeater::make('items')->label(__('Éléments'))->schema([
+            AutomaticListItems::text(TextInput::make('text')->label(__('Texte'))->maxLength($textLimit)),
             AutomaticListItems::marker(),
         ])->minItems($required ? 1 : 0));
     }
@@ -137,11 +137,11 @@ final class RubricFormGenerator
     /** Seule la profondeur configurée génère des sous-listes supplémentaires. */
     private function nestedItems(int $level, int $depth, int $textLimit, bool $required): Repeater
     {
-        $text = AutomaticListItems::text(TextInput::make('text')->label('Texte de l’élément')->hiddenLabel()
-            ->placeholder('Texte de l’élément')->maxLength($textLimit));
+        $text = AutomaticListItems::text(TextInput::make('text')->label(__('Texte de l’élément'))->hiddenLabel()
+            ->placeholder(__('Texte de l’élément'))->maxLength($textLimit));
         if ($level < $depth) {
-            $text->suffixAction(Action::make('addChild')->label('Ajouter un sous-élément')
-                ->tooltip('Ajouter un sous-élément')->icon(Heroicon::ArrowTurnDownRight)
+            $text->suffixAction(Action::make('addChild')->label(__('Ajouter un sous-élément'))
+                ->tooltip(__('Ajouter un sous-élément'))->icon(Heroicon::ArrowTurnDownRight)
                 ->authorize(fn (TextInput $component): bool => ! $component->isDisabled() && ! $component->isReadOnly())
                 ->action(function (Get $get, Set $set, TextInput $component): void {
                     abort_if($component->isDisabled() || $component->isReadOnly(), 403);
@@ -163,21 +163,21 @@ final class RubricFormGenerator
             ->hidden(fn (Repeater $component): bool => $level > 1 && empty($component->getRawState()))
             ->dehydratedWhenHidden()
             ->minItems($level === 1 && $required ? 1 : 0)
-            ->collapsible(false)->addActionLabel($level === 1 ? 'Ajouter un élément' : 'Ajouter un sous-élément')
+            ->collapsible(false)->addActionLabel($level === 1 ? __('Ajouter un élément') : __('Ajouter un sous-élément'))
             ->addBetweenAction(fn (Action $action): Action => $action->hidden()));
     }
 
     private function alarms(bool $retainedItems): Repeater
     {
-        return Repeater::make('alarms')->label('Alarmas')->schema([
-            Select::make('code')->label('Type')->options(['AH' => 'AH', 'AL' => 'AL', 'WH' => 'WH', 'WL' => 'WL'])
+        return Repeater::make('alarms')->label(__('Alarmas'))->schema([
+            Select::make('code')->label(__('Type'))->options(['AH' => 'AH', 'AL' => 'AL', 'WH' => 'WH', 'WL' => 'WL'])
                 ->required()->when(! $retainedItems, fn (Select $field): Select => $field->disableOptionsWhenSelectedInSiblingRepeaterItems()),
-            TextInput::make('value')->label('Valeur')->numeric()->suffix(fn (Get $get): string => $get('../../unit') ?? '%')->required(),
+            TextInput::make('value')->label(__('Valeur'))->numeric()->suffix(fn (Get $get): string => $get('../../unit') ?? '%')->required(),
             Group::make([
                 // Le choix est un état d'interface, déduit de la valeur existante.
-                Radio::make('delay_enabled')->label('Retard d’activation')
-                    ->boolean('Avec retard d’activation', 'Sans retard')
-                    ->options([0 => 'Sans retard', 1 => 'Avec retard d’activation'])
+                Radio::make('delay_enabled')->label(__('Retard d’activation'))
+                    ->boolean(__('Avec retard d’activation'), __('Sans retard'))
+                    ->options([0 => __('Sans retard'), 1 => __('Avec retard d’activation')])
                     ->descriptions([
                         0 => 'L’alarme s’active immédiatement.',
                         1 => 'L’alarme s’active après la durée indiquée ci-dessous.',
@@ -188,13 +188,13 @@ final class RubricFormGenerator
                             $set('delay', null);
                         }
                     }),
-                TextInput::make('delay')->label('Durée du retard')->numeric()->minValue(1)->suffix('s')
+                TextInput::make('delay')->label(__('Durée du retard'))->numeric()->minValue(1)->suffix('s')
                     ->visible(fn (Get $get): bool => (bool) $get('delay_enabled'))
                     ->required(fn (Get $get): bool => (bool) $get('delay_enabled'))
                     ->dehydratedWhenHidden()
                     ->dehydrateStateUsing(fn (mixed $state, Get $get): mixed => $get('delay_enabled') ? $state : null),
             ])->columnSpanFull(),
-        ])->columns(2)->defaultItems(0)->maxItems(4)->addActionLabel('Ajouter une alarme');
+        ])->columns(2)->defaultItems(0)->maxItems(4)->addActionLabel(__('Ajouter une alarme'));
     }
 
     /** Contrôle aussi les sous-listes injectées au-delà des champs rendus. */

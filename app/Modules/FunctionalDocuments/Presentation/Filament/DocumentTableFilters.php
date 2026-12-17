@@ -25,7 +25,7 @@ final class DocumentTableFilters
 
     public static function project(string $relationship): SelectFilter
     {
-        return SelectFilter::make('project_id')->label('Projet')->multiple()
+        return SelectFilter::make('project_id')->label(__('Projet'))->multiple()
             ->relationship($relationship, 'name', modifyQueryUsing: fn (Builder $query): Builder => app(AccessScope::class)->projects($query, auth()->user()))
             ->getOptionLabelFromRecordUsing(fn (Project $project): string => $project->name.' · '.$project->code)
             ->searchable(['name', 'code'])->preload();
@@ -35,12 +35,12 @@ final class DocumentTableFilters
     {
         return Filter::make($name)->label($label)->schema([
             ...($dateTypes === [] ? [] : [
-                Select::make('date_type')->label('Type de date')->options($dateTypes)
+                Select::make('date_type')->label(__('Type de date'))->options($dateTypes)
                     ->default(array_key_first($dateTypes))->selectablePlaceholder(false),
             ]),
-            Select::make('period')->label($label)->options(self::PERIODS)->live(),
-            DatePicker::make('from')->label('Du')->visible(fn (Get $get): bool => $get('period') === 'custom'),
-            DatePicker::make('until')->label('Au')->visible(fn (Get $get): bool => $get('period') === 'custom')->afterOrEqual('from'),
+            Select::make('period')->label($label)->options(array_map(__(...), self::PERIODS))->live(),
+            DatePicker::make('from')->label(__('Du'))->visible(fn (Get $get): bool => $get('period') === 'custom'),
+            DatePicker::make('until')->label(__('Au'))->visible(fn (Get $get): bool => $get('period') === 'custom')->afterOrEqual('from'),
         ])->query(function (Builder $query, array $data) use ($column, $dateTypes): Builder {
             [$from, $until] = self::dateBounds($data);
             $column = isset($dateTypes[$data['date_type'] ?? '']) ? 'document_revisions.'.$data['date_type'] : $column;
@@ -55,12 +55,12 @@ final class DocumentTableFilters
 
             $label = $dateTypes[$data['date_type'] ?? ''] ?? $label;
             if (($data['period'] ?? null) !== 'custom') {
-                return [Indicator::make($label.' · '.self::PERIODS[$data['period']])];
+                return [Indicator::make($label.' · '.__(self::PERIODS[$data['period']]))];
             }
 
             $range = implode(' ', array_filter([
-                $from ? 'du '.$from->format('d/m/Y') : null,
-                $until ? 'au '.$until->copy()->subDay()->format('d/m/Y') : null,
+                $from ? __('du :date', ['date' => $from->format('d/m/Y')]) : null,
+                $until ? __('au :date', ['date' => $until->copy()->subDay()->format('d/m/Y')]) : null,
             ]));
 
             return [Indicator::make($label.' · '.$range)];

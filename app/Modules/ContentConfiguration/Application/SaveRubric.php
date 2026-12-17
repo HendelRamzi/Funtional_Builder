@@ -38,7 +38,7 @@ final class SaveRubric
 
             if ($stored->exists && $data['section_scope'] === SectionScope::Restricted->value
                 && $stored->equipments()->whereNotIn('section_code', $sections)->exists()) {
-                throw ValidationException::withMessages(['sections' => 'La restriction exclut un équipement déjà associé.']);
+                throw ValidationException::withMessages(['sections' => __('La restriction exclut un équipement déjà associé.')]);
             }
 
             // L'identité est créée avant ses sections ; la transaction masque cette étape.

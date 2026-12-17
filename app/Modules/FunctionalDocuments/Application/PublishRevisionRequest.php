@@ -22,7 +22,7 @@ final class PublishRevisionRequest implements RequestHandler
     {
         $revision = $this->revision($request);
         if ($revision->save_version !== ($request->payload['save_version'] ?? null)) {
-            throw ValidationException::withMessages(['request' => 'La version soumise a change.']);
+            throw ValidationException::withMessages(['request' => __('La version soumise a change.')]);
         }
         app(RevisionWorkflow::class)->publish($revision, $actor, fromRequest: true, publicationComment: $request->message);
     }
@@ -31,7 +31,7 @@ final class PublishRevisionRequest implements RequestHandler
     {
         abort_unless($actor->can('reject', $request) || $actor->can('cancel', $request), 403);
         if (DocumentRevision::whereKey($this->revision($request)->id)->where('status', 'submitted')->update(['status' => 'draft']) !== 1) {
-            throw ValidationException::withMessages(['request' => 'La revision ne peut pas redevenir editable.']);
+            throw ValidationException::withMessages(['request' => __('La revision ne peut pas redevenir editable.')]);
         }
     }
 

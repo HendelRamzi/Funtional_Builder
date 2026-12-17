@@ -13,14 +13,13 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Attributes\Locked;
 use Throwable;
 
 class RubricCatalogueOrder extends Page implements HasTable
 {
     use InteractsWithTable;
-
-    protected static ?string $title = 'Ordre des rubriques';
 
     protected ?string $subheading = 'Glissez les rubriques pour changer leur ordre.';
 
@@ -34,7 +33,7 @@ class RubricCatalogueOrder extends Page implements HasTable
 
     public static function canAccess(): bool
     {
-        return Settings::canAccess();
+        return Settings::canManageCatalogue();
     }
 
     public function mount(): void
@@ -47,18 +46,18 @@ class RubricCatalogueOrder extends Page implements HasTable
     {
         return $table
             ->query(Rubric::query()->inCatalogueOrder())
-            ->columns([TextColumn::make('label')->label('Rubrique')])
+            ->columns([TextColumn::make('label')->label(__('Rubrique'))])
             ->recordTitleAttribute('label')
             ->paginated(false)
             ->reorderable('position')
             ->reorderRecordsTriggerAction(fn (Action $action): Action => $action->hidden())
-            ->emptyStateHeading('Aucune rubrique dans le catalogue');
+            ->emptyStateHeading(__('Aucune rubrique dans le catalogue'));
     }
 
     #[Unexposed]
     public function getBreadcrumbs(): array
     {
-        return [Settings::getUrl() => 'Retour aux paramètres'];
+        return [Settings::getUrl() => __('Retour aux paramètres')];
     }
 
     /** @param list<int|string> $order */
@@ -72,8 +71,8 @@ class RubricCatalogueOrder extends Page implements HasTable
         } catch (Throwable $exception) {
             report($exception);
             $this->reloadCatalogue();
-            Notification::make()->danger()->title('L’ordre n’a pas pu être enregistré')
-                ->body('Le catalogue affiche l’ordre actuellement enregistré.')->send();
+            Notification::make()->danger()->title(__('L’ordre n’a pas pu être enregistré'))
+                ->body(__('Le catalogue affiche l’ordre actuellement enregistré.'))->send();
 
             return;
         }
@@ -81,13 +80,13 @@ class RubricCatalogueOrder extends Page implements HasTable
         $this->reloadCatalogue();
 
         if ($saved) {
-            Notification::make()->success()->title('Ordre des rubriques enregistré')->send();
+            Notification::make()->success()->title(__('Ordre des rubriques enregistré'))->send();
 
             return;
         }
 
-        Notification::make()->warning()->title('Le catalogue a changé')
-            ->body('La liste a été rechargée. Vous pouvez effectuer le déplacement à nouveau.')->send();
+        Notification::make()->warning()->title(__('Le catalogue a changé'))
+            ->body(__('La liste a été rechargée. Vous pouvez effectuer le déplacement à nouveau.'))->send();
     }
 
     private function reloadCatalogue(): void
@@ -95,5 +94,10 @@ class RubricCatalogueOrder extends Page implements HasTable
         $this->catalogueIds = Rubric::query()->inCatalogueOrder()->pluck('id')
             ->map(strval(...))->all();
         $this->flushCachedTableRecords();
+    }
+
+    public function getTitle(): string|Htmlable
+    {
+        return __('Ordre des rubriques');
     }
 }

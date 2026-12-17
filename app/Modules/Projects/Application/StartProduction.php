@@ -17,19 +17,19 @@ final class StartProduction
         Gate::forUser($actor)->authorize('startProduction', $project->fresh());
         DB::transaction(function () use ($project, $actor): void {
             if (Project::whereKey($project->id)->where('lifecycle', 'development')->update(['lifecycle' => 'production', 'production_started_at' => now(), 'production_started_by' => $actor->id]) !== 1) {
-                throw ValidationException::withMessages(['document' => 'Ce projet est deja en production.']);
+                throw ValidationException::withMessages(['document' => __('Ce projet est deja en production.')]);
             }
             $workflow = app(RevisionWorkflow::class);
             foreach ($project->documents()->get() as $document) {
                 $base = $document->draft()->first() ?? $document->currentPublishedRevision;
                 if (! $base) {
-                    throw ValidationException::withMessages(['document' => 'Un fonctionnel ne possede aucune revision.']);
+                    throw ValidationException::withMessages(['document' => __('Un fonctionnel ne possede aucune revision.')]);
                 }
                 if ($base->status === 'draft') {
                     $base = $workflow->publish($base, $actor, productionTransition: true);
                 }
                 if ($base->status !== 'published' || $base->numbering_scheme !== 'alphabetic') {
-                    throw ValidationException::withMessages(['document' => 'Revision incompatible avec la mise en production.']);
+                    throw ValidationException::withMessages(['document' => __('Revision incompatible avec la mise en production.')]);
                 }
                 $zero = $workflow->copy($base, $actor, 'numeric', 0);
                 $workflow->publish($zero, $actor, productionTransition: true);

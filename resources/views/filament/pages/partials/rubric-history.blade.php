@@ -37,20 +37,20 @@
     </style>
     @php
         $operations = [
-            'added' => ['Ajout', 'success'],
-            'modified' => ['Modification', 'warning'],
-            'deleted' => ['Suppression', 'danger'],
+            'added' => [__('Ajout'), 'success'],
+            'modified' => [__('Modification'), 'warning'],
+            'deleted' => [__('Suppression'), 'danger'],
             'restored' => ['Restauration', 'success'],
-            'moved' => ['Déplacement', 'gray'],
+            'moved' => [__('Déplacement'), 'gray'],
         ];
     @endphp
 
     @if ($events->isEmpty())
-        <p class="rubric-history-meta">Aucune action enregistrée pour cette rubrique.</p>
+        <p class="rubric-history-meta">{{ __('Aucune action enregistrée pour cette rubrique.') }}</p>
     @else
         <ol class="rubric-history-timeline">
             @foreach ($events as $event)
-                @php([$label, $color] = $operations[$event['operation']] ?? ['Mise à jour', 'gray'])
+                @php([$label, $color] = $operations[$event['operation']] ?? [__('Mise à jour'), 'gray'])
                 <li wire:key="rubric-history-event-{{ $event['id'] }}">
                     <details class="rubric-history-event" @if ($loop->first) open @endif>
                         <summary class="rubric-history-summary">
@@ -60,9 +60,9 @@
                                     <span>{{ $event['author'] }}</span>
                                 </div>
                                 <p class="rubric-history-meta">
-                                    Révision {{ $event['revision'] }}
+                                    {{ __('Révision') }} {{ $event['revision'] }}
                                     @if ($event['date'])
-                                        · <time datetime="{{ $event['date']->toIso8601String() }}">{{ $event['date']->format('d/m/Y à H:i T') }}</time>
+                                        · <time datetime="{{ $event['date']->toIso8601String() }}">{{ $event['date']->format(__('d/m/Y à H:i T')) }}</time>
                                     @endif
                                     @if ($event['importedFile'])
                                         · {{ $event['importedFile'] }}
@@ -88,10 +88,10 @@
                                                         <dt>{{ $field['label'] }}</dt>
                                                         <dd class="rubric-history-values">
                                                             @if ($field['before'] !== null)
-                                                                <div class="rubric-history-value"><small>Avant</small><span>{{ $field['before'] === '' ? 'Vide' : $field['before'] }}</span></div>
+                                                                <div class="rubric-history-value"><small>{{ __('Avant') }}</small><span>{{ $field['before'] === '' ? __('Vide') : $field['before'] }}</span></div>
                                                             @endif
                                                             @if ($field['after'] !== null)
-                                                                <div class="rubric-history-value" data-side="after"><small>Après</small><span>{{ $field['after'] === '' ? 'Vide' : $field['after'] }}</span></div>
+                                                                <div class="rubric-history-value" data-side="after"><small>{{ __('Après') }}</small><span>{{ $field['after'] === '' ? __('Vide') : $field['after'] }}</span></div>
                                                             @endif
                                                         </dd>
                                                     </div>
@@ -102,7 +102,7 @@
                                 @endforeach
                             </ul>
                         @else
-                            <p class="rubric-history-meta rubric-history-change" style="padding-inline: .85rem;">Aucun détail de contenu disponible pour cette action.</p>
+                            <p class="rubric-history-meta rubric-history-change" style="padding-inline: .85rem;">{{ __('Aucun détail de contenu disponible pour cette action.') }}</p>
                         @endif
                     </details>
                 </li>
@@ -110,12 +110,12 @@
         </ol>
     @endif
     @if ($events->currentPage() > 1 || $events->hasMorePages())
-        <nav class="rubric-history-pagination" aria-label="Pages de l’historique">
+        <nav class="rubric-history-pagination" aria-label="{{ __('Pages de l’historique') }}">
             <x-filament::button size="sm" color="gray" outlined icon="heroicon-m-chevron-left"
-                :disabled="$events->onFirstPage()" wire:click="previousPage('rubricHistoryPage')">Précédent</x-filament::button>
+                :disabled="$events->onFirstPage()" wire:click="previousPage('rubricHistoryPage')">{{ __('Précédent') }}</x-filament::button>
             <span class="rubric-history-meta">Page {{ $events->currentPage() }}</span>
             <x-filament::button size="sm" color="gray" outlined
-                :disabled="! $events->hasMorePages()" wire:click="nextPage('rubricHistoryPage')">Suivant</x-filament::button>
+                :disabled="! $events->hasMorePages()" wire:click="nextPage('rubricHistoryPage')">{{ __('Suivant') }}</x-filament::button>
         </nav>
     @endif
 </div>

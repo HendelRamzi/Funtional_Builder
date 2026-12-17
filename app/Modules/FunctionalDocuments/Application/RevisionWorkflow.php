@@ -27,7 +27,7 @@ final class RevisionWorkflow
 
         return DB::transaction(function () use ($document, $actor): DocumentRevision {
             $document = FunctionalDocument::query()->lockForUpdate()->findOrFail($document->id);
-            $this->ensure(! $document->draft()->exists(), 'Une revision est deja en cours.');
+            $this->ensure(! $document->draft()->exists(), __('Une revision est deja en cours.'));
             // Après suppression de toutes les révisions, le fonctionnel peut repartir à vide.
             if (! $document->revisions()->exists()) {
                 $project = $document->project;
@@ -39,7 +39,7 @@ final class RevisionWorkflow
                 ]);
             }
             $base = $document->currentPublishedRevision;
-            $this->ensure($base !== null, 'Publiez la premiere revision avant de continuer.');
+            $this->ensure($base !== null, __('Publiez la premiere revision avant de continuer.'));
             $scheme = $document->project->lifecycle === 'production' ? 'numeric' : 'alphabetic';
             $number = ($document->revisions()->where('numbering_scheme', $scheme)->max('sequence_number') ?? -1) + 1;
 
@@ -50,7 +50,7 @@ final class RevisionWorkflow
     public function copy(DocumentRevision $base, User $actor, string $scheme, int $number): DocumentRevision
     {
         Gate::forUser($actor)->authorize('startRevision', $base->document);
-        $this->ensure($base->fresh()->status === 'published', 'La référence doit être publiée.');
+        $this->ensure($base->fresh()->status === 'published', __('La référence doit être publiée.'));
         $revision = DocumentRevision::create(['functional_document_id' => $base->functional_document_id, 'base_revision_id' => $base->id, 'numbering_scheme' => $scheme, 'sequence_number' => $number, 'status' => 'draft', 'metadata_snapshot' => $base->metadata_snapshot, 'created_by' => $actor->id]);
         $store = app(RevisionStore::class);
         $store->write($revision, $store->clean($store->read($base, false)->toArray()), $actor, false);
@@ -68,8 +68,8 @@ final class RevisionWorkflow
             } else {
                 Gate::forUser($actor)->authorize($fromRequest ? 'reviewPublication' : 'publishDevelopment', $revision);
             }
-            $this->ensure($revision->status === ($fromRequest ? 'submitted' : 'draft'), 'Cette revision ne peut plus etre publiee.');
-            $this->ensure($productionTransition || $fromRequest || $document->project->lifecycle !== 'production', 'Envoyez une demande de publication pour ce projet.');
+            $this->ensure($revision->status === ($fromRequest ? 'submitted' : 'draft'), __('Cette revision ne peut plus etre publiee.'));
+            $this->ensure($productionTransition || $fromRequest || $document->project->lifecycle !== 'production', __('Envoyez une demande de publication pour ce projet.'));
             // Les mises en production automatiques et les demandes antérieures peuvent ne pas avoir de motif.
             $comment = $fromRequest || $productionTransition
                 ? (filled($publicationComment) ? trim($publicationComment) : null)
@@ -92,15 +92,15 @@ final class RevisionWorkflow
         return DB::transaction(function () use ($revision, $actor, $message): WorkflowRequest {
             $revision = $revision->fresh();
             Gate::forUser($actor)->authorize('requestPublication', $revision);
-            $this->ensure($revision->document->project->manager?->is_active && $revision->document->project->manager->hasRole(ApplicationRole::ProjectManager->value), 'Affectez un chef de projet actif avant l’envoi.');
-            $this->ensure($revision->document->project->lifecycle === 'production', 'Les demandes concernent les revisions en production.');
+            $this->ensure($revision->document->project->manager?->is_active && $revision->document->project->manager->hasRole(ApplicationRole::ProjectManager->value), __('Affectez un chef de projet actif avant l’envoi.'));
+            $this->ensure($revision->document->project->lifecycle === 'production', __('Les demandes concernent les revisions en production.'));
             $message = $this->requirePublicationComment($message);
-            $this->ensure(DocumentRevision::whereKey($revision->id)->where('status', 'draft')->where('save_version', $revision->save_version)->update(['status' => 'submitted']) === 1, 'La revision est en lecture seule.');
+            $this->ensure(DocumentRevision::whereKey($revision->id)->where('status', 'draft')->where('save_version', $revision->save_version)->update(['status' => 'submitted']) === 1, __('La revision est en lecture seule.'));
             $request = WorkflowRequest::create(['type' => 'revision.publish', 'subject_type' => 'document_revision', 'subject_id' => (string) $revision->id, 'requester_id' => $actor->id, 'assignee_id' => $revision->document->project->project_manager_id, 'status' => 'pending', 'submitted_at' => now(), 'message' => $message, 'payload' => ['save_version' => $revision->save_version, 'type_label' => 'Publication de révision', 'subject_label' => $revision->document->title.' — Révision '.$revision->label]]);
             RequestEvent::create(['request_id' => $request->id, 'event' => 'submitted', 'new_status' => 'pending', 'actor_id' => $actor->id, 'comment' => $message]);
             if ($request->assignee_id) {
                 $recipient = User::find($request->assignee_id);
-                DB::afterCommit(fn () => Notification::make()->title('Publication demandée : '.$revision->document->title)->body('Révision '.$revision->label)->actions([Action::make('review')->label('Examiner')->url(WorkflowRequestResource::getUrl('view', ['record' => $request]))])->sendToDatabase($recipient));
+                DB::afterCommit(fn () => Notification::make()->title('Publication demandée : '.$revision->document->title)->body('Révision '.$revision->label)->actions([Action::make('review')->label(__('Examiner'))->url(WorkflowRequestResource::getUrl('view', ['record' => $request]))])->sendToDatabase($recipient));
             }
 
             return $request;
@@ -119,7 +119,7 @@ final class RevisionWorkflow
     private function ensure(bool $condition, string $message): void
     {
         if (! $condition) {
-            throw ValidationException::withMessages(['document' => $message]);
+            throw ValidationException::withMessages(['document' => __($message)]);
         }
     }
 }

@@ -35,7 +35,7 @@ class Equipment extends Model
             if ($equipment->exists && $equipment->isDirty('section_code')) {
                 foreach ($equipment->rubrics()->with('sections')->get() as $rubric) {
                     if (! $rubric->allowsSection($equipment->section_code)) {
-                        throw ValidationException::withMessages(['section_code' => 'Une rubrique associée interdit cette section.']);
+                        throw ValidationException::withMessages(['section_code' => __('Une rubrique associée interdit cette section.')]);
                     }
                 }
             }

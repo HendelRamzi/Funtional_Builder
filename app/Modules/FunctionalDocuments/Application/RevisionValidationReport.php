@@ -34,7 +34,7 @@ final class RevisionValidationReport
     private function entry(string $message, ?string $field, ?string $label, ?string $row): array
     {
         return [
-            ...$this->context, 'message' => $message, 'label' => $label,
+            ...$this->context, 'message' => __($message), 'label' => $label,
             'target' => $field === null ? null : ($row ?? $this->context['equipmentId']).':'.$field,
         ];
     }

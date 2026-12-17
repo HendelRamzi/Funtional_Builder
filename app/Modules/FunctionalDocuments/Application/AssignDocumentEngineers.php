@@ -19,7 +19,7 @@ final class AssignDocumentEngineers
         Validator::make(['engineers' => $ids], ['engineers' => ['array'], 'engineers.*' => ['integer', 'distinct', 'exists:users,id']])->validate();
         $ids = array_map('intval', $ids);
         if (User::role(ApplicationRole::Engineer->value)->where('is_active', true)->whereIn('id', $ids)->count() !== count($ids)) {
-            throw ValidationException::withMessages(['engineers' => 'Sélectionnez uniquement des ingénieurs actifs.']);
+            throw ValidationException::withMessages(['engineers' => __('Sélectionnez uniquement des ingénieurs actifs.')]);
         }
         DB::transaction(fn () => $document->engineers()->syncWithPivotValues($ids, ['assigned_by' => $actor->id]));
     }

@@ -80,7 +80,7 @@
                     const trigger = picker?.querySelector('.fi-dropdown-trigger button');
                     if (trigger && !picker.querySelector('.fi-dropdown-panel')) {
                         trigger.disabled = true;
-                        trigger.title = 'Toutes les rubriques disponibles sont déjà ajoutées.';
+                        trigger.title = this.$root.dataset.exhaustedRubrics;
                     }
                 }
                 for (const [position, rubricRow] of Array.from(this.rows(rubricBuilder, 'builder')).entries()) {
@@ -89,7 +89,7 @@
                     const label = rubricRow.querySelector(':scope > .fi-fo-builder-item-header .fi-fo-builder-item-header-label');
                     const change = label?.querySelector('[data-revision]')?.dataset.revision
                         || rubricRow.querySelector('.fi-fo-builder-item-preview [data-revision]')?.dataset.revision;
-                    const changeLabel = ({ added: 'Ajoutée', modified: 'Modifiée', deleted: 'Supprimée' })[change];
+                    const changeLabel = ({ added: this.$root.dataset.added, modified: this.$root.dataset.modified, deleted: this.$root.dataset.deleted })[change];
                     const title = label?.querySelector('[data-rubric-title]') ?? label;
                     rubrics.push({ key: rubricKey, label: title?.textContent.trim() || 'Rubrique', change, changeLabel });
                 }

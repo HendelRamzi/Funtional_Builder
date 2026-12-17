@@ -24,7 +24,7 @@ final class RequestWorkflow
     public function handler(string $type): RequestHandler
     {
         if (! isset($this->handlers[$type])) {
-            throw ValidationException::withMessages(['request' => 'Type de requete inconnu.']);
+            throw ValidationException::withMessages(['request' => __('Type de requete inconnu.')]);
         }
 
         return app($this->handlers[$type]);
@@ -44,7 +44,7 @@ final class RequestWorkflow
                 abort_unless($request->requester_id === $actor->id, 403);
             }
             if (WorkflowRequest::whereKey($request->id)->where('status', 'pending')->update(['status' => $decision, 'decided_by' => $actor->id, 'decided_at' => now(), 'decision_message' => $message]) !== 1) {
-                throw ValidationException::withMessages(['request' => 'Cette requete a deja ete traitee.']);
+                throw ValidationException::withMessages(['request' => __('Cette requete a deja ete traitee.')]);
             }
             $request = $request->fresh();
             if ($decision === 'approved') {

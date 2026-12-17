@@ -24,12 +24,6 @@ class RubricResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'label';
 
-    protected static ?string $modelLabel = 'rubrique';
-
-    protected static ?string $pluralModelLabel = 'Rubriques';
-
-    protected static string|UnitEnum|null $navigationGroup = 'Configuration du contenu';
-
     public static function form(Schema $schema): Schema
     {
         return RubricForm::configure($schema);
@@ -47,5 +41,20 @@ class RubricResource extends Resource
             'create' => CreateRubric::route('/create'),
             'edit' => EditRubric::route('/{record}/edit'),
         ];
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('rubrique');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Rubriques');
+    }
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return __('Configuration du contenu');
     }
 }

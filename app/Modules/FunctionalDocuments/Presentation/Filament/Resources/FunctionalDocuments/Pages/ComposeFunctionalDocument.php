@@ -181,13 +181,13 @@ class ComposeFunctionalDocument extends Page
     {
         $id = $row['_tracking_id'] ?? '';
         if ($this->canEdit && ! isset($this->savedTargets[$id])) {
-            return 'Action non enregistrée';
+            return __('Action non enregistrée');
         }
 
         $this->badgeActivity ??= app(RevisionBadgeActivity::class)->forRevision($this->draft(), $this->savedVersion);
 
         return RevisionBadgeActivity::tooltip($this->badgeActivity[$id] ?? [], $row, $status, $field)
-            ?? 'Auteur et date indisponibles';
+            ?? __('Auteur et date indisponibles');
     }
 
     protected function requiresCompleteContent(): bool
@@ -294,7 +294,7 @@ class ComposeFunctionalDocument extends Page
             $this->validationWarnings = [];
         }
         $this->loadSavedContent();
-        Notification::make()->title('Brouillon enregistré')->success()->send();
+        Notification::make()->title(__('Brouillon enregistré'))->success()->send();
         $this->dispatch('document-saved');
     }
 
@@ -308,7 +308,7 @@ class ComposeFunctionalDocument extends Page
             $this->validationErrors = $report->errors;
             $this->validationWarnings = $report->warnings;
         }
-        Notification::make()->title('Contenu complet et valide')->success()->send();
+        Notification::make()->title(__('Contenu complet et valide'))->success()->send();
     }
 
     public function locateValidationIssue(string $severity, int $index): void
@@ -347,7 +347,7 @@ class ComposeFunctionalDocument extends Page
         $this->assertSaved();
         app(RevisionWorkflow::class)->submit($this->draft(), auth()->user(), $comment);
         $this->loadSavedContent();
-        Notification::make()->title('Demande de publication envoyée')->success()->send();
+        Notification::make()->title(__('Demande de publication envoyée'))->success()->send();
     }
 
     public function startRevision(): void
@@ -360,7 +360,7 @@ class ComposeFunctionalDocument extends Page
     private function assertSaved(): void
     {
         if ($this->fingerprint() !== $this->savedFingerprint) {
-            throw ValidationException::withMessages(['document' => 'Enregistrez vos modifications avant de continuer.']);
+            throw ValidationException::withMessages(['document' => __('Enregistrez vos modifications avant de continuer.')]);
         }
     }
 
@@ -372,32 +372,32 @@ class ComposeFunctionalDocument extends Page
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('save')->label('Enregistrer')->action('saveDocument')->visible(fn (): bool => $this->canEdit),
-            Action::make('publish')->label('Publier la révision')->color('gray')->outlined()
+            Action::make('save')->label(__('Enregistrer'))->action('saveDocument')->visible(fn (): bool => $this->canEdit),
+            Action::make('publish')->label(__('Publier la révision'))->color('gray')->outlined()
                 ->schema([$this->publicationCommentField()])
-                ->modalSubmitActionLabel('Publier')
+                ->modalSubmitActionLabel(__('Publier'))
                 ->action(fn (array $data) => $this->publishRevision($data['publication_comment']))
                 ->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'development' && auth()->user()->can('publishDevelopment', $this->draft())),
-            Action::make('submitPublication')->label('Demander la publication')->color('gray')->outlined()
+            Action::make('submitPublication')->label(__('Demander la publication'))->color('gray')->outlined()
                 ->schema([$this->publicationCommentField()])
-                ->modalSubmitActionLabel('Envoyer la demande')
+                ->modalSubmitActionLabel(__('Envoyer la demande'))
                 ->action(fn (array $data) => $this->submitPublication($data['publication_comment']))
                 ->visible(fn (): bool => $this->canEdit && $this->getRecord()->project->lifecycle === 'production' && auth()->user()->can('requestPublication', $this->draft())),
-            Action::make('startRevision')->label('Nouvelle révision')->icon('heroicon-o-plus')->requiresConfirmation()->action('startRevision')->visible(fn (): bool => ! $this->getRecord()->draft()->exists() && auth()->user()->can('startRevision', $this->getRecord())),
+            Action::make('startRevision')->label(__('Nouvelle révision'))->icon('heroicon-o-plus')->requiresConfirmation()->action('startRevision')->visible(fn (): bool => ! $this->getRecord()->draft()->exists() && auth()->user()->can('startRevision', $this->getRecord())),
             ActionGroup::make([
-                Action::make('history')->label('Historique')->icon('heroicon-o-clock')
-                    ->schema([Select::make('revision')->label('Révision')->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => 'Brouillon', 'submitted' => 'En attente', 'published' => 'Publiée'][$revision->status]])->all())->required()])
+                Action::make('history')->label(__('Historique'))->icon('heroicon-o-clock')
+                    ->schema([Select::make('revision')->label(__('Révision'))->options(fn (): array => $this->getRecord()->revisions()->orderByDesc('id')->get()->mapWithKeys(fn ($revision) => [$revision->id => 'Révision '.$revision->label.' · '.['draft' => __('Brouillon'), 'submitted' => __('En attente'), 'published' => __('Publiée')][$revision->status]])->all())->required()])
                     ->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
-                Action::make('metadata')->label('Métadonnées')->icon('heroicon-o-circle-stack')
+                Action::make('metadata')->label(__('Métadonnées'))->icon('heroicon-o-circle-stack')
                     ->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
-            ])->label('Autres actions')->icon('heroicon-m-ellipsis-vertical')->color('gray')->iconButton(),
+            ])->label(__('Autres actions'))->icon('heroicon-m-ellipsis-vertical')->color('gray')->iconButton(),
         ];
     }
 
     private function publicationCommentField(): Textarea
     {
         return Textarea::make('publication_comment')
-            ->label('Motif de publication')
+            ->label(__('Motif de publication'))
             ->rows(4)
             ->required()
             ->trim()
@@ -434,9 +434,9 @@ class ComposeFunctionalDocument extends Page
     {
         return [
             ...$this->baseRubricHeaderActions(),
-            fn (): Action => Action::make('rubricHistory')->label('Historique de la rubrique')->icon('heroicon-o-clock')
+            fn (): Action => Action::make('rubricHistory')->label(__('Historique de la rubrique'))->icon('heroicon-o-clock')
                 ->iconButton()->color('gray')->slideOver()->modalWidth(Width::Large)
-                ->modalSubmitAction(false)->modalCancelActionLabel('Fermer')
+                ->modalSubmitAction(false)->modalCancelActionLabel(__('Fermer'))
                 ->disabled(fn (array $arguments, Builder $component): bool => ! isset($this->savedTargets[$this->historyRubricId($component, $arguments)]))
                 ->modalContent(function (array $arguments, Builder $component): View {
                     $id = $this->historyRubricId($component, $arguments);
@@ -445,7 +445,7 @@ class ComposeFunctionalDocument extends Page
                     return view('filament.pages.partials.rubric-history-panel', [
                         'revisionId' => $this->draft()->id,
                         'rubricId' => $id,
-                        'title' => $this->commentContext($component, $arguments)['title'] ?? 'Rubrique',
+                        'title' => $this->commentContext($component, $arguments)['title'] ?? __('Rubrique'),
                     ]);
                 }),
         ];
@@ -487,7 +487,7 @@ class ComposeFunctionalDocument extends Page
             }
             $this->commentThreads[$thread->id] = [
                 'equipment' => $equipment, 'rubric' => $rubric,
-                'title' => ($state['tag'] ?? 'Équipement').($rubric ? ' · '.($this->frozenRubrics[$thread->element_id]['label'] ?? 'Rubrique') : ''),
+                'title' => ($state['tag'] ?? __('Équipement')).($rubric ? ' · '.($this->frozenRubrics[$thread->element_id]['label'] ?? __('Rubrique')) : ''),
                 'resolved' => $thread->resolved_at !== null, 'resolved_by' => $resolverNames[$thread->resolved_by] ?? null, 'messages' => $messages,
             ];
         }

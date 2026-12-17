@@ -39,11 +39,11 @@
             <h1 class="fi-header-heading">{{ $title }}</h1>
 
             <div class="functional-document-header-status">
-                <span>Révision {{ $revisionLabel }}</span>
+                <span>{{ __('Révision :label', ['label' => $revisionLabel]) }}</span>
                 <x-filament::badge color="gray" :icon="$canEdit ? null : 'heroicon-o-lock-closed'">
-                    {{ $canEdit ? 'Brouillon' : 'Lecture seule' }}
+                    {{ $canEdit ? __('Brouillon') : __('Lecture seule') }}
                 </x-filament::badge>
-                <span>{{ $canEdit ? 'Enregistrement manuel' : 'Commentaires accessibles' }}</span>
+                <span>{{ $canEdit ? __('Enregistrement manuel') : __('Commentaires accessibles') }}</span>
             </div>
         </div>
 

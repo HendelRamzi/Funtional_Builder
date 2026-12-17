@@ -20,7 +20,7 @@ final class SaveRevision
         return DB::transaction(function () use ($revision, $user, $version, $state, $deleted, $copies, $report, $importedFile): DocumentRevision {
             $changed = DocumentRevision::whereKey($revision->id)->where('status', 'draft')->where('save_version', $version)->update(['save_version' => $version + 1]);
             if ($changed !== 1) {
-                throw ValidationException::withMessages(['document' => 'Cette revision a change ou est en lecture seule. Votre saisie est conservee.']);
+                throw ValidationException::withMessages(['document' => __('Cette revision a change ou est en lecture seule. Votre saisie est conservee.')]);
             }
             $revision = $revision->fresh();
             $old = $this->content->index($this->store->read($revision)->toArray());
@@ -29,7 +29,7 @@ final class SaveRevision
                 if (($node['deleted_at'] ?? null) && ($old[$id]['deleted_at'] ?? null)) {
                     foreach (['text', 'value', 'description', 'show_bullet', 'delay', 'tag', 'code', 'unit'] as $field) {
                         if (($node[$field] ?? null) !== ($old[$id][$field] ?? null)) {
-                            throw ValidationException::withMessages(['document' => 'Restaurez cet élément avant de le modifier.']);
+                            throw ValidationException::withMessages(['document' => __('Restaurez cet élément avant de le modifier.')]);
                         }
                     }
                 }

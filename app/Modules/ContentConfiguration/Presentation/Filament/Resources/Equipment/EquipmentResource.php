@@ -24,12 +24,6 @@ class EquipmentResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'label';
 
-    protected static ?string $modelLabel = 'type d’équipement';
-
-    protected static ?string $pluralModelLabel = 'Types d’équipement';
-
-    protected static string|UnitEnum|null $navigationGroup = 'Configuration du contenu';
-
     protected static ?string $slug = 'equipment-types';
 
     public static function form(Schema $schema): Schema
@@ -49,5 +43,20 @@ class EquipmentResource extends Resource
             'create' => CreateEquipment::route('/create'),
             'edit' => EditEquipment::route('/{record}/edit'),
         ];
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('type d’équipement');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Types d’équipement');
+    }
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return __('Configuration du contenu');
     }
 }

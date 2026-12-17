@@ -4,14 +4,14 @@
     $validationGroups = [
         'error' => [
             'rows' => [...$validationErrors, ...array_map(fn (string $message): array => ['message' => $message], $messages)],
-            'singular' => 'erreur à corriger',
-            'plural' => 'erreurs à corriger',
+            'singular' => __('erreur à corriger'),
+            'plural' => __('erreurs à corriger'),
             'icon' => 'heroicon-o-exclamation-circle',
         ],
         'warning' => [
             'rows' => $validationWarnings ?? [],
-            'singular' => 'champ facultatif vide',
-            'plural' => 'champs facultatifs vides',
+            'singular' => __('champ facultatif vide'),
+            'plural' => __('champs facultatifs vides'),
             'icon' => 'heroicon-o-information-circle',
         ],
     ];
@@ -89,7 +89,7 @@
                                         icon="heroicon-m-arrow-right" icon-position="after"
                                         wire:click="locateValidationIssue('{{ $severity }}', {{ $index }})"
                                     >
-                                        {{ isset($issue['target']) ? 'Voir le champ' : 'Voir la rubrique' }}
+                                        {{ isset($issue['target']) ? __('Voir le champ') : __('Voir la rubrique') }}
                                     </x-filament::link>
                                 @endif
                             </li>

@@ -50,10 +50,10 @@ class ListDocumentRevisions extends ListRecords
     public function getTabs(): array
     {
         return [
-            'all' => Tab::make('Toutes'),
-            'submitted' => Tab::make('En attente')->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'submitted')),
-            'current' => Tab::make('Versions en vigueur')->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::publishedVersion($query, current: true)),
-            'recent' => Tab::make('Publiées récemment')->modifyQueryUsing(fn (Builder $query): Builder => $query
+            'all' => Tab::make(__('Toutes')),
+            'submitted' => Tab::make(__('En attente'))->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'submitted')),
+            'current' => Tab::make(__('Versions en vigueur'))->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::publishedVersion($query, current: true)),
+            'recent' => Tab::make(__('Publiées récemment'))->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->where('status', 'published')->where('published_at', '>=', today()->subDays(6))),
         ];
     }
@@ -66,18 +66,18 @@ class ListDocumentRevisions extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('importRevision')->label('Importer une révision')->icon(Heroicon::OutlinedArrowUpTray)
+            Action::make('importRevision')->label(__('Importer une révision'))->icon(Heroicon::OutlinedArrowUpTray)
                 ->authorize($this->canImportWord(...))
-                ->modalHeading('Importer une révision Word')
-                ->modalSubmitActionLabel('Analyser le document')
+                ->modalHeading(__('Importer une révision Word'))
+                ->modalSubmitActionLabel(__('Analyser le document'))
                 ->schema([
-                    Select::make('functional_document_id')->label('Fonctionnel')->searchable()->required()
+                    Select::make('functional_document_id')->label(__('Fonctionnel'))->searchable()->required()
                         ->options(fn (): array => $this->importableDocuments()->with('project:id,name')->orderBy('title')->get()
                             ->mapWithKeys(fn (FunctionalDocument $document): array => [$document->id => $document->title.' · '.$document->project->name])->all()),
-                    Select::make('mode')->label('Contenu du Word')->options([
-                        'partial' => 'Word partiel', 'complete' => 'Word complet',
+                    Select::make('mode')->label(__('Contenu du Word'))->options([
+                        'partial' => __('Word partiel'), 'complete' => __('Word complet'),
                     ])->default('partial')->required()
-                        ->helperText('Le mode complet propose aussi les suppressions à confirmer.'),
+                        ->helperText(__('Le mode complet propose aussi les suppressions à confirmer.')),
                     ...$this->wordImportUploadFields(),
                 ])
                 ->action(function (array $data): void {
@@ -108,18 +108,18 @@ class ListDocumentRevisions extends ListRecords
 
     protected function wordImportProceedLabel(): string
     {
-        return 'Comparer avec la révision';
+        return __('Comparer avec la révision');
     }
 
     public function wordImportRevisionPlanAction(): Action
     {
         return Action::make('wordImportRevisionPlan')
             ->authorize(fn (): bool => $this->canImportWord() && $this->revisionImportDocument !== null && $this->wordImportKey !== null)
-            ->modalHeading('Comparer le Word et la révision')
+            ->modalHeading(__('Comparer le Word et la révision'))
             ->modalWidth(Width::SevenExtraLarge)
-            ->modalSubmitActionLabel('Enregistrer dans le brouillon')
+            ->modalSubmitActionLabel(__('Enregistrer dans le brouillon'))
             ->extraModalFooterActions([
-                Action::make('backToWordReview')->label('Retour au texte Word')->color('gray')
+                Action::make('backToWordReview')->label(__('Retour au texte Word'))->color('gray')
                     ->action(fn () => $this->replaceMountedAction('wordImportPreview')),
             ])
             ->modalContent(fn (): View => view('filament.pages.partials.word-revision-comparison', [
@@ -150,7 +150,7 @@ class ListDocumentRevisions extends ListRecords
                     $action->halt();
                 }
 
-                Notification::make()->title('Révision importée dans le brouillon')->success()->send();
+                Notification::make()->title(__('Révision importée dans le brouillon'))->success()->send();
                 $this->redirect(FunctionalDocumentResource::getUrl('compose', ['record' => $revision->functional_document_id, 'revision' => $revision->id]));
             });
     }
@@ -164,23 +164,23 @@ class ListDocumentRevisions extends ListRecords
 
         $fields = [];
         foreach ($plan['matches'] as $id => $match) {
-            $fields[] = Select::make('matches.'.$id)->label('Identifier '.$match['label'])->options($match['options'])->searchable()->live()->required()
+            $fields[] = Select::make('matches.'.$id)->label(__('Identifier :label', ['label' => $match['label']]))->options($match['options'])->searchable()->live()->required()
                 ->afterStateUpdated(fn (Set $set) => $set('confirm_deletions', false));
         }
         foreach ($plan['types'] as $id => $type) {
-            $fields[] = Select::make('types.'.$id)->label('Type d’équipement · '.$type['tag'])
+            $fields[] = Select::make('types.'.$id)->label(__('Type d’équipement · :tag', ['tag' => $type['tag']]))
                 ->options($type['options'])->searchable()->required()
-                ->helperText($type['options'] === [] ? 'Aucun type compatible dans le catalogue.' : null);
+                ->helperText($type['options'] === [] ? __('Aucun type compatible dans le catalogue.') : null);
         }
         foreach ($plan['changes'] as $id => $change) {
             if ($change['conflict']) {
                 $fields[] = Select::make('choices.'.$id)->label($change['label'])->options([
-                    'keep' => 'Garder le brouillon', 'word' => 'Prendre le Word',
+                    'keep' => __('Garder le brouillon'), 'word' => __('Prendre le Word'),
                 ])->live()->required()->afterStateUpdated(fn (Set $set) => $set('confirm_deletions', false));
             }
         }
         if (collect($plan['changes'])->contains(fn (array $change): bool => $change['operation'] === 'deleted' && $change['choice'] !== 'keep')) {
-            $fields[] = Checkbox::make('confirm_deletions')->label('Confirmer les suppressions affichées')->accepted();
+            $fields[] = Checkbox::make('confirm_deletions')->label(__('Confirmer les suppressions affichées'))->accepted();
         }
 
         return $fields;

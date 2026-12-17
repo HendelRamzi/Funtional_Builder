@@ -38,12 +38,6 @@ class DocumentRevisionResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedClock;
 
-    protected static ?string $modelLabel = 'révision';
-
-    protected static ?string $pluralModelLabel = 'Révisions';
-
-    protected static string|UnitEnum|null $navigationGroup = 'Documentation';
-
     public static function canCreate(): bool
     {
         return false;
@@ -64,42 +58,42 @@ class DocumentRevisionResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->defaultSort('id', 'desc')->columns([
-            TextColumn::make('document.project.name')->label('Projet')->searchable(['name', 'code'])->sortable(),
-            TextColumn::make('document.title')->label('Fonctionnel')->searchable()->sortable(),
-            TextColumn::make('label')->label('Révision')->prefix('Rév. ')->searchable(query: static::searchRevision(...)),
-            TextColumn::make('status')->label('État')->badge()->formatStateUsing(fn (string $state): string => self::STATES[$state] ?? $state)
+            TextColumn::make('document.project.name')->label(__('Projet'))->searchable(['name', 'code'])->sortable(),
+            TextColumn::make('document.title')->label(__('Fonctionnel'))->searchable()->sortable(),
+            TextColumn::make('label')->label(__('Révision'))->prefix(__('Rév. '))->searchable(query: static::searchRevision(...)),
+            TextColumn::make('status')->label(__('État'))->badge()->formatStateUsing(fn (string $state): string => __(self::STATES[$state] ?? $state))
                 ->color(fn (string $state): string => match ($state) {
                     'published' => 'success', 'submitted' => 'warning', default => 'gray',
                 }),
-            TextColumn::make('created_at')->label('Créée le')->dateTime('d/m/Y H:i')->sortable(),
-            TextColumn::make('published_at')->label('Publiée le')->dateTime('d/m/Y H:i')->placeholder('—')->sortable(),
-        ])->searchPlaceholder('Fonctionnel, projet, révision ou équipement')
+            TextColumn::make('created_at')->label(__('Créée le'))->dateTime('d/m/Y H:i')->sortable(),
+            TextColumn::make('published_at')->label(__('Publiée le'))->dateTime('d/m/Y H:i')->placeholder('—')->sortable(),
+        ])->searchPlaceholder(__('Fonctionnel, projet, révision ou équipement'))
             ->filters(static::revisionFilters(), layout: FiltersLayout::Modal)->filtersFormWidth(Width::TwoExtraLarge)->filtersFormColumns(2)
             ->recordUrl(fn (DocumentRevision $record): string => static::composerUrl($record))
             ->recordActions([
-                    Action::make('open')->label('Ouvrir')->icon(Heroicon::ArrowTopRightOnSquare)->url(fn (DocumentRevision $record): string => static::composerUrl($record)),
-                    Action::make('wordImports')->label('Imports Word')->icon(Heroicon::OutlinedDocumentText)
-                        ->visible(fn (DocumentRevision $record): bool => (bool) $record->has_word_imports)
-                        ->authorize('view')
-                        ->modalContent(fn (DocumentRevision $record): View => view('filament.pages.partials.revision-word-imports', [
-                            'imports' => $record->changes()->whereNotNull('details->word_import')->with('author:id,name')
-                                ->reorder('id', 'desc')->get()->unique('save_version'),
-                        ]))
-                        ->modalSubmitAction(false)->modalCancelActionLabel('Fermer'),
-                    Action::make('motivos')->label('Motivos')->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
-                        ->visible(fn (DocumentRevision $record): bool => $record->status === 'published' && filled($record->publication_comment))
-                        ->authorize('view')
-                        ->modalHeading(fn (DocumentRevision $record): string => 'Motivos — Révision '.$record->label)
-                        ->modalContent(fn (DocumentRevision $record): View => view('filament.pages.partials.revision-publication-comment', [
-                            'comment' => $record->publication_comment,
-                        ]))
-                        ->modalSubmitAction(false)
-                        ->modalCancelActionLabel('Fermer'),
-                    DeleteAction::make()
-                        ->recordTitle(fn (DocumentRevision $record): string => $record->document->title.' — Révision '.$record->label)
-                        ->modalDescription('Suppression définitive de cette révision et de ses commentaires. Les autres révisions sont conservées.')
-                        ->using(fn (DocumentRevision $record): bool => app(DeleteDocument::class)->handle($record, auth()->user())),
-                ]);
+                Action::make('open')->label(__('Ouvrir'))->icon(Heroicon::ArrowTopRightOnSquare)->url(fn (DocumentRevision $record): string => static::composerUrl($record)),
+                Action::make('wordImports')->label(__('Imports Word'))->icon(Heroicon::OutlinedDocumentText)
+                    ->visible(fn (DocumentRevision $record): bool => (bool) $record->has_word_imports)
+                    ->authorize('view')
+                    ->modalContent(fn (DocumentRevision $record): View => view('filament.pages.partials.revision-word-imports', [
+                        'imports' => $record->changes()->whereNotNull('details->word_import')->with('author:id,name')
+                            ->reorder('id', 'desc')->get()->unique('save_version'),
+                    ]))
+                    ->modalSubmitAction(false)->modalCancelActionLabel(__('Fermer')),
+                Action::make('motivos')->label(__('Motivos'))->icon(Heroicon::OutlinedChatBubbleBottomCenterText)
+                    ->visible(fn (DocumentRevision $record): bool => $record->status === 'published' && filled($record->publication_comment))
+                    ->authorize('view')
+                    ->modalHeading(fn (DocumentRevision $record): string => __('Motivos — Révision :label', ['label' => $record->label]))
+                    ->modalContent(fn (DocumentRevision $record): View => view('filament.pages.partials.revision-publication-comment', [
+                        'comment' => $record->publication_comment,
+                    ]))
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel(__('Fermer')),
+                DeleteAction::make()
+                    ->recordTitle(fn (DocumentRevision $record): string => $record->document->title.' — Révision '.$record->label)
+                    ->modalDescription(__('Suppression définitive de cette révision et de ses commentaires. Les autres révisions sont conservées.'))
+                    ->using(fn (DocumentRevision $record): bool => app(DeleteDocument::class)->handle($record, auth()->user())),
+            ]);
     }
 
     private static function revisionFilters(): array
@@ -107,26 +101,26 @@ class DocumentRevisionResource extends Resource
         return [
             DocumentTableFilters::project('document.project')->modifyFormFieldUsing(fn (Select $field): Select => $field
                 ->live()->afterStateUpdated(fn (Set $set) => $set('../functional_document_id.value', null))),
-            SelectFilter::make('functional_document_id')->label('Fonctionnel')
+            SelectFilter::make('functional_document_id')->label(__('Fonctionnel'))
                 ->relationship('document', 'title', modifyQueryUsing: fn (Builder $query): Builder => app(AccessScope::class)->documents($query, auth()->user()))
                 ->modifyFormFieldUsing(fn (Select $field): Select => $field->relationship('document', 'title',
                     modifyQueryUsing: fn (Builder $query, Get $get): Builder => app(AccessScope::class)->documents($query, auth()->user())
                         ->when($get('../project_id.values'), fn (Builder $documents, array $projects): Builder => $documents->whereIn('functional_documents.project_id', $projects))))
                 ->searchable()->preload(),
-            SelectFilter::make('status')->label('État')->options(self::STATES),
-            DocumentTableFilters::dates('published_at', 'Date de publication', 'document_revisions.published_at'),
-            SelectFilter::make('published_version')->label('Version publiée')->options(['current' => 'En vigueur', 'historical' => 'Anciennes versions'])
+            SelectFilter::make('status')->label(__('État'))->options(array_map(__(...), self::STATES)),
+            DocumentTableFilters::dates('published_at', __('Date de publication'), 'document_revisions.published_at'),
+            SelectFilter::make('published_version')->label(__('Version publiée'))->options(['current' => __('En vigueur'), 'historical' => __('Anciennes versions')])
                 ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                     'current' => DocumentTableFilters::publishedVersion($query, current: true),
                     'historical' => DocumentTableFilters::publishedVersion($query, current: false),
                     default => $query,
                 }),
-            self::revisionUser('created_by', 'Créée par', includeMine: true),
-            self::revisionUser('published_by', 'Publiée par'),
-            DocumentTableFilters::dates('activity_at', 'Date de création ou de modification', 'document_revisions.created_at', [
-                'created_at' => 'Date de création', 'updated_at' => 'Date de modification',
+            self::revisionUser('created_by', __('Créée par'), includeMine: true),
+            self::revisionUser('published_by', __('Publiée par')),
+            DocumentTableFilters::dates('activity_at', __('Date de création ou de modification'), 'document_revisions.created_at', [
+                'created_at' => __('Date de création'), 'updated_at' => __('Date de modification'),
             ]),
-            SelectFilter::make('origin')->label('Origine')->options(['word' => 'Import Word enregistré', 'application' => 'Créée dans l’application'])
+            SelectFilter::make('origin')->label(__('Origine'))->options(['word' => __('Import Word enregistré'), 'application' => __('Créée dans l’application')])
                 ->query(function (Builder $query, array $data): Builder {
                     $origin = $data['value'] ?? null;
                     if (! in_array($origin, ['word', 'application'], true)) {
@@ -144,7 +138,7 @@ class DocumentRevisionResource extends Resource
 
                     return $origin === 'word' ? $query->where($imported) : $query->whereNot($imported);
                 }),
-            SelectFilter::make('reference')->label('Révision de référence')->options(['first' => 'Sans référence', 'based' => 'Basée sur une révision'])
+            SelectFilter::make('reference')->label(__('Révision de référence'))->options(['first' => __('Sans référence'), 'based' => __('Basée sur une révision')])
                 ->query(function (Builder $query, array $data): Builder {
                     $reference = $data['value'] ?? null;
                     $source = new Expression(
@@ -157,23 +151,23 @@ class DocumentRevisionResource extends Resource
                         default => $query,
                     };
                 }),
-            Filter::make('open_comments')->label('Commentaires ouverts')
+            Filter::make('open_comments')->label(__('Commentaires ouverts'))
                 ->query(fn (Builder $query): Builder => $query->whereHas('threads', fn (Builder $threads): Builder => $threads->whereNull('resolved_at'))),
-            Filter::make('changes')->label('Nature des changements')->schema([
-                Select::make('operations')->label('Action')->multiple()->options(['added' => 'Ajout', 'modified' => 'Modification', 'deleted' => 'Suppression']),
-                Select::make('kinds')->label('Élément')->multiple()->options(['equipment' => 'Équipement', 'rubric' => 'Rubrique ou contenu']),
+            Filter::make('changes')->label(__('Nature des changements'))->schema([
+                Select::make('operations')->label(__('Action'))->multiple()->options(['added' => __('Ajout'), 'modified' => __('Modification'), 'deleted' => __('Suppression')]),
+                Select::make('kinds')->label(__('Élément'))->multiple()->options(['equipment' => __('Équipement'), 'rubric' => __('Rubrique ou contenu')]),
             ])->query(fn (Builder $query, array $data): Builder => $query->when(($data['operations'] ?? []) !== [] || ($data['kinds'] ?? []) !== [],
                 fn (Builder $revisions): Builder => $revisions->whereHas('changes', fn (Builder $changes): Builder => $changes
                     ->when($data['operations'] ?? [], fn (Builder $changes, array $operations): Builder => $changes->whereIn('operation', $operations))
                     ->when($data['kinds'] ?? [], fn (Builder $changes, array $kinds): Builder => $changes
                         ->whereHas('element', fn (Builder $elements): Builder => $elements->whereIn('kind', $kinds))))))
-                ->indicateUsing(fn (array $data): ?string => ($data['operations'] ?? []) !== [] || ($data['kinds'] ?? []) !== [] ? 'Nature des changements' : null),
+                ->indicateUsing(fn (array $data): ?string => ($data['operations'] ?? []) !== [] || ($data['kinds'] ?? []) !== [] ? __('Nature des changements') : null),
         ];
     }
 
     private static function revisionUser(string $column, string $label, bool $includeMine = false): SelectFilter
     {
-        return SelectFilter::make($column)->label($label)->searchable()->options(fn (): array => ($includeMine ? ['mine' => 'Créées par moi'] : [])
+        return SelectFilter::make($column)->label($label)->searchable()->options(fn (): array => ($includeMine ? ['mine' => __('Créées par moi')] : [])
             + User::query()->whereIn('id', app(AccessScope::class)->revisions(DocumentRevision::query(), auth()->user())
                 ->select('document_revisions.'.$column))->orderBy('name')->pluck('name', 'id')->all())
             ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
@@ -211,5 +205,20 @@ class DocumentRevisionResource extends Resource
     public static function getPages(): array
     {
         return ['index' => Pages\ListDocumentRevisions::route('/')];
+    }
+
+    public static function getModelLabel(): string
+    {
+        return __('révision');
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return __('Révisions');
+    }
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return __('Documentation');
     }
 }

@@ -5,7 +5,7 @@
             @forelse ($alarms as $alarm)
                 <li>{{ \App\Filament\Support\PrototypeRevisions::alarmText($alarm, '%') }}</li>
             @empty
-                <li>Aucune alarme sélectionnée.</li>
+                <li>{{ __('Aucune alarme sélectionnée.') }}</li>
             @endforelse
         </ul>
     @else
@@ -40,7 +40,7 @@
         @endif
         </div>
     @empty
-        <p>Rubrique vide — cliquer pour ajouter du contenu.</p>
+        <p>{{ __('Rubrique vide — cliquer pour ajouter du contenu.') }}</p>
     @endforelse
     @endif
 </div>

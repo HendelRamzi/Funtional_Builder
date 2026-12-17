@@ -7,7 +7,7 @@
              x-on:document-saved.window="baseline = JSON.stringify($wire.data); deletionBaseline = JSON.stringify($wire.revisionDeleted)"
              x-on:focus.window="$wire.refreshDocumentStatus()"
              x-on:beforeunload.window="if (baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) { $event.preventDefault(); $event.returnValue = ''; }"
-             x-on:livewire:navigate.window="if ((baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) &amp;&amp; ! window.confirm('Des modifications ne sont pas enregistrées. Quitter sans sauvegarder ?')) { $event.preventDefault(); }">
+             x-on:livewire:navigate.window="if ((baseline !== JSON.stringify($wire.data) || deletionBaseline !== JSON.stringify($wire.revisionDeleted)) &amp;&amp; ! window.confirm(@js(__('Des modifications ne sont pas enregistrées. Quitter sans sauvegarder ?')))) { $event.preventDefault(); }">
         </div>
     @endif
     {{-- Le filtre ne modifie jamais l'état du formulaire : les cartes restent montées. --}}
@@ -139,44 +139,44 @@
         @endif
 
         <div class="document-view-toolbar">
-            <div class="document-view-switch" role="group" aria-label="Vue du formulaire">
+            <div class="document-view-switch" role="group" aria-label="{{ __('Vue du formulaire') }}">
                 <button type="button" aria-controls="document-structure" x-bind:aria-pressed="viewMode === 'document'" x-on:click="showView('document')">
-                    <x-filament::icon icon="heroicon-o-document-text" aria-hidden="true" /> Document
+                    <x-filament::icon icon="heroicon-o-document-text" aria-hidden="true" /> {{ __('Document') }}
                 </button>
                 <button type="button" aria-controls="document-structure" x-bind:aria-pressed="viewMode === 'equipment'" x-on:click="showView('equipment')">
-                    <x-filament::icon icon="heroicon-o-square-3-stack-3d" aria-hidden="true" /> Équipement
+                    <x-filament::icon icon="heroicon-o-square-3-stack-3d" aria-hidden="true" /> {{ __('Équipement') }}
                 </button>
             </div>
             <x-filament::button class="document-index-mobile" color="gray" outlined icon="heroicon-o-list-bullet" x-on:click="$dispatch('open-modal', { id: 'document-index-mobile' })">
-                Sommaire
+                {{ __('Sommaire') }}
             </x-filament::button>
         </div>
 
-        <main id="document-structure" class="document-structure" aria-label="Structure du document">
+        <main id="document-structure" class="document-structure" aria-label="{{ __('Structure du document') }}">
             <header class="document-focus-heading" x-cloak x-show="viewMode === 'equipment' && activeItem">
                 <div class="document-focus-title">
                     <p x-text="activeItem?.sectionLabel"></p>
-                    <h2 x-ref="equipmentHeading" x-text="[activeItem?.tag || 'Nouvel équipement', activeItem?.description].filter(Boolean).join(' — ')"></h2>
+                    <h2 x-ref="equipmentHeading" x-text="[activeItem?.tag || @js(__('Nouvel équipement')), activeItem?.description].filter(Boolean).join(' — ')"></h2>
                 </div>
-                <div class="document-focus-controls" role="group" aria-label="Parcourir les équipements">
-                    <x-filament::icon-button color="gray" icon="heroicon-m-chevron-left" label="Équipement précédent" tooltip="Équipement précédent"
+                <div class="document-focus-controls" role="group" aria-label="{{ __('Parcourir les équipements') }}">
+                    <x-filament::icon-button color="gray" icon="heroicon-m-chevron-left" label="{{ __('Équipement précédent') }}" tooltip="{{ __('Équipement précédent') }}"
                         x-bind:disabled="!adjacentItem(-1)" x-on:click="move(-1)" />
-                    <span role="status" x-text="(activePosition + 1) + ' sur ' + matchingItems.length"></span>
-                    <x-filament::icon-button color="gray" icon="heroicon-m-chevron-right" label="Équipement suivant" tooltip="Équipement suivant"
+                    <span role="status" x-text="@js(__(':position sur :total')).replace(':position', activePosition + 1).replace(':total', matchingItems.length)"></span>
+                    <x-filament::icon-button color="gray" icon="heroicon-m-chevron-right" label="{{ __('Équipement suivant') }}" tooltip="{{ __('Équipement suivant') }}"
                         x-bind:disabled="!adjacentItem(1)" x-on:click="move(1)" />
                 </div>
             </header>
             <div class="document-focus-empty" x-cloak x-show="viewMode === 'equipment' && !activeItem">
                 <x-filament::section>
-                    <p x-text="!items.length ? 'Aucun équipement dans ce document.' : 'Aucun équipement ne correspond aux filtres.'"></p>
+                    <p x-text="!items.length ? @js(__('Aucun équipement dans ce document.')) : @js(__('Aucun équipement ne correspond aux filtres.'))"></p>
                     <x-filament::button class="mt-3" color="gray" outlined x-show="items.length" x-on:click="query = ''; changesOnly = false">
-                        Réinitialiser les filtres
+                        {{ __('Réinitialiser les filtres') }}
                     </x-filament::button>
                 </x-filament::section>
             </div>
             <div x-cloak x-show="viewMode === 'document' && query.trim() && searchItems.length === 0" style="margin-bottom: 1rem;">
-                <x-filament::section heading="Aucun équipement trouvé" description="Essayez un autre tag ou une autre description.">
-                    <x-filament::button color="gray" outlined x-on:click="query = ''">Tout afficher</x-filament::button>
+                <x-filament::section heading="{{ __('Aucun équipement trouvé') }}" description="{{ __('Essayez un autre tag ou une autre description.') }}">
+                    <x-filament::button color="gray" outlined x-on:click="query = ''">{{ __('Tout afficher') }}</x-filament::button>
                 </x-filament::section>
             </div>
             <form wire:submit="validateDocument" x-ref="structure"
@@ -187,20 +187,20 @@
                 {{ $this->form }}
                 <div style="margin-top: 1.5rem;">
                     <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="validateDocument">
-                        {{ method_exists($this, 'saveDocument') ? 'Vérifier le contenu' : 'Vérifier le formulaire sans enregistrer' }}
+                        {{ method_exists($this, 'saveDocument') ? __('Vérifier le contenu') : __('Vérifier le formulaire sans enregistrer') }}
                     </x-filament::button>
                 </div>
             </form>
         </main>
 
-        <aside class="document-index-desktop" x-ref="desktopIndex" aria-label="Sommaire du document">
+        <aside class="document-index-desktop" x-ref="desktopIndex" aria-label="{{ __('Sommaire du document') }}">
             @include('filament.pages.partials.document-navigation', ['navigationId' => 'desktop'])
         </aside>
 
-        <x-filament::modal id="document-index-mobile" slide-over width="sm" heading="Sommaire" icon="heroicon-o-list-bullet">
+        <x-filament::modal id="document-index-mobile" slide-over width="sm" heading="{{ __('Sommaire') }}" icon="heroicon-o-list-bullet">
             @include('filament.pages.partials.document-navigation', ['navigationId' => 'mobile'])
         </x-filament::modal>
-        <x-filament::modal id="document-comments" slide-over width="lg" :heading="'Commentaires — '.($this->commentTarget['title'] ?? '')" icon="heroicon-o-chat-bubble-left-right">
+        <x-filament::modal id="document-comments" slide-over width="lg" :heading="__('Commentaires — :title', ['title' => $this->commentTarget['title'] ?? ''])" icon="heroicon-o-chat-bubble-left-right">
             @if ($this->commentTarget)
                 @include('filament.pages.partials.document-comments')
             @endif

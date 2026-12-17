@@ -77,21 +77,21 @@ trait ReviewsWordImport
 
     protected function wordImportProceedLabel(): string
     {
-        return 'Valider';
+        return __('Valider');
     }
 
     protected function wordImportUploadFields(): array
     {
         return [
-            FileUpload::make('document')->label('Document Word (.docx)')
+            FileUpload::make('document')->label(__('Document Word (.docx)'))
                 ->required()->storeFiles(false)->previewable(false)
                 ->acceptedFileTypes(['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'])
                 ->rules(['extensions:docx'])
                 ->maxSize(ReadFunctionalDocx::MAX_KILOBYTES),
-            TextInput::make('template')->label('Modèle Word')
+            TextInput::make('template')->label(__('Modèle Word'))
                 ->trim()->maxLength(100)
                 ->datalist(fn (): array => app(WordImportRubricAliases::class)->templates(auth()->id()))
-                ->helperText('Utilisez le même modèle pour retrouver ses alias. Sans modèle, vos alias personnels par défaut sont utilisés.'),
+                ->helperText(__('Utilisez le même modèle pour retrouver ses alias. Sans modèle, vos alias personnels par défaut sont utilisés.')),
         ];
     }
 
@@ -99,7 +99,7 @@ trait ReviewsWordImport
     {
         return Action::make('wordImportPreview')
             ->authorize(fn (): bool => $this->canImportWord() && $this->wordImportJson !== '')
-            ->modalHeading('Vérifier l’import Word')
+            ->modalHeading(__('Vérifier l’import Word'))
             ->modalIcon(Heroicon::OutlinedDocumentText)
             ->modalWidth(Width::SevenExtraLarge)
             ->modalContent(fn (): View => view('filament.pages.partials.word-import-preview', [
@@ -115,17 +115,17 @@ trait ReviewsWordImport
             ]))
             ->schema(fn (): array => $this->wordImportTargets === [] ? [] : [
                 Group::make([
-                    Select::make('source_line')->label('Titre ou bloc Word à associer')
+                    Select::make('source_line')->label(__('Titre ou bloc Word à associer'))
                         ->options($this->wordImportSourceOptions(...))->searchable()->live()->required()
                         ->afterStateUpdated(function (Set $set): void {
                             $set('destination', null);
                             $set('remember', false);
                         }),
-                    Select::make('destination')->label('Destination dans le formulaire')
+                    Select::make('destination')->label(__('Destination dans le formulaire'))
                         ->options(fn (Get $get): array => $this->wordImportDestinationOptions($get('source_line')))
                         ->searchable()->live()->required()
                         ->afterStateUpdated(fn () => $this->dispatch('word-import-reveal-destination')),
-                    Toggle::make('remember')->label('Mémoriser ce titre comme alias')
+                    Toggle::make('remember')->label(__('Mémoriser ce titre comme alias'))
                         ->helperText(fn (): string => $this->wordImportTemplate === ''
                             ? 'Réutiliser ce titre dans la même section lors des imports sans modèle.'
                             : 'Réutiliser ce titre dans la même section pour ce modèle Word.')
@@ -145,8 +145,8 @@ trait ReviewsWordImport
             ->modalFooterActions(fn (Action $action): array => array_filter([
                 ...$action->getExtraModalFooterActions(), $action->getModalSubmitAction(), $action->getModalCancelAction(),
             ]))
-            ->modalSubmitActionLabel('Appliquer et continuer')
-            ->modalCancelActionLabel('Fermer')
+            ->modalSubmitActionLabel(__('Appliquer et continuer'))
+            ->modalCancelActionLabel(__('Fermer'))
             ->action(function (array $data, Action $action): void {
                 $this->correctWordImportLine($data);
                 $source = (int) $data['source_line'];
@@ -304,13 +304,13 @@ trait ReviewsWordImport
         $path = $this->getMountedActionSchema()?->getStatePath();
         $options = $this->wordImportDestinationOptions($source);
         if (! isset($this->wordImportSourceOptions()[$source], $options[$destination])) {
-            throw ValidationException::withMessages([$path.'.destination' => 'Choisissez une ligne et une destination disponibles.']);
+            throw ValidationException::withMessages([$path.'.destination' => __('Choisissez une ligne et une destination disponibles.')]);
         }
 
         $target = $this->wordImportTargets[$source];
         $remember = (bool) ($data['remember'] ?? false);
         if ($remember && ($target['kind'] !== 'rubric' || $destination === 'auto')) {
-            throw ValidationException::withMessages([$path.'.remember' => 'Seul un titre de rubrique peut être mémorisé comme alias.']);
+            throw ValidationException::withMessages([$path.'.remember' => __('Seul un titre de rubrique peut être mémorisé comme alias.')]);
         }
 
         $corrections = $this->wordImportCorrections;
@@ -345,7 +345,7 @@ trait ReviewsWordImport
             $rules->remember(auth()->id(), $this->wordImportTemplate, $target['section'], $target['title'], (int) $destination);
         }
         if ($applied !== []) {
-            Notification::make()->title((count($applied) + 1).' correspondances appliquées')->success()->send();
+            Notification::make()->title(__(':count correspondances appliquées', ['count' => count($applied) + 1]))->success()->send();
         }
     }
 

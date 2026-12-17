@@ -70,18 +70,18 @@ final class ReadRubricHistory
         $oldPosition = $event->details['previous_position'] ?? null;
         $newPosition = $event->details['position'] ?? null;
         if ($oldPosition !== null && $newPosition !== null && $oldPosition !== $newPosition) {
-            $changes[] = ['label' => 'Ordre de la rubrique', 'operation' => 'moved', 'fields' => [
-                ['label' => 'Position', 'before' => (string) ($oldPosition + 1), 'after' => (string) ($newPosition + 1)],
+            $changes[] = ['label' => __('Ordre de la rubrique'), 'operation' => 'moved', 'fields' => [
+                ['label' => __('Position'), 'before' => (string) ($oldPosition + 1), 'after' => (string) ($newPosition + 1)],
             ]];
         }
         if ($event->previousVersion && $event->newVersion
             && $event->previousVersion->definition_version_id !== $event->newVersion->definition_version_id) {
-            $changes[] = ['label' => 'Configuration de la rubrique', 'operation' => 'modified', 'fields' => []];
+            $changes[] = ['label' => __('Configuration de la rubrique'), 'operation' => 'modified', 'fields' => []];
         }
 
         return [
             'id' => $event->id,
-            'author' => $event->author?->name ?? 'Auteur inconnu',
+            'author' => $event->author?->name ?? __('Auteur inconnu'),
             'date' => $event->created_at,
             'revision' => $event->revision->label,
             'importedFile' => $event->details['word_import'] ?? null,
@@ -99,13 +99,13 @@ final class ReadRubricHistory
                 $fields['Valeur'] = $this->displayValue($legacy);
             }
 
-            return $fields === [] ? [] : ['legacy' => ['label' => 'Contenu', 'location' => 'Contenu', 'deleted' => false, 'fields' => $fields]];
+            return $fields === [] ? [] : ['legacy' => ['label' => __('Contenu'), 'location' => __('Contenu'), 'deleted' => false, 'fields' => $fields]];
         }
 
         $groups = array_column($version?->definition?->definition['groups'] ?? [], 'label', 'key');
         $rows = [];
         foreach ($payload['content'] as $group => $blocks) {
-            $title = filled($groups[$group] ?? null) ? $groups[$group] : (in_array($group, ['body', 'content'], true) ? 'Contenu' : $group);
+            $title = filled($groups[$group] ?? null) ? $groups[$group] : (in_array($group, ['body', 'content'], true) ? __('Contenu') : $group);
             foreach (array_values($blocks) as $index => $block) {
                 $data = $block['data'] ?? [];
                 $key = $data['id'] ?? $data['_tracking_id'] ?? $group.':'.$index;
@@ -148,7 +148,7 @@ final class ReadRubricHistory
         foreach (self::FIELD_LABELS as $field => $label) {
             $value = $row[$field] ?? null;
             if (is_scalar($value) || ($value === null && array_key_exists($field, $row))) {
-                $fields[$label] = $value === null ? '' : $this->displayValue($value);
+                $fields[__($label)] = $value === null ? '' : $this->displayValue($value);
             }
         }
 
@@ -157,7 +157,7 @@ final class ReadRubricHistory
 
     private function displayValue(string|int|float|bool $value): string
     {
-        return is_bool($value) ? ($value ? 'Oui' : 'Non') : (string) $value;
+        return is_bool($value) ? ($value ? __('Oui') : __('Non')) : (string) $value;
     }
 
     private function changedFields(array $before, array $after): array

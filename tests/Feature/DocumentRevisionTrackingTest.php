@@ -46,7 +46,7 @@ class DocumentRevisionTrackingTest extends TestCase
             ->assertSee('data-revision="deleted"', false);
         $rubricId = $page->get('data.'.$rubricsPath.'.'.$rubric.'.data._tracking_id');
         $page->callAction(TestAction::make('delete')->schemaComponent($path, 'form'), arguments: ['item' => $equipment])
-            ->assertSeeHtmlInOrder(['data-equipment-status="deleted"', '<del>XV-101</del>', 'Supprimé']);
+            ->assertSeeHtmlInOrder(['data-equipment-status="deleted"', '<del>XV-101 — Valve simple — arrivée d’eau</del>', 'Supprimé']);
         $this->assertCount(1, $page->get('data.'.$path));
         $this->assertSame(['open' => 1, 'resolved' => 0], $page->instance()->commentCounts($equipment, aggregate: true));
         $page->set('data.'.$path.'.'.$equipment.'.tag', 'INJECTED');

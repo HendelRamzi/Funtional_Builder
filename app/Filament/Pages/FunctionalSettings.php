@@ -10,14 +10,19 @@ class FunctionalSettings extends Settings
 
     protected static bool $shouldRegisterNavigation = false;
 
+    public static function canAccess(): bool
+    {
+        return static::canManageCatalogue();
+    }
+
     protected function getViewData(): array
     {
         return [
-            'category' => 'Functionales',
+            'category' => __('Functionales'),
             'settings' => [
                 [
-                    'title' => 'Modifier les sections',
-                    'description' => 'Ajoutez, renommez ou retirez les sections proposées dans les documents fonctionnels.',
+                    'title' => __('Modifier les sections'),
+                    'description' => __('Ajoutez, renommez ou retirez les sections proposées dans les documents fonctionnels.'),
                     'icon' => Heroicon::OutlinedListBullet,
                     'url' => FunctionalSectionSettings::getUrl(),
                 ],
