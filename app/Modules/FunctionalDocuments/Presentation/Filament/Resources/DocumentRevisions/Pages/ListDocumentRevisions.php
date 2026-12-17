@@ -7,6 +7,7 @@ use App\Modules\FunctionalDocuments\Application\ImportWordRevision;
 use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Concerns\ReviewsWordImport;
+use App\Modules\FunctionalDocuments\Presentation\Filament\DocumentTableFilters;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\DocumentRevisions\DocumentRevisionResource;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use Filament\Actions\Action;
@@ -14,6 +15,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -44,6 +46,17 @@ class ListDocumentRevisions extends ListRecords
     public string $revisionImportFilename = '';
 
     protected array $revisionImportPlans = [];
+
+    public function getTabs(): array
+    {
+        return [
+            'all' => Tab::make('Toutes'),
+            'submitted' => Tab::make('En attente')->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'submitted')),
+            'current' => Tab::make('Versions en vigueur')->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::publishedVersion($query, current: true)),
+            'recent' => Tab::make('Publiées récemment')->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->where('status', 'published')->where('published_at', '>=', today()->subDays(6))),
+        ];
+    }
 
     protected function canImportWord(): bool
     {

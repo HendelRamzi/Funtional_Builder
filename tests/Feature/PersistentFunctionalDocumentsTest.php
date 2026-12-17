@@ -16,9 +16,11 @@ use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElement;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElementVersion;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\DocumentRevisions\Pages\ListDocumentRevisions;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\CreateFunctionalDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ListFunctionalDocuments;
 use App\Modules\FunctionalDocuments\Presentation\Filament\RubricHistory;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Database\Seeders\DocumentBuilderDemoSeeder;
@@ -38,6 +40,42 @@ use Tests\TestCase;
 class PersistentFunctionalDocumentsTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_functional_document_filters_use_the_revision_opened_by_the_composer(): void
+    {
+        [$draft, $user, $state] = $this->documentExample();
+        $draft = app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
+        $document = $draft->document;
+        $manager = User::factory()->projectManager()->create();
+        $document->project->update(['code' => 'PX-4280-LY', 'project_manager_id' => $manager->id, 'lifecycle' => 'production']);
+        $document->engineers()->attach($user->id, ['assigned_by' => $user->id]);
+        $published = DocumentRevision::factory()->create([
+            'functional_document_id' => $document->id, 'status' => 'published', 'sequence_number' => 1, 'published_at' => now(),
+        ]);
+        $document->update(['current_published_revision_id' => $published->id, 'updated_at' => now()->subMonth()]);
+        $equipment = app(RevisionContent::class)->read($draft)->sections[0]['equipments'][0];
+        app(DocumentComments::class)->post($draft, $user, $equipment['id'], null, 'Discussion à traiter');
+        $empty = FunctionalDocument::factory()->create(['updated_at' => now()->subMonth()]);
+
+        Livewire::test(ListFunctionalDocuments::class)
+            ->filterTable('project_id', [$document->project_id])->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty])
+            ->resetTableFilters()->filterTable('document_state', 'published')->assertCanNotSeeTableRecords([$document])
+            ->resetTableFilters()->filterTable('document_state', 'empty')->assertCanSeeTableRecords([$empty])->assertCanNotSeeTableRecords([$document])
+            ->resetTableFilters()->filterTable('engineer', 'unassigned')->assertCanSeeTableRecords([$empty])->assertCanNotSeeTableRecords([$document])
+            ->resetTableFilters()->set('activeTab', 'mine')->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty])
+            ->set('activeTab', 'all')->filterTable('last_activity', ['period' => 'week'])->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty])
+            ->resetTableFilters()->filterTable('project_lifecycle', 'production')->filterTable('project_manager', $manager->id)
+            ->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty])
+            ->resetTableFilters()->filterTable('section', ['valve'])->filterTable('open_comments')
+            ->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty])
+            ->resetTableFilters()->filterTable('publication', 'published')->filterTable('published_at', ['period' => 'week'])
+            ->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty])
+            ->resetTableFilters()->searchTable('PX-4280-LY')->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty])
+            ->searchTable($equipment['tag'])->assertCanSeeTableRecords([$document])->assertCanNotSeeTableRecords([$empty]);
+
+        Livewire::test(ListDocumentRevisions::class)
+            ->searchTable($equipment['tag'])->assertCanSeeTableRecords([$draft])->assertCanNotSeeTableRecords([$published]);
+    }
 
     public function test_duplicating_saved_equipment_preserves_snapshots_after_catalogue_removal(): void
     {

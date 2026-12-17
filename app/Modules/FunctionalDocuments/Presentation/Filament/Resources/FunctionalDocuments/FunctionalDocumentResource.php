@@ -7,7 +7,10 @@ use App\Modules\AccessControl\Application\AccessScope;
 use App\Modules\AccessControl\Domain\ApplicationRole;
 use App\Modules\FunctionalDocuments\Application\AssignDocumentEngineers;
 use App\Modules\FunctionalDocuments\Application\DeleteDocument;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\DocumentTableFilters;
+use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -17,16 +20,28 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\Expression;
 use UnitEnum;
 
 /** Navigation métier : les blocs internes restent dans le constructeur. */
 class FunctionalDocumentResource extends Resource
 {
+    private const string LAST_ACTIVITY = 'COALESCE((
+        SELECT MAX(document_revisions.updated_at)
+        FROM document_revisions
+        WHERE document_revisions.functional_document_id = functional_documents.id
+          AND document_revisions.updated_at > functional_documents.updated_at
+    ), functional_documents.updated_at)';
+
     protected static ?string $model = FunctionalDocument::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentText;
@@ -50,13 +65,18 @@ class FunctionalDocumentResource extends Resource
 
         return $table
             ->columns([
-                TextColumn::make('title')->label('Titre')->searchable()->sortable(),
-                TextColumn::make('project.name')->label('Projet')->searchable(),
+                TextColumn::make('title')->label('Titre')->searchable(query: fn (Builder $query, string $search): Builder => $query
+                    ->whereLike('functional_documents.title', '%'.$search.'%')
+                    ->orWhere(fn (Builder $query): Builder => DocumentTableFilters::displayedRevision($query,
+                        fn (Builder $revision): Builder => DocumentTableFilters::equipmentSearch($revision, '%'.mb_strtolower($search).'%'))))->sortable(),
+                TextColumn::make('project.name')->label('Projet')->searchable(['name', 'code']),
                 TextColumn::make('currentPublishedRevision.label')->label('Révision publiée')->placeholder('Aucune'),
                 TextColumn::make('draft.label')->label('En cours')->placeholder('Aucune'),
-                TextColumn::make('updated_at')->label('Modifié le')->dateTime()->sortable(),
+                TextColumn::make('last_activity_at')->label('Modifié le')->dateTime()->sortable(),
             ])
-            ->filters([SelectFilter::make('project_id')->label('Projet')->relationship('project', 'name')])
+            ->searchPlaceholder('Titre, projet ou équipement')
+            ->filters(static::documentFilters(), layout: FiltersLayout::Modal)
+            ->filtersFormWidth(Width::TwoExtraLarge)->filtersFormColumns(2)
             ->recordUrl($composeUrl)
             ->recordActions([
                 ActionGroup::make([
@@ -80,7 +100,61 @@ class FunctionalDocumentResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return app(AccessScope::class)->documents(parent::getEloquentQuery(), auth()->user());
+        return app(AccessScope::class)->documents(parent::getEloquentQuery(), auth()->user())
+            ->select('functional_documents.*')->selectRaw(self::LAST_ACTIVITY.' as last_activity_at');
+    }
+
+    private static function documentFilters(): array
+    {
+        return [
+            DocumentTableFilters::project('project'),
+            SelectFilter::make('document_state')->label('État du document')->options([
+                'empty' => 'Sans révision', 'draft' => 'Brouillon en cours',
+                'submitted' => 'En attente de publication', 'published' => 'Publié sans révision en cours',
+            ])->query(fn (Builder $query, array $data): Builder => DocumentTableFilters::documentState($query, $data['value'] ?? null)),
+            SelectFilter::make('engineer')->label('Ingénieur affecté')->searchable()->options(fn (): array => [
+                'mine' => 'Mes fonctionnels', 'unassigned' => 'Sans ingénieur affecté',
+            ] + User::query()->whereIn('id', app(AccessScope::class)->documents(FunctionalDocument::query(), auth()->user())
+                ->join('functional_document_user', 'functional_documents.id', '=', 'functional_document_user.functional_document_id')
+                ->select('functional_document_user.user_id'))->orderBy('name')->pluck('name', 'id')->all())
+                ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                    null, '' => $query,
+                    'mine' => $query->whereHas('engineers', fn (Builder $users): Builder => $users->whereKey(auth()->id())),
+                    'unassigned' => $query->whereDoesntHave('engineers'),
+                    default => $query->whereHas('engineers', fn (Builder $users): Builder => $users->whereKey($data['value'])),
+                }),
+            DocumentTableFilters::dates('last_activity', 'Dernière modification', new Expression(self::LAST_ACTIVITY)),
+            SelectFilter::make('project_lifecycle')->label('Phase du projet')->options(['development' => 'Développement', 'production' => 'Production'])
+                ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
+                    fn (Builder $query, string $phase): Builder => $query->whereRelation('project', 'lifecycle', $phase))),
+            SelectFilter::make('project_manager')->label('Chef de projet')->searchable()
+                ->options(fn (): array => User::query()->whereIn('id', app(AccessScope::class)->projects(Project::query(), auth()->user())
+                    ->select('projects.project_manager_id'))->orderBy('name')->pluck('name', 'id')->all())
+                ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
+                    fn (Builder $query, $manager): Builder => $query->whereRelation('project', 'project_manager_id', $manager))),
+            SelectFilter::make('section')->label('Section présente')->multiple()->searchable()
+                ->options(fn (): array => DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all())
+                ->query(fn (Builder $query, array $data): Builder => $query->when($data['values'] ?? [],
+                    fn (Builder $query, array $sections): Builder => DocumentTableFilters::displayedRevision($query,
+                        fn (Builder $revision): Builder => $revision->whereHas('entries', fn (Builder $entry): Builder => $entry
+                            ->whereIn('revision_elements.family_key', $sections)
+                            ->whereExists(fn (QueryBuilder $child): QueryBuilder => $child->selectRaw('1')->from('revision_elements as section_children')
+                                ->whereColumn('section_children.revision_id', 'revision_elements.revision_id')
+                                ->whereColumn('section_children.parent_element_id', 'revision_elements.element_id')))))),
+            Filter::make('open_comments')->label('Commentaires ouverts')
+                ->query(fn (Builder $query): Builder => DocumentTableFilters::displayedRevision($query,
+                    fn (Builder $revision): Builder => $revision->whereHas('threads', fn (Builder $threads): Builder => $threads->whereNull('resolved_at')))),
+            SelectFilter::make('publication')->label('Publication')->options(['published' => 'Déjà publié', 'unpublished' => 'Jamais publié'])
+                ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                    'published' => $query->whereRelation('revisions', 'status', 'published'),
+                    'unpublished' => $query->whereDoesntHave('revisions', fn (Builder $revisions): Builder => $revisions->where('status', 'published')),
+                    default => $query,
+                }),
+            // La révision en vigueur peut revenir à une publication plus ancienne après une suppression.
+            DocumentTableFilters::dates('published_at', 'Publication en vigueur le', new Expression(
+                '(SELECT published_at FROM document_revisions WHERE document_revisions.id = functional_documents.current_published_revision_id)'
+            )),
+        ];
     }
 
     public static function getPages(): array

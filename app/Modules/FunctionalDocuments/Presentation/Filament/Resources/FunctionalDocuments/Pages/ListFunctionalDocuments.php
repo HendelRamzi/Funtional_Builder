@@ -6,6 +6,7 @@ use App\Modules\AccessControl\Application\AccessScope;
 use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
 use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Concerns\ReviewsWordImport;
+use App\Modules\FunctionalDocuments\Presentation\Filament\DocumentTableFilters;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Filament\Actions\Action;
@@ -16,6 +17,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,6 +28,17 @@ class ListFunctionalDocuments extends ListRecords
     use ReviewsWordImport;
 
     protected static string $resource = FunctionalDocumentResource::class;
+
+    public function getTabs(): array
+    {
+        return [
+            'all' => Tab::make('Tous'),
+            'mine' => Tab::make('Mes fonctionnels')->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->whereHas('engineers', fn (Builder $users): Builder => $users->whereKey(auth()->id()))),
+            'draft' => Tab::make('Brouillons en cours')->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::documentState($query, 'draft')),
+            'submitted' => Tab::make('En attente de publication')->modifyQueryUsing(fn (Builder $query): Builder => DocumentTableFilters::documentState($query, 'submitted')),
+        ];
+    }
 
     protected function canImportWord(): bool
     {
