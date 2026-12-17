@@ -21,7 +21,18 @@ final class RevisionReview
             if (($old['text'] ?? null) === ($new['text'] ?? null) && ($old['context'] ?? null) === ($new['context'] ?? null)) {
                 continue;
             }
-            $changes[] = ['id' => $id, 'context' => $new['context'] ?? $old['context'], 'before' => $old['text'] ?? null, 'after' => $new['text'] ?? null];
+            $location = $new ?? $old;
+            $changes[] = [
+                'id' => $id,
+                'context' => $location['context'],
+                'section' => $location['section'],
+                'sectionId' => $location['sectionId'],
+                'equipment' => $location['equipment'],
+                'equipmentId' => $location['equipmentId'],
+                'scope' => $location['scope'],
+                'before' => $old['text'] ?? null,
+                'after' => $new['text'] ?? null,
+            ];
         }
 
         return $changes;
@@ -30,20 +41,24 @@ final class RevisionReview
     private function lines(array $tree): array
     {
         $rows = [];
-        $walk = function (array $nodes, string $context = '', string $format = '', string $unit = '') use (&$walk, &$rows): void {
-            foreach ($nodes as $key => $node) {
+        $walk = function (array $nodes, string $context = '', string $format = '', string $unit = '', array $parent = []) use (&$walk, &$rows): void {
+            foreach ($nodes as $node) {
                 if (! is_array($node) || ($node['deleted_at'] ?? null)) {
                     continue;
                 }
                 $title = $context;
+                $location = $parent;
                 if (isset($node['id'])) {
                     $text = null;
                     if (isset($node['family'])) {
                         $text = $node['label'];
                         $title = $text;
+                        $location = ['section' => $text, 'sectionId' => $node['id']];
                     } elseif (isset($node['type']) && is_array($node['type'])) {
                         $text = trim(($node['tag'] ?? '').' — '.($node['description'] ?? ''));
-                        $title = $context.' / '.($node['tag'] ?: 'Équipement');
+                        $tag = $node['tag'] ?: 'Équipement';
+                        $title = $context.' / '.$tag;
+                        $location += ['equipment' => $tag, 'equipmentId' => $node['id'], 'equipmentContext' => $title];
                     } elseif (isset($node['definition'])) {
                         $text = $node['definition']['label'];
                         $title = $context.' / '.$text;
@@ -59,19 +74,27 @@ final class RevisionReview
                         }
                     }
                     if ($text !== null) {
-                        $rows[$node['id']] = ['context' => $title, 'text' => $text];
+                        $equipmentContext = $location['equipmentContext'] ?? null;
+                        $rows[$node['id']] = [
+                            'context' => $title, 'text' => $text,
+                            'section' => $location['section'] ?? null, 'sectionId' => $location['sectionId'] ?? null,
+                            'equipment' => $location['equipment'] ?? null, 'equipmentId' => $location['equipmentId'] ?? null,
+                            'scope' => $equipmentContext === null || $equipmentContext === $title
+                                ? null
+                                : substr($title, strlen($equipmentContext.' / ')),
+                        ];
                     }
                 }
                 if (isset($node['content'],$node['definition'])) {
                     foreach ($node['definition']['groups'] as $group) {
-                        $walk($node['content'][$group['key']] ?? [], $title.(filled($group['label'] ?? null) ? ' / '.$group['label'] : ''), $group['item_format'] ?? '');
+                        $walk($node['content'][$group['key']] ?? [], $title.(filled($group['label'] ?? null) ? ' / '.$group['label'] : ''), $group['item_format'] ?? '', parent: $location);
                     }
                 }
                 foreach ($node as $childKey => $child) {
                     if (! is_array($child) || in_array($childKey, ['definition', 'content', 'type'], true)) {
                         continue;
                     }
-                    $walk([$child], $title, $childKey === 'alarms' ? 'alarms' : $format, $node['unit'] ?? $unit);
+                    $walk([$child], $title, $childKey === 'alarms' ? 'alarms' : $format, $node['unit'] ?? $unit, $location);
                 }
             }
         };
