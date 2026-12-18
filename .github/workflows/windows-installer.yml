@@ -46,7 +46,7 @@ jobs:
           $inputs = Join-Path $env:RUNNER_TEMP 'functional-builder-inputs'
           try {
             ./packaging/windows/Build.ps1 -RuntimeManifest (Join-Path $inputs 'runtime-inputs.json') `
-              -InnoCompiler (Join-Path $inputs 'inno/ISCC.exe')
+              -InnoCompiler (Join-Path $inputs 'inno/ISCC.exe') -WorkDirectoryRoot $env:RUNNER_TEMP
           } catch {
             Write-Host ('::error::Compiling installer: ' + ($_.Exception.Message -replace '[\r\n]+', ' '))
             throw
