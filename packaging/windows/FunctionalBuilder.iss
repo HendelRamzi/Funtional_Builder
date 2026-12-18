@@ -12,6 +12,7 @@
 AppId={{09ABFFE8-8EC4-4056-81B8-D32FE02B8ED6}
 AppName=Functional Builder (Local)
 AppVersion={#BuildVersion}
+SetupLogging=yes
 DefaultDirName={autopf}\Functional Builder
 DefaultGroupName=Functional Builder
 DisableDirPage=yes
@@ -38,12 +39,14 @@ SignedUninstaller=yes
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
 [Files]
+Source: "{#PayloadDir}\install\Configure.ps1"; Flags: dontcopy
+Source: "{#PayloadDir}\install\Common.ps1"; Flags: dontcopy
+Source: "{#PayloadDir}\prerequisites\vc_redist.x64.exe"; Flags: dontcopy
+Source: "{#PayloadDir}\prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy
 Source: "{#PayloadDir}\application\*"; DestDir: "{app}\application"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\launcher\*"; DestDir: "{app}\launcher"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\install\*"; DestDir: "{app}\install"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PayloadDir}\prerequisites\vc_redist.x64.exe"; Flags: dontcopy
-Source: "{#PayloadDir}\prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\Functional Builder"; Filename: "{app}\launcher\FunctionalBuilder.exe"
@@ -58,19 +61,47 @@ Type: files; Name: "{app}\launcher\desktop.json"
 [Code]
 var
   PurgeLocalData: Boolean;
+  ConfigurationError: String;
 
 function ExecuteConfiguration(const Operation: String): Boolean;
 var
   ExitCode: Integer;
   Script: String;
   Arguments: String;
+  WorkingFolder: String;
+  DiagnosticFile: String;
+  DiagnosticText: AnsiString;
 begin
+  ConfigurationError := '';
+  WorkingFolder := ExpandConstant('{app}');
   Script := ExpandConstant('{app}\install\Configure.ps1');
-  Arguments := '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + Script + '" -Operation ' + Operation;
+  DiagnosticFile := ExpandConstant('{tmp}\configuration-error.txt');
+  DeleteFile(DiagnosticFile);
+  if Operation = 'PrepareUpgrade' then begin
+    ExtractTemporaryFile('Configure.ps1');
+    ExtractTemporaryFile('Common.ps1');
+    WorkingFolder := ExpandConstant('{tmp}');
+    Script := ExpandConstant('{tmp}\Configure.ps1');
+  end;
+  Arguments := '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + Script + '" -Operation ' + Operation +
+    ' -ApplicationDirectory "' + ExpandConstant('{app}') + '" -DiagnosticPath "' + DiagnosticFile + '"';
+  if Operation = 'PrepareUpgrade' then
+    Arguments := '-NonInteractive ' + Arguments;
   if (Operation = 'Uninstall') and PurgeLocalData then
     Arguments := Arguments + ' -Purge';
   Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Arguments,
-    ExpandConstant('{app}'), SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
+    WorkingFolder, SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode);
+  if not Result then
+    ConfigurationError := SysErrorMessage(ExitCode)
+  else if ExitCode <> 0 then begin
+    Result := False;
+    if LoadStringFromFile(DiagnosticFile, DiagnosticText) then
+      ConfigurationError := UTF8Decode(DiagnosticText)
+    else
+      ConfigurationError := 'PowerShell a quitté avec le code ' + IntToStr(ExitCode) + '.';
+  end;
+  if not Result then
+    Log(Operation + ': ' + ConfigurationError);
 end;
 
 function InstallPrerequisite(const FileName, Arguments: String; var RestartNeeded: Boolean): Boolean;
@@ -118,13 +149,13 @@ begin
   end;
   if FileExists(ExpandConstant('{app}\install\Configure.ps1')) then
     if not ExecuteConfiguration('PrepareUpgrade') then
-      Result := 'La préparation ou la sauvegarde de la version précédente a échoué.';
+      Result := 'La préparation ou la sauvegarde de la version précédente a échoué.' + #13#10 + ConfigurationError;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and not ExecuteConfiguration('Install') then
-    RaiseException('La configuration locale a échoué. Les données existantes sont conservées.');
+    RaiseException('La configuration locale a échoué. Les données existantes sont conservées.' + #13#10 + ConfigurationError);
 end;
 
 function InitializeUninstall(): Boolean;

@@ -30,6 +30,10 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Test Windows upgrade preparation
+        shell: pwsh
+        run: ./packaging/windows/tests/Test-UpgradePreparation.ps1
+
       - name: Prepare verified Windows build inputs
         shell: pwsh
         run: |
@@ -46,7 +50,7 @@ jobs:
           $inputs = Join-Path $env:RUNNER_TEMP 'functional-builder-inputs'
           try {
             ./packaging/windows/Build.ps1 -RuntimeManifest (Join-Path $inputs 'runtime-inputs.json') `
-              -InnoCompiler (Join-Path $inputs 'inno/ISCC.exe') -WorkDirectoryRoot $env:RUNNER_TEMP
+              -InnoCompiler (Join-Path $inputs 'inno/ISCC.exe') -WorkDirectoryRoot $env:RUNNER_TEMP -Version 1.0.1
           } catch {
             Write-Host ('::error::Compiling installer: ' + ($_.Exception.Message -replace '[\r\n]+', ' '))
             throw

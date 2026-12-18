@@ -1,9 +1,12 @@
-﻿param([ValidateSet('Install','PrepareUpgrade','Backup','Uninstall')][string]$Operation = 'Install', [switch]$Purge)
+﻿param(
+    [ValidateSet('Install','PrepareUpgrade','Backup','Uninstall')][string]$Operation = 'Install',
+    [switch]$Purge,
+    [string]$ApplicationDirectory,
+    [string]$DiagnosticPath
+)
 . "$PSScriptRoot\Common.ps1"
 $admin = '*S-1-5-32-544:(OI)(CI)F'
 $systemAccess = '*S-1-5-18:(OI)(CI)F'
-$webSid = Get-ServiceSid $WebService
-$dbSid = Get-ServiceSid $DatabaseService
 $databaseExe = Join-Path $MySqlBin 'mysqld.exe'
 $phpConfig = Join-Path $Data 'config\php.ini'
 $httpConfig = Join-Path $Data 'config\httpd.conf'
@@ -11,8 +14,10 @@ $httpConfig = Join-Path $Data 'config\httpd.conf'
 function Assert-InstallationOwner {
     Assert-RealPath $Data
     if (Test-Path -LiteralPath $Data) {
+        $marker = Join-Path $Data 'owned'
+        Assert-RealPath $marker
         $owner = (Get-Acl -LiteralPath $Data).GetOwner([Security.Principal.SecurityIdentifier]).Value
-        if ($owner -notin @('S-1-5-32-544','S-1-5-18') -or -not (Test-Path -LiteralPath (Join-Path $Data 'owned'))) {
+        if ($owner -notin @('S-1-5-32-544','S-1-5-18') -or -not (Test-Path -LiteralPath $marker -PathType Leaf)) {
             throw 'The existing ProgramData directory is not an administrator-owned Functional Builder installation.'
         }
     }
@@ -20,6 +25,8 @@ function Assert-InstallationOwner {
 
 function Initialize-Data {
     Assert-InstallationOwner
+    $script:webSid = Get-ServiceSid $WebService
+    $script:dbSid = Get-ServiceSid $DatabaseService
     $created = -not (Test-Path -LiteralPath $Data)
     if ($created) { New-Item -ItemType Directory -Path $Data | Out-Null }
     Grant-Path $Data @($admin,$systemAccess,"${webSid}:RX","${dbSid}:RX") -Protect
@@ -214,7 +221,8 @@ local-infile=OFF
 secure-file-priv=NULL
 log-error="$mysqlData/mysql-error.log"
 "@
-    Grant-Path $mysqlConfig @("${dbSid}:R")
+    $mysqlServiceSid = Get-ServiceSid $DatabaseService
+    Grant-Path $mysqlConfig @("${mysqlServiceSid}:R")
     $rootFile = Join-Path $Data 'private\root.json'
     $root = Read-Json $rootFile
     $pending = Join-Path $Data 'private\root-pending.json'
@@ -469,14 +477,16 @@ try {
             Set-RuntimePaths $state
             switch ($Operation) {
                 'PrepareUpgrade' {
-                    Stop-OwnedService $WebService $ApacheBin
+                    $web = Get-OwnedService $WebService $ApacheBin
+                    $webWasRunning = $web -and $web.State -eq 'Running'
+                    if ($webWasRunning) { Stop-OwnedService $WebService $ApacheBin }
                     try {
                         if ($state.phase -eq 'ready') {
                             if ($state.mode -eq 'complete') { Start-PrivateMySql $state.dbPort | Out-Null }
                             Backup-Application $state (Read-Json $SecretFile)
                         }
                     } catch {
-                        if ($state.phase -eq 'ready' -and (Get-OwnedService $WebService $ApacheBin)) { Start-Service -Name $WebService }
+                        if ($webWasRunning) { Start-Service -Name $WebService }
                         throw
                     }
                     if ($state.mode -eq 'complete') { Stop-OwnedService $DatabaseService $databaseExe }
@@ -494,14 +504,18 @@ try {
                 }
                 'Uninstall' { Remove-Application $state }
             }
-        } elseif ($Operation -eq 'Uninstall' -and (Get-OwnedService $DatabaseService $databaseExe)) {
+        } elseif ($Operation -in @('PrepareUpgrade','Uninstall') -and (Get-OwnedService $DatabaseService $databaseExe)) {
             Stop-OwnedService $DatabaseService $databaseExe
-            Invoke-ServiceControl @('delete',$DatabaseService)
+            if ($Operation -eq 'Uninstall') { Invoke-ServiceControl @('delete',$DatabaseService) }
         }
     }
     exit 0
 } catch {
-    Write-Host $_.Exception.Message -ForegroundColor Red
+    $message = $_.Exception.Message
+    Write-Host $message -ForegroundColor Red
+    if ($DiagnosticPath) {
+        Write-Text $DiagnosticPath ($message -replace '[\r\n]+', ' ')
+    }
     if ($Operation -eq 'Install') { Read-Host 'Appuie sur Entrée pour revenir au setup' | Out-Null }
     exit 1
 }
