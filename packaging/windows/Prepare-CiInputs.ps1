@@ -21,17 +21,19 @@ $prerequisites = @{
 }
 
 function Download-Input([string]$Name, [string[]]$Urls, [string]$Target, [string]$Sha256) {
-    $failures = foreach ($url in $Urls) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $failures = [Collections.Generic.List[string]]::new()
+    foreach ($url in $Urls) {
         & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' `
             --connect-timeout 20 --max-time 300 --output $Target $url
         if ($LASTEXITCODE -eq 0) {
             if ($Sha256 -and (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash -ine $Sha256) {
-                "$url (SHA-256 mismatch)"
+                $failures.Add("$url (SHA-256 mismatch)")
                 continue
             }
             return
         }
-        "$url (curl exit code $LASTEXITCODE)"
+        $failures.Add("$url (curl exit code $LASTEXITCODE)")
     }
     throw "Unable to download ${Name}: $($failures -join ' | ')"
 }
