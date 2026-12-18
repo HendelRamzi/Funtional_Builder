@@ -135,7 +135,6 @@ LoadModule dir_module modules/mod_dir.so
 LoadModule env_module modules/mod_env.so
 LoadModule headers_module modules/mod_headers.so
 LoadModule mime_module modules/mod_mime.so
-LoadModule rewrite_module modules/mod_rewrite.so
 LoadFile "$php/php8ts.dll"
 LoadModule php_module "$php/php8apache2_4.dll"
 PHPIniDir "$local/config"
@@ -167,10 +166,7 @@ SetEnv FUNCTIONAL_BUILDER_DATA "$local"
     Header always set X-Content-Type-Options nosniff
     Header always set X-Frame-Options DENY
     Header always set Referrer-Policy no-referrer
-    RewriteEngine On
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule ^ index.php [END]
+    FallbackResource /index.php
 </Directory>
 "@
     Write-Text (Join-Path $Data 'config\mime.types') @'
