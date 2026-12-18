@@ -33,6 +33,7 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+            ->sidebarFullyCollapsibleOnDesktop()
             ->authenticatedRoutes(fn () => Route::post('/preferences/language', UpdateInterfaceLocale::class)->name('preferences.language'))
             ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.pages.partials.language-switcher'))
             ->colors([
