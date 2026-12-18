@@ -20,11 +20,23 @@ $prerequisites = @{
     webView = 'https://go.microsoft.com/fwlink/?linkid=2124701'
 }
 
-foreach ($key in $files.Keys) {
+function Download-Input([string]$Name, [string[]]$Urls, [string]$Target) {
+    $failures = foreach ($url in $Urls) {
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $Target -MaximumRetryCount 1
+            return
+        } catch {
+            "$url ($($_.Exception.Message))"
+        }
+    }
+    throw "Unable to download ${Name}: $($failures -join ' | ')"
+}
+
+foreach ($key in @('apache', 'php', 'mysql', 'composer', 'inno', 'visualCpp', 'webView')) {
     $target = Join-Path $Directory $files[$key]
     Write-Host "Downloading and verifying $key"
     if ($prerequisites.ContainsKey($key)) {
-        Invoke-WebRequest -Uri $prerequisites[$key] -OutFile $target -MaximumRetryCount 3
+        Download-Input $key @($prerequisites[$key]) $target
         $signature = Get-AuthenticodeSignature -LiteralPath $target
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
             throw "$key must have a valid Microsoft Authenticode signature."
@@ -34,7 +46,7 @@ foreach ($key in $files.Keys) {
 
     $entry = $downloads.$key
     if ($entry.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw "Missing pinned SHA-256 for $key." }
-    Invoke-WebRequest -Uri $entry.url -OutFile $target -MaximumRetryCount 3
+    Download-Input $key $entry.urls $target
     if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ine $entry.sha256) {
         throw "SHA-256 mismatch for $key."
     }
