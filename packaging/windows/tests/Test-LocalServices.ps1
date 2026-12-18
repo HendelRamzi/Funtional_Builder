@@ -1,0 +1,70 @@
+param(
+    [Parameter(Mandatory)][string]$Payload,
+    [switch]$Install
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$configure = Join-Path $Payload 'install\Configure.ps1'
+$data = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Functional Builder'
+$diagnostic = Join-Path (Split-Path $Payload -Parent) 'service-test-error.txt'
+
+if ($Install) {
+    $script:answers = [Collections.Generic.Queue[string]]::new()
+    foreach ($answer in @('1', '18764', '18765', '', 'installer-test@example.com')) {
+        $script:answers.Enqueue($answer)
+    }
+    function Read-Host([string]$Prompt, [switch]$AsSecureString) {
+        if ($AsSecureString) {
+            return (ConvertTo-SecureString ([Guid]::NewGuid().ToString('N')) -AsPlainText -Force)
+        }
+        if ($script:answers.Count) { return $script:answers.Dequeue() }
+        ''
+    }
+
+    & $configure -Operation Install -DiagnosticPath $diagnostic
+    exit $LASTEXITCODE
+}
+
+if ((Test-Path -LiteralPath $data) -or
+    (Get-Service -Name 'FunctionalBuilderWeb', 'FunctionalBuilderMySQL' -ErrorAction SilentlyContinue)) {
+    throw 'The service test needs a disposable Windows runner without an existing installation.'
+}
+
+$windowsPowerShell = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+# Match the read access normally inherited from Program Files.
+& icacls.exe $Payload /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Host
+if ($LASTEXITCODE -ne 0) { throw 'Unable to prepare the staged Windows payload ACL.' }
+
+try {
+    & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -Payload $Payload -Install | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        if (Test-Path -LiteralPath $diagnostic) { throw (Get-Content -LiteralPath $diagnostic -Raw) }
+        throw 'Windows local service configuration failed.'
+    }
+
+    foreach ($name in @('FunctionalBuilderWeb', 'FunctionalBuilderMySQL')) {
+        $service = Get-CimInstance Win32_Service -Filter "Name='$name'"
+        if ($service.State -ne 'Running' -or $service.StartName -ine "NT SERVICE\$name") {
+            throw "$name is not running under its dedicated Windows account."
+        }
+    }
+
+    $response = Invoke-WebRequest 'http://127.0.0.1:18764/admin/login' -UseBasicParsing -TimeoutSec 10
+    if ($response.StatusCode -ne 200) { throw 'The local sign-in page did not respond.' }
+
+    & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $configure -Operation PrepareUpgrade -DiagnosticPath $diagnostic | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw (Get-Content -LiteralPath $diagnostic -Raw) }
+    if (-not (Get-ChildItem -LiteralPath (Join-Path $data 'backups') -Filter 'database.sql' -Recurse -File)) {
+        throw 'Upgrade preparation did not produce a database backup.'
+    }
+} finally {
+    # This runner and the database contain only synthetic test data.
+    foreach ($name in @('FunctionalBuilderWeb', 'FunctionalBuilderMySQL')) {
+        if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
+            Stop-Service -Name $name -ErrorAction SilentlyContinue
+            & sc.exe delete $name | Out-Host
+        }
+    }
+}

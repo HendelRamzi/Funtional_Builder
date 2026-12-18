@@ -4,7 +4,8 @@ param(
     [string]$WorkDirectoryRoot = [IO.Path]::GetTempPath(),
     [string]$InnoCompiler = (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')][string]$Version = '1.0.0',
-    [string]$InnoSigningCommand
+    [string]$InnoSigningCommand,
+    [switch]$VerifyLocalServices
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -121,6 +122,9 @@ try {
     Run 'dotnet.exe' @('publish',(Join-Path $PSScriptRoot 'launcher\FunctionalBuilder.csproj'),'-c','Release',
         '--self-contained','true','-r','win-x64','-o',(Join-Path $payload 'launcher'))
     Copy-Item -Path (Join-Path $PSScriptRoot 'install\*') -Destination (Join-Path $payload 'install')
+    if ($VerifyLocalServices) {
+        & (Join-Path $PSScriptRoot 'tests\Test-LocalServices.ps1') -Payload $payload
+    }
     Copy-Item -LiteralPath $verified.visualCpp -Destination (Join-Path $payload 'prerequisites\vc_redist.x64.exe')
     Copy-Item -LiteralPath $verified.webView -Destination (Join-Path $payload 'prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
     New-Item -ItemType Directory -Path $output -Force | Out-Null

@@ -25,11 +25,9 @@ function Assert-InstallationOwner {
 
 function Initialize-Data {
     Assert-InstallationOwner
-    $script:webSid = Get-ServiceSid $WebService
-    $script:dbSid = Get-ServiceSid $DatabaseService
     $created = -not (Test-Path -LiteralPath $Data)
     if ($created) { New-Item -ItemType Directory -Path $Data | Out-Null }
-    Grant-Path $Data @($admin,$systemAccess,"${webSid}:RX","${dbSid}:RX") -Protect
+    Grant-Path $Data @($admin,$systemAccess) -Protect
     if ($created) {
         Invoke-Program (Join-Path $System 'icacls.exe') -Arguments @($Data,'/setowner','*S-1-5-32-544') | Out-Null
         Write-Text (Join-Path $Data 'owned') 'FunctionalBuilder.WindowsLocal.v1'
@@ -40,9 +38,9 @@ function Initialize-Data {
         Assert-RealPath $path
         if (-not (Test-Path -LiteralPath $path)) { New-Item -ItemType Directory -Path $path -Force | Out-Null }
     }
-    Grant-Path (Join-Path $Data 'config') @($admin,$systemAccess,"${webSid}:(OI)(CI)RX","${dbSid}:RX") -Protect
-    Grant-Path (Join-Path $Data 'storage') @($admin,$systemAccess,"${webSid}:(OI)(CI)M") -Protect
-    Grant-Path (Join-Path $Data 'mysql') @($admin,$systemAccess,"${dbSid}:(OI)(CI)M") -Protect
+    foreach ($directory in @('private','backups','config','storage','mysql')) {
+        Grant-Path (Join-Path $Data $directory) @($admin,$systemAccess) -Protect
+    }
 }
 
 function Read-Port([string]$Label, [int]$Default, [switch]$NewListener) {
@@ -84,7 +82,7 @@ function Copy-ExistingRuntimes([string]$ApacheSource, [string]$PhpSource) {
     $files | Copy-Item -Destination (Join-Path $target 'php')
     Assert-RealTree (Join-Path $PhpSource 'ext')
     Copy-Item -LiteralPath (Join-Path $PhpSource 'ext') -Destination (Join-Path $target 'php') -Recurse
-    Grant-Path $target @($admin,$systemAccess,"${webSid}:(OI)(CI)RX") -Protect
+    Grant-Path $target @($admin,$systemAccess) -Protect
 }
 
 function To-ConfigPath([string]$Path) { $Path.Replace('\','/') }
@@ -193,17 +191,41 @@ font/woff2 woff2
     Invoke-Program $ApacheBin -Arguments @('-t','-f',$httpConfig) | Out-Null
 }
 
-function Start-RegisteredService([string]$Name,[string]$Executable,[string]$DependenciesPath) {
-    if (-not (Get-OwnedService $Name $Executable)) { throw "Registration failed: $Name" }
-    Invoke-ServiceControl @('config',$Name,'obj=',"NT SERVICE\$Name",'start=','delayed-auto')
-    Invoke-ServiceControl @('sidtype',$Name,'unrestricted')
-    if ($DependenciesPath) {
+function Configure-RegisteredService([string]$Name,[string]$Executable) {
+    $service = Get-OwnedService $Name $Executable
+    if (-not $service) { throw "Registration failed: $Name" }
+    if ($service.State -ne 'Running') {
+        Invoke-ServiceControl @('config',$Name,'obj=',"NT SERVICE\$Name",'start=','demand')
+        Invoke-ServiceControl @('sidtype',$Name,'unrestricted')
+    } elseif ($service.StartName -ine "NT SERVICE\$Name") {
+        throw "Stop $Name before changing its service account."
+    }
+
+    $sid = Get-ServiceSid $Name
+    Grant-Path $Data @("${sid}:RX")
+    if ($Name -eq $DatabaseService) {
+        Grant-Path (Join-Path $Data 'config') @("${sid}:RX")
+        Grant-Path (Join-Path $Data 'config\mysql.ini') @("${sid}:R")
+        Grant-Path (Join-Path $Data 'mysql') @("${sid}:(OI)(CI)M")
+    } else {
+        Grant-Path (Join-Path $Data 'config') @("${sid}:(OI)(CI)RX")
+        Grant-Path (Join-Path $Data 'storage') @("${sid}:(OI)(CI)M")
+        $reuseRuntime = Join-Path $AppDirectory 'reuse'
+        if ($PhpDir -eq (Join-Path $reuseRuntime 'php')) {
+            Grant-Path $reuseRuntime @("${sid}:(OI)(CI)RX")
+        }
         $windows = [Environment]::GetFolderPath('Windows')
         $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
-        New-ItemProperty -Path $serviceKey -Name Environment -PropertyType MultiString -Value @("PATH=$DependenciesPath;$System;$windows") -Force | Out-Null
+        New-ItemProperty -Path $serviceKey -Name Environment -PropertyType MultiString -Value @("PATH=$PhpDir;$System;$windows") -Force | Out-Null
     }
-    Start-Service -Name $Name
-    (Get-Service -Name $Name).WaitForStatus('Running',[TimeSpan]::FromSeconds(60))
+}
+
+function Start-RegisteredService([string]$Name) {
+    if ((Get-Service -Name $Name).Status -ne 'Running') {
+        Start-Service -Name $Name
+        (Get-Service -Name $Name).WaitForStatus('Running',[TimeSpan]::FromSeconds(60))
+    }
+    Invoke-ServiceControl @('config',$Name,'start=','delayed-auto')
 }
 
 function Start-PrivateMySql([int]$Port) {
@@ -221,8 +243,6 @@ local-infile=OFF
 secure-file-priv=NULL
 log-error="$mysqlData/mysql-error.log"
 "@
-    $mysqlServiceSid = Get-ServiceSid $DatabaseService
-    Grant-Path $mysqlConfig @("${mysqlServiceSid}:R")
     $rootFile = Join-Path $Data 'private\root.json'
     $root = Read-Json $rootFile
     $pending = Join-Path $Data 'private\root-pending.json'
@@ -241,9 +261,8 @@ log-error="$mysqlData/mysql-error.log"
     if (-not (Get-OwnedService $DatabaseService $databaseExe)) {
         Invoke-Program $databaseExe -Arguments @('--install-manual',$DatabaseService,"--defaults-file=$mysqlConfig") | Out-Null
     }
-    if ((Get-Service -Name $DatabaseService).Status -ne 'Running') {
-        Start-RegisteredService $DatabaseService $databaseExe ''
-    }
+    Configure-RegisteredService $DatabaseService $databaseExe
+    Start-RegisteredService $DatabaseService
 
     if (Test-Path -LiteralPath $pending) {
         # Keep both candidates so a restart between password rotation and file cleanup is recoverable.
@@ -379,9 +398,8 @@ function Complete-Installation($State,$Secrets) {
     if (-not (Get-OwnedService $WebService $ApacheBin)) {
         Invoke-Program $ApacheBin -Arguments @('-k','install','-n',$WebService,'-f',$httpConfig) | Out-Null
     }
-    if ((Get-Service -Name $WebService).Status -ne 'Running') {
-        Start-RegisteredService $WebService $ApacheBin $PhpDir
-    }
+    Configure-RegisteredService $WebService $ApacheBin
+    Start-RegisteredService $WebService
 
     $online = $false
     for ($attempt = 0; $attempt -lt 15; $attempt++) {
@@ -438,10 +456,11 @@ function Install-Application {
         $secrets = Initialize-Database $operator $database $reuseDatabase
         Write-Text $SecretFile ($secrets | ConvertTo-Json -Depth 4)
         Write-Text $StateFile ($state | ConvertTo-Json)
+    } elseif (-not $secrets) {
+        throw 'Installer credentials are missing. Restore the protected configuration from backup.'
+    } elseif ($state.mode -eq 'complete') {
+        Start-PrivateMySql $state.dbPort | Out-Null
     }
-
-    if (-not $secrets) { throw 'Installer credentials are missing. Restore the protected configuration from backup.' }
-    if ($state.mode -eq 'complete') { Start-PrivateMySql $state.dbPort | Out-Null }
     Complete-Installation $state $secrets
 }
 

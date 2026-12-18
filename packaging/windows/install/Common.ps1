@@ -130,9 +130,8 @@ function Invoke-ServiceControl([string[]]$Arguments) {
 }
 
 function Get-ServiceSid([string]$Name) {
-    $result = Invoke-Program (Join-Path $System 'sc.exe') -Arguments @('showsid', $Name)
-    $sid = [regex]::Match($result.Out, 'S-1-5-80-(?:\d+-){4}\d+').Value
-    if (-not $sid) { throw "Cannot resolve the service SID for $Name." }
+    $account = [Security.Principal.NTAccount]::new('NT SERVICE', $Name)
+    $sid = $account.Translate([Security.Principal.SecurityIdentifier]).Value
     "*$sid"
 }
 
