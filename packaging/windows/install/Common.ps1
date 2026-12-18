@@ -217,8 +217,12 @@ function Invoke-Artisan([string[]]$Arguments, $Credential) {
         DB_USERNAME = $Credential.User
         DB_PASSWORD = $Credential.Password
     }
-    Invoke-Program (Join-Path $PhpDir 'php.exe') -Arguments (@('-c', (Join-Path $Data 'config\php.ini'),
-        (Join-Path $Application 'artisan')) + $Arguments) -Environment $environment -HideFailureDetails | Out-Null
+    try {
+        Invoke-Program (Join-Path $PhpDir 'php.exe') -Arguments (@('-c', (Join-Path $Data 'config\php.ini'),
+            (Join-Path $Application 'artisan')) + $Arguments) -Environment $environment -HideFailureDetails | Out-Null
+    } catch {
+        throw "Laravel command '$($Arguments[0])' failed. $($_.Exception.Message) See ProgramData\Functional Builder\storage\logs."
+    }
 }
 
 function Backup-Application($State, $Secrets) {

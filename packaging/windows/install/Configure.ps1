@@ -392,6 +392,8 @@ function Complete-Installation($State,$Secrets) {
         $environment = @{ FUNCTIONAL_BUILDER_DATA = $Data; DB_USERNAME = $Secrets.migration.User; DB_PASSWORD = $Secrets.migration.Password }
         try {
             Invoke-Program (Join-Path $PhpDir 'php.exe') -Arguments @('-c',$phpConfig,(Join-Path $PSScriptRoot 'provision-admin.php')) -InputText $payload -Environment $environment -HideFailureDetails | Out-Null
+        } catch {
+            throw "Could not create the first administrator. $($_.Exception.Message) See ProgramData\Functional Builder\storage\logs."
         } finally { Remove-Variable password,payload -ErrorAction SilentlyContinue }
     }
 

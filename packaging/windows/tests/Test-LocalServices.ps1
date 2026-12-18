@@ -40,6 +40,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Unable to prepare the staged Windows payload A
 try {
     & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath -Payload $Payload -Install | Out-Host
     if ($LASTEXITCODE -ne 0) {
+        $logs = Join-Path $data 'storage\logs'
+        foreach ($name in @('laravel.log', 'php.log', 'apache-error.log')) {
+            $log = Join-Path $logs $name
+            if (Test-Path -LiteralPath $log) {
+                $latestError = Get-Content -LiteralPath $log | Where-Object { $_ -match 'ERROR:|SQLSTATE|Fatal error|\[.*:error\]' } | Select-Object -Last 1
+                if ($latestError) {
+                    Write-Host ('::error::Synthetic installation ' + $name + ' ' + (($latestError -split ' \{"exception"', 2)[0] -replace '[\r\n]+', ' '))
+                }
+            }
+        }
         if (Test-Path -LiteralPath $diagnostic) { throw (Get-Content -LiteralPath $diagnostic -Raw) }
         throw 'Windows local service configuration failed.'
     }
