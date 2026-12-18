@@ -18,7 +18,12 @@ if (User::query()->exists()) {
 }
 
 try {
-    $data = Validator::make(json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR), [
+    $input = stream_get_contents(STDIN);
+    if (str_starts_with($input, "\xEF\xBB\xBF")) {
+        $input = substr($input, 3);
+    }
+
+    $data = Validator::make(json_decode($input, true, flags: JSON_THROW_ON_ERROR), [
         'email' => ['required', 'email', 'max:255'],
         'password' => ['required', 'string', 'min:12', 'max:72'],
     ])->validate();
@@ -28,7 +33,9 @@ try {
         $user = User::create(['name' => 'Administrator', 'email' => $data['email'], 'password' => $data['password']]);
         $user->assignRole(ApplicationRole::SuperAdmin->value);
     });
-} catch (Throwable) {
+} catch (Throwable $exception) {
+    // The local diagnostic log must never contain the administrator's password.
+    error_log(sprintf('Administrator setup ERROR: %s (%s)', get_class($exception), $exception->getCode()));
     fwrite(STDERR, "Administrator setup failed. Use a valid email address and a password of 12 to 72 characters.\n");
     exit(1);
 }
