@@ -124,7 +124,14 @@ try {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     $arguments = @("/DPayloadDir=$payload","/DOutputFolder=$output","/DBuildVersion=$Version")
     if ($InnoSigningCommand) { $arguments += @('/DUseSigning=1',"/SFunctionalBuilderSign=$InnoSigningCommand") }
-    Run $InnoCompiler ($arguments + @((Join-Path $PSScriptRoot 'FunctionalBuilder.iss')))
+    $arguments += Join-Path $PSScriptRoot 'FunctionalBuilder.iss'
+    $compilerLog = & $InnoCompiler @arguments 2>&1
+    $compilerExit = $LASTEXITCODE
+    $compilerLog | ForEach-Object { Write-Host $_ }
+    if ($compilerExit -ne 0) {
+        $tail = ($compilerLog | Select-Object -Last 12) -join [Environment]::NewLine
+        throw "Inno Setup returned ${compilerExit}: ${tail}"
+    }
 
     $setup = Join-Path $output 'FunctionalBuilder-Setup.exe'
     if ($InnoSigningCommand -and (Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'Valid') {
