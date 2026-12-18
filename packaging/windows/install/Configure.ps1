@@ -95,6 +95,7 @@ extension=fileinfo
 extension=gd
 extension=intl
 extension=mbstring
+extension=exif
 extension=openssl
 extension=pdo_mysql
 extension=zip

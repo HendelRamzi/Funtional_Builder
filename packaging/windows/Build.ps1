@@ -88,7 +88,7 @@ try {
     $buildIni = Join-Path $working 'php.ini'
     $extDirectory = (Join-Path $phpDirectory 'ext').Replace('\','/')
     @("extension_dir=`"$extDirectory`"", 'extension=curl', 'extension=fileinfo', 'extension=gd', 'extension=intl',
-        'extension=mbstring', 'extension=openssl', 'extension=pdo_mysql', 'extension=zip') | Set-Content -LiteralPath $buildIni -Encoding ASCII
+        'extension=mbstring', 'extension=exif', 'extension=openssl', 'extension=pdo_mysql', 'extension=zip') | Set-Content -LiteralPath $buildIni -Encoding ASCII
 
     $mysqlClient = Join-Path $payload 'runtime\mysql\bin\mysql.exe'
     $help = & $mysqlClient --no-defaults --help
