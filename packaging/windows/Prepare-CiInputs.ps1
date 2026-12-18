@@ -20,37 +20,42 @@ $prerequisites = @{
     webView = 'https://go.microsoft.com/fwlink/?linkid=2124701'
 }
 
-function Download-Input([string]$Name, [string[]]$Urls, [string]$Target) {
+function Download-Input([string]$Name, [string[]]$Urls, [string]$Target, [string]$Sha256) {
     $failures = foreach ($url in $Urls) {
-        try {
-            Invoke-WebRequest -Uri $url -OutFile $Target -MaximumRetryCount 1
+        & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' `
+            --connect-timeout 20 --max-time 300 --output $Target $url
+        if ($LASTEXITCODE -eq 0) {
+            if ($Sha256 -and (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash -ine $Sha256) {
+                "$url (SHA-256 mismatch)"
+                continue
+            }
             return
-        } catch {
-            "$url ($($_.Exception.Message))"
         }
+        "$url (curl exit code $LASTEXITCODE)"
     }
     throw "Unable to download ${Name}: $($failures -join ' | ')"
 }
 
-foreach ($key in @('apache', 'php', 'mysql', 'composer', 'inno', 'visualCpp', 'webView')) {
+$failedInputs = foreach ($key in @('apache', 'php', 'mysql', 'composer', 'inno', 'visualCpp', 'webView')) {
     $target = Join-Path $Directory $files[$key]
     Write-Host "Downloading and verifying $key"
-    if ($prerequisites.ContainsKey($key)) {
-        Download-Input $key @($prerequisites[$key]) $target
-        $signature = Get-AuthenticodeSignature -LiteralPath $target
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
-            throw "$key must have a valid Microsoft Authenticode signature."
+    try {
+        if ($prerequisites.ContainsKey($key)) {
+            Download-Input $key @($prerequisites[$key]) $target ''
+            $signature = Get-AuthenticodeSignature -LiteralPath $target
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+                throw "$key must have a valid Microsoft Authenticode signature."
+            }
+        } else {
+            $entry = $downloads.$key
+            if ($entry.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw "Missing pinned SHA-256 for $key." }
+            Download-Input $key $entry.urls $target $entry.sha256
         }
-        continue
-    }
-
-    $entry = $downloads.$key
-    if ($entry.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw "Missing pinned SHA-256 for $key." }
-    Download-Input $key $entry.urls $target
-    if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ine $entry.sha256) {
-        throw "SHA-256 mismatch for $key."
+    } catch {
+        $_.Exception.Message
     }
 }
+if ($failedInputs) { throw ($failedInputs -join ' || ') }
 
 $innoDirectory = Join-Path $Directory 'inno'
 $inno = Start-Process -FilePath (Join-Path $Directory $files.inno) -Wait -PassThru -ArgumentList @(
