@@ -1,0 +1,53 @@
+name: Installer Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - windows-installer
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Prepare verified Windows build inputs
+        shell: pwsh
+        run: ./packaging/windows/Prepare-CiInputs.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'functional-builder-inputs')
+
+      - name: Compile Functional Builder Setup
+        shell: pwsh
+        run: |
+          $inputs = Join-Path $env:RUNNER_TEMP 'functional-builder-inputs'
+          ./packaging/windows/Build.ps1 -RuntimeManifest (Join-Path $inputs 'runtime-inputs.json') `
+            -InnoCompiler (Join-Path $inputs 'inno/ISCC.exe')
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: FunctionalBuilder-Windows-x64
+          path: |
+            packaging/windows/dist/FunctionalBuilder-Setup.exe
+            packaging/windows/dist/FunctionalBuilder-Setup.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

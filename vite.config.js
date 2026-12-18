@@ -10,7 +10,7 @@ export default defineConfig({
                 'resources/js/app.js',
             ],
             refresh: true,
-            fonts: [
+            fonts: process.env.FUNCTIONAL_BUILDER_OFFLINE_BUILD === '1' ? [] : [
                 bunny('Instrument Sans', {
                     weights: [400, 500, 600],
                 }),

@@ -1,0 +1,8 @@
+{
+  "apache": { "file": "apache-win64.zip", "sha256": "" },
+  "php": { "file": "php-thread-safe-win64.zip", "sha256": "" },
+  "mysql": { "file": "mysql-8.4-win64.zip", "sha256": "" },
+  "composer": { "file": "composer.phar", "sha256": "" },
+  "visualCpp": { "file": "vc_redist.x64.exe", "sha256": "" },
+  "webView": { "file": "MicrosoftEdgeWebView2RuntimeInstallerX64.exe", "sha256": "" }
+}

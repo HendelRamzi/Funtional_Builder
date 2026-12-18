@@ -5,6 +5,7 @@ namespace App\Providers\Filament;
 use Althinect\FilamentSpatieRolesPermissions\FilamentSpatieRolesPermissionsPlugin;
 use App\Http\Controllers\UpdateInterfaceLocale;
 use App\Http\Middleware\SetInterfaceLocale;
+use Filament\AvatarProviders\UiAvatarsProvider;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -34,6 +35,9 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login()
             ->sidebarFullyCollapsibleOnDesktop()
+            ->defaultAvatarProvider(fn (): string => app()->environmentPath() !== base_path()
+                ? LocalAvatarProvider::class
+                : UiAvatarsProvider::class)
             ->authenticatedRoutes(fn () => Route::post('/preferences/language', UpdateInterfaceLocale::class)->name('preferences.language'))
             ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.pages.partials.language-switcher'))
             ->colors([
