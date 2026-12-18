@@ -11,15 +11,15 @@ $data = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Funct
 $diagnostic = Join-Path (Split-Path $Payload -Parent) 'service-test-error.txt'
 
 if ($Install) {
-    $script:answers = [Collections.Generic.Queue[string]]::new()
+    $global:FunctionalBuilderTestAnswers = [Collections.Generic.Queue[string]]::new()
     foreach ($answer in @('1', '18764', '18765', '', 'installer-test@example.com')) {
-        $script:answers.Enqueue($answer)
+        $global:FunctionalBuilderTestAnswers.Enqueue($answer)
     }
     function Read-Host([string]$Prompt, [switch]$AsSecureString) {
         if ($AsSecureString) {
             return (ConvertTo-SecureString ([Guid]::NewGuid().ToString('N')) -AsPlainText -Force)
         }
-        if ($script:answers.Count) { return $script:answers.Dequeue() }
+        if ($global:FunctionalBuilderTestAnswers.Count) { return $global:FunctionalBuilderTestAnswers.Dequeue() }
         ''
     }
 
@@ -60,6 +60,8 @@ try {
         throw 'Upgrade preparation did not produce a database backup.'
     }
 } finally {
+    $desktopConfig = Join-Path $Payload 'launcher\desktop.json'
+    if (Test-Path -LiteralPath $desktopConfig) { Remove-Item -LiteralPath $desktopConfig }
     # This runner and the database contain only synthetic test data.
     foreach ($name in @('FunctionalBuilderWeb', 'FunctionalBuilderMySQL')) {
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
