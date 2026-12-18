@@ -32,14 +32,25 @@ jobs:
 
       - name: Prepare verified Windows build inputs
         shell: pwsh
-        run: ./packaging/windows/Prepare-CiInputs.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'functional-builder-inputs')
+        run: |
+          try {
+            ./packaging/windows/Prepare-CiInputs.ps1 -Directory (Join-Path $env:RUNNER_TEMP 'functional-builder-inputs')
+          } catch {
+            Write-Host ('::error::Preparing build inputs: ' + ($_.Exception.Message -replace '[\r\n]+', ' '))
+            throw
+          }
 
       - name: Compile Functional Builder Setup
         shell: pwsh
         run: |
           $inputs = Join-Path $env:RUNNER_TEMP 'functional-builder-inputs'
-          ./packaging/windows/Build.ps1 -RuntimeManifest (Join-Path $inputs 'runtime-inputs.json') `
-            -InnoCompiler (Join-Path $inputs 'inno/ISCC.exe')
+          try {
+            ./packaging/windows/Build.ps1 -RuntimeManifest (Join-Path $inputs 'runtime-inputs.json') `
+              -InnoCompiler (Join-Path $inputs 'inno/ISCC.exe')
+          } catch {
+            Write-Host ('::error::Compiling installer: ' + ($_.Exception.Message -replace '[\r\n]+', ' '))
+            throw
+          }
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
