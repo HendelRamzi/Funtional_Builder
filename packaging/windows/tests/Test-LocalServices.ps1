@@ -66,8 +66,9 @@ try {
 
     & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $configure -Operation PrepareUpgrade -DiagnosticPath $diagnostic | Out-Host
     if ($LASTEXITCODE -ne 0) { throw (Get-Content -LiteralPath $diagnostic -Raw) }
-    if (-not (Get-ChildItem -LiteralPath (Join-Path $data 'backups') -Filter 'database.sql' -Recurse -File)) {
-        throw 'Upgrade preparation did not produce a database backup.'
+    $backup = Get-ChildItem -LiteralPath (Join-Path $data 'backups') -Filter 'database.sql' -Recurse -File | Select-Object -First 1
+    if (-not $backup -or -not (Select-String -LiteralPath $backup.FullName -Pattern 'CREATE TABLE `users`' -Quiet)) {
+        throw 'Upgrade preparation did not produce a usable database backup.'
     }
 } finally {
     $desktopConfig = Join-Path $Payload 'launcher\desktop.json'

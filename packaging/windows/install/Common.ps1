@@ -196,13 +196,13 @@ function Invoke-MySql {
     $port = [int]$Credential.Port
     Write-Text $optionFile "[client]`nprotocol=tcp`nhost=127.0.0.1`nport=$port`nuser=`"$user`"`npassword=`"$password`"`ndefault-character-set=utf8mb4`n"
     try {
-        $common = @("--defaults-file=$optionFile", '--no-login-paths', '--connect-timeout=5')
+        $common = @("--defaults-file=$optionFile", '--no-login-paths')
         if ($Dump) {
             Invoke-Program (Join-Path $MySqlBin 'mysqldump.exe') -Arguments ($common + @(
                 '--single-transaction', '--skip-lock-tables', '--no-tablespaces', '--set-gtid-purged=OFF', $Database
             )) -OutputFile $Dump -HideFailureDetails | Out-Null
         } else {
-            $arguments = $common + @('--batch', '--skip-column-names', '--raw', '--binary-mode', '--local-infile=0', '--commands=OFF')
+            $arguments = $common + @('--connect-timeout=5', '--batch', '--skip-column-names', '--raw', '--binary-mode', '--local-infile=0', '--commands=OFF')
             if ($ExpiredPassword) { $arguments += '--connect-expired-password' }
             if ($Database) { $arguments += "--database=$Database" }
             (Invoke-Program (Join-Path $MySqlBin 'mysql.exe') -Arguments $arguments -InputText $Sql -InputFile $Import -HideFailureDetails).Out.Trim()
