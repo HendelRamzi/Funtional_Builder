@@ -33,6 +33,8 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+            ->favicon(fn (): string => asset('favicon.ico'))
+            ->brandLogo(fn () => view('filament.brand-logo'))
             ->sidebarFullyCollapsibleOnDesktop()
             ->authenticatedRoutes(fn () => Route::post('/preferences/language', UpdateInterfaceLocale::class)->name('preferences.language'))
             ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.pages.partials.language-switcher'))
