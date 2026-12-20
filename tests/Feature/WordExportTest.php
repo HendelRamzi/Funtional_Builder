@@ -14,6 +14,7 @@ use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentExport;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
+use App\Modules\Projects\Application\DetachProjectWordTemplate;
 use App\Modules\Projects\Application\SaveProjectWordTemplate;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use DOMDocument;
@@ -198,6 +199,37 @@ class WordExportTest extends TestCase
 
         $this->assertSame(2.0, $xpath->evaluate('count(//w:body/w:p[contains(., "Palier 3")][w:pPr/w:numPr/w:ilvl[@w:val="2"]][w:r/w:rPr/w:strike[@w:val="1"]])'));
         $this->assertSame('FF0000', $xpath->evaluate('string(//w:body/w:p[contains(., "Nouvelle condition")]/w:r/w:rPr/w:color/@w:val)'));
+    }
+
+    public function test_detaching_the_active_template_keeps_its_history_and_does_not_restore_an_older_version(): void
+    {
+        Storage::fake('local');
+        $manager = User::factory()->projectManager()->create();
+        $project = Project::factory()->create(['project_manager_id' => $manager->id]);
+        $save = app(SaveProjectWordTemplate::class);
+        $model = $this->template();
+        $first = $save->save($project, $manager, UploadedFile::fake()->createWithContent('v1.docx', $model), null, null);
+        $active = $save->save($project, $manager, UploadedFile::fake()->createWithContent('v2.docx', $model), null, null);
+
+        $this->assertFalse(app(DetachProjectWordTemplate::class)->detach($project, $manager, $first->id));
+        $this->assertTrue($project->currentWordTemplate()->first()->is($active));
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($manager);
+        Livewire::test(WordTemplateSettings::class)
+            ->callTableAction('detachWordTemplate', $project)
+            ->assertHasNoErrors()
+            ->assertSee('Aucun modèle')
+            ->assertTableActionHidden('detachWordTemplate', $project);
+
+        $this->assertNull($project->currentWordTemplate()->first());
+        $this->assertNotNull($active->fresh()->detached_at);
+        $this->assertSame(2, $project->wordTemplates()->count());
+        Storage::disk('local')->assertExists([$first->path, $active->path]);
+
+        $replacement = $save->save($project, $manager, UploadedFile::fake()->createWithContent('v3.docx', $model), null, null);
+        $this->assertSame(3, $replacement->version);
+        $this->assertTrue($project->currentWordTemplate()->first()->is($replacement));
     }
 
     public function test_invalid_template_cannot_replace_the_active_version(): void

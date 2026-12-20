@@ -39,7 +39,8 @@ class Project extends Model
 
     public function currentWordTemplate(): HasOne
     {
-        return $this->wordTemplates()->one()->ofMany('version', 'max');
+        return $this->wordTemplates()->one()->ofMany('version', 'max')
+            ->whereNull('project_word_templates.detached_at');
     }
 
     public function manager(): BelongsTo

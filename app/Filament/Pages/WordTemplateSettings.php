@@ -3,10 +3,12 @@
 namespace App\Filament\Pages;
 
 use App\Modules\FunctionalDocuments\Application\ReadFunctionalDocx;
+use App\Modules\Projects\Application\DetachProjectWordTemplate;
 use App\Modules\Projects\Application\SaveProjectWordTemplate;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -91,6 +93,29 @@ class WordTemplateSettings extends Page implements HasTable
                         $action->success();
                     })
                     ->successNotificationTitle(__('Modèle Word enregistré')),
+                Action::make('detachWordTemplate')
+                    ->label(__('Détacher le modèle Word'))
+                    ->icon(Heroicon::OutlinedTrash)
+                    ->iconButton()
+                    ->tooltip(__('Détacher le modèle Word'))
+                    ->color('danger')
+                    ->visible(fn (Project $record): bool => $record->currentWordTemplate !== null)
+                    ->authorize(fn (Project $record): bool => auth()->user()->can('update', $record))
+                    ->requiresConfirmation()
+                    ->modalDescription(__('Cette action retire le modèle actif du projet. Les versions précédentes restent dans l’historique.'))
+                    ->fillForm(fn (Project $record): array => ['template_id' => $record->currentWordTemplate?->getKey()])
+                    ->schema([Hidden::make('template_id')->required()->rules(['integer'])])
+                    ->action(function (Project $record, array $data, Action $action): void {
+                        if (app(DetachProjectWordTemplate::class)->detach($record, auth()->user(), (int) $data['template_id'])) {
+                            $action->success();
+
+                            return;
+                        }
+
+                        $action->failure();
+                    })
+                    ->successNotificationTitle(__('Modèle Word détaché'))
+                    ->failureNotificationTitle(__('Le modèle actif a changé. Rechargez la page.')),
             ]);
     }
 }
