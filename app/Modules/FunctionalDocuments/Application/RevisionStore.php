@@ -18,11 +18,11 @@ use Illuminate\Support\Facades\DB;
 /** Convertit la composition en document ; seules les valeurs modifiées créent une version. */
 final class RevisionStore
 {
-    public function read(DocumentRevision $revision, bool $withDeletions = true): DocumentContent
+    public function read(DocumentRevision $revision, bool $withDeletions = true, ?array $reference = null): DocumentContent
     {
         $tree = $this->manifestTree($revision->entries()->get()->toArray(), $revision->metadata_snapshot);
         if ($withDeletions && $revision->hasComparisonReference()) {
-            $reference = $this->reference($revision);
+            $reference ??= $this->reference($revision);
             $events = $revision->changes()->where('operation', 'deleted')->get()->keyBy('element_id');
             $removedVersions = DocumentElementVersion::whereIn('id', $events->pluck('previous_version_id')->filter())->with('definition')->get()->keyBy('id');
             $removedDefinitions = $this->typeDefinitions($removedVersions);

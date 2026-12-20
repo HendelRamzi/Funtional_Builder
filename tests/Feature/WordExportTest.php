@@ -15,6 +15,8 @@ use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use App\Modules\Projects\Application\SaveProjectWordTemplate;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
+use DOMDocument;
+use DOMXPath;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -99,6 +101,8 @@ class WordExportTest extends TestCase
             $xml = $archive->getFromName('word/document.xml');
             $this->assertStringContainsString('Floculante &amp; historique', $xml);
             $this->assertStringContainsString('XV-101', $xml);
+            $this->assertStringNotContainsString('w:color w:val="FF0000"', $xml);
+            $this->assertStringNotContainsString('w:strike w:val="1"', $xml);
             $this->assertStringNotContainsString('XV-202', $xml);
             $this->assertStringContainsString('Version initiale', $xml);
             $this->assertStringContainsString('Palier 3', $xml);
@@ -128,6 +132,64 @@ class WordExportTest extends TestCase
         if ($path = getenv('WORD_EXPORT_TEST_OUTPUT')) {
             copy($storage->path($export->path), $path);
         }
+    }
+
+    public function test_export_marks_added_and_deleted_content_without_replacing_its_word_style(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->superAdmin()->create();
+        $base = DocumentRevision::factory()->create(['status' => 'published']);
+        $project = $base->document->project;
+        app(SaveProjectWordTemplate::class)->save($project, $admin, UploadedFile::fake()->createWithContent('model.docx', $this->template()), null, null);
+
+        $type = ['id' => 101, 'section_code' => 'valve', 'rubrics' => [[
+            'id' => 102, 'label' => 'Condiciones', 'groups' => [
+                ['key' => 'paragraph', 'label' => null],
+                ['key' => 'sequence', 'label' => 'Marcha'],
+            ],
+        ]]];
+        $tree = $this->tree('XV-101', $type);
+        $tree['sections'][0]['equipments'][] = $this->tree('XV-202', $type)['sections'][0]['equipments'][0];
+        $store = app(RevisionStore::class);
+        $store->write($base, $tree, $admin, journal: false);
+
+        $draft = DocumentRevision::factory()->for($base->document, 'document')->create([
+            'base_revision_id' => $base->id, 'sequence_number' => 1, 'save_version' => 1,
+        ]);
+        $store->write($draft, $tree, $admin, journal: false);
+        $tree['sections'][0]['equipments'][1]['deleted_at'] = now()->toIso8601String();
+        $tree['sections'][0]['equipments'][] = $this->tree('XV-303', $type)['sections'][0]['equipments'][0];
+        $items = &$tree['sections'][0]['equipments'][0]['rubrics'][0]['content']['sequence'][0]['data']['items'];
+        $items[0]['children'][0]['deleted_at'] = now()->toIso8601String();
+        $items[] = ['id' => (string) Str::uuid(), 'text' => 'Nouvelle condition'];
+        unset($items);
+        $store->write($draft, $tree, $admin);
+
+        app(ExportRevisionToWord::class)->download($draft, $admin);
+        $export = DocumentExport::query()->sole();
+        $archive = new ZipArchive;
+        $this->assertTrue($archive->open(Storage::disk('local')->path($export->path)));
+        $xml = new DOMDocument;
+        try {
+            $this->assertTrue($xml->loadXML($archive->getFromName('word/document.xml')));
+        } finally {
+            $archive->close();
+        }
+
+        $xpath = new DOMXPath($xml);
+        $xpath->registerNamespace('w', self::W);
+        $added = '//w:body/w:p[contains(., "XV-303")]';
+        $deleted = '//w:body/w:p[contains(., "XV-202")]';
+        foreach ([$added, $deleted] as $heading) {
+            $this->assertSame('Heading2', $xpath->evaluate("string($heading/w:pPr/w:pStyle/@w:val)"));
+            $this->assertSame('FF0000', $xpath->evaluate("string($heading/w:r/w:rPr/w:color/@w:val)"));
+        }
+        $this->assertSame('', $xpath->evaluate("string($added/w:r/w:rPr/w:strike/@w:val)"));
+        $this->assertSame('1', $xpath->evaluate("string($deleted/w:r/w:rPr/w:strike/@w:val)"));
+        $this->assertSame('', $xpath->evaluate('string(//w:body/w:p[contains(., "XV-101")]/w:r/w:rPr/w:color/@w:val)'));
+
+        $this->assertSame(2.0, $xpath->evaluate('count(//w:body/w:p[contains(., "Palier 3")][w:pPr/w:numPr/w:ilvl[@w:val="2"]][w:r/w:rPr/w:strike[@w:val="1"]])'));
+        $this->assertSame('FF0000', $xpath->evaluate('string(//w:body/w:p[contains(., "Nouvelle condition")]/w:r/w:rPr/w:color/@w:val)'));
     }
 
     public function test_invalid_template_cannot_replace_the_active_version(): void
@@ -212,7 +274,7 @@ class WordExportTest extends TestCase
             .'<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:sdtContent></w:sdt>'
             .'<w:p>'.$bookmark(1, 'change_entry').$runs('${history_revision} ${history_description}').$end(1).'</w:p>';
         foreach (array_keys($fields) as $index => $key) {
-            $properties = '';
+            $properties = $index < 4 ? '<w:pPr><w:pStyle w:val="Heading'.($index + 1).'"/></w:pPr>' : '';
             if (str_starts_with($key, 'list_')) {
                 $properties = '<w:pPr><w:numPr><w:ilvl w:val="'.substr($key, -1).'"/><w:numId w:val="1"/></w:numPr></w:pPr>';
             }

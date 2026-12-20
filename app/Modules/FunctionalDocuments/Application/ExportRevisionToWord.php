@@ -46,10 +46,12 @@ final class ExportRevisionToWord
                     'ref' => $template->reference ?? '',
                     'code' => $revision->metadata_snapshot['project']['code'] ?? $project->code,
                 ];
-                $tree = $this->store->read($revision, withDeletions: false);
-                $checksum = WordExportPackage::withCopy($contents, function (string $temporary) use ($metadata, $revision, $tree, $storage, $path, &$stored): string {
+                $reference = $revision->hasComparisonReference() ? $this->store->reference($revision) : null;
+                $tree = $this->store->read($revision, withDeletions: $reference !== null, reference: $reference);
+                $paragraphs = $this->content->paragraphs($tree, $reference);
+                $checksum = WordExportPackage::withCopy($contents, function (string $temporary) use ($metadata, $revision, $paragraphs, $storage, $path, &$stored): string {
                     $word = new WordExportPackage($temporary);
-                    $word->render($temporary, $metadata, $this->history($revision), $this->content->paragraphs($tree));
+                    $word->render($temporary, $metadata, $this->history($revision), $paragraphs);
                     $stream = fopen($temporary, 'rb');
                     if ($stream === false) {
                         throw new UnexpectedValueException(__('Impossible de générer le document Word.'));
@@ -69,7 +71,7 @@ final class ExportRevisionToWord
                 $export = DocumentExport::create([
                     'revision_id' => $revision->id,
                     'template_version' => 'project-'.$template->project_id.'-v'.$template->version,
-                    'renderer_version' => 'word-1',
+                    'renderer_version' => 'word-2',
                     'storage_disk' => $disk,
                     'path' => $path,
                     'checksum' => $checksum,

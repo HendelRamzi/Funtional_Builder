@@ -134,7 +134,7 @@ final class WordExportPackage
         }
     }
 
-    /** @param iterable<array{style: string, text: array<string, string>, level?: int, bullet?: bool, numbered_list?: ?string}> $paragraphs */
+    /** @param iterable<array{style: string, text: array<string, string>, level?: int, bullet?: bool, numbered_list?: ?string, change?: ?string}> $paragraphs */
     public function render(string $path, array $metadata, array $history, iterable $paragraphs): void
     {
         foreach ($this->parts as $part) {
@@ -195,11 +195,36 @@ final class WordExportPackage
                 $this->formatListParagraph($xpath, $paragraph, $data);
             }
             $this->replaceText($xpath, $paragraph, $data['text']);
+            if (isset($data['change'])) {
+                $this->formatRevisionText($xpath, $paragraph, $data['change'] === 'deleted');
+            }
             $anchor->parentNode->insertBefore($paragraph, $anchor);
         }
 
         foreach ($range as $original) {
             $original->parentNode->removeChild($original);
+        }
+    }
+
+    private function formatRevisionText(DOMXPath $xpath, DOMElement $paragraph, bool $deleted): void
+    {
+        $document = $paragraph->ownerDocument;
+        // Direct run formatting leaves paragraph styles, including headings and numbering, intact.
+        foreach ($xpath->query('.//w:r[w:t[string-length(.) > 0]]', $paragraph) as $run) {
+            $properties = $xpath->query('w:rPr', $run)->item(0)
+                ?? $run->insertBefore($document->createElementNS(self::W, 'w:rPr'), $run->firstChild);
+            $color = $xpath->query('w:color', $properties)->item(0)
+                ?? $properties->appendChild($document->createElementNS(self::W, 'w:color'));
+            foreach (['themeColor', 'themeTint', 'themeShade'] as $attribute) {
+                $color->removeAttributeNS(self::W, $attribute);
+            }
+            $color->setAttributeNS(self::W, 'w:val', 'FF0000');
+
+            if ($deleted) {
+                $strike = $xpath->query('w:strike', $properties)->item(0)
+                    ?? $properties->insertBefore($document->createElementNS(self::W, 'w:strike'), $color);
+                $strike->setAttributeNS(self::W, 'w:val', '1');
+            }
         }
     }
 
