@@ -71,6 +71,7 @@ final class WordExportPackage
                 if (preg_match('~^word/(document|header\d*|footer\d*|settings|numbering|footnotes|endnotes)\.xml$~', $name)) {
                     $part = $this->readPart($zip, $name);
                     $this->validateFields($part);
+                    $this->joinSplitTokens($part);
                     $this->parts[$name] = $part;
                 }
             }
@@ -142,6 +143,7 @@ final class WordExportPackage
 
         $body = $this->bookmarkRange('functional_body');
         $this->replaceRange($body, $paragraphs);
+        $this->clearTemplateTocResults();
         $this->replaceRange([$this->prototypes['change_entry']], array_map(fn (array $text): array => [
             'style' => 'change_entry', 'text' => $text,
         ], $history));
@@ -349,6 +351,133 @@ final class WordExportPackage
         $xpath->registerNamespace('w', self::W);
 
         return $xpath;
+    }
+
+    /** Drop cached template entries while preserving the original native TOC instruction. */
+    private function clearTemplateTocResults(): void
+    {
+        $xpath = $this->xpath($this->parts[self::DOCUMENT]);
+        foreach ($xpath->query('//w:sdtContent/w:p/w:r/w:instrText[starts-with(concat(normalize-space(.), " "), "TOC ")]') as $instruction) {
+            $first = $instruction->parentNode->parentNode;
+            $separator = $xpath->query('following-sibling::w:r/w:fldChar[@w:fldCharType="separate"]', $instruction->parentNode)->item(0);
+            if (! $separator) {
+                continue;
+            }
+
+            $depth = 1;
+            $started = false;
+            foreach ($xpath->query('.//w:fldChar', $first->parentNode) as $field) {
+                if (! $started) {
+                    $started = $field === $separator;
+
+                    continue;
+                }
+
+                $type = $field->getAttributeNS(self::W, 'fldCharType');
+                $depth += match ($type) {
+                    'begin' => 1,
+                    'end' => -1,
+                    default => 0,
+                };
+                if ($depth === 0) {
+                    $this->clearTocFieldCache($separator->parentNode, $field->parentNode);
+
+                    break;
+                }
+            }
+        }
+    }
+
+    private function clearTocFieldCache(DOMElement $separator, DOMElement $end): void
+    {
+        $first = $separator->parentNode;
+        $last = $end->parentNode;
+        if ($first->parentNode !== $last->parentNode) {
+            return;
+        }
+
+        for ($node = $separator->nextSibling; $node && $node !== $end; $node = $next) {
+            $next = $node->nextSibling;
+            $first->removeChild($node);
+        }
+        if ($first === $last) {
+            return;
+        }
+
+        for ($paragraph = $first->nextSibling; $paragraph && $paragraph !== $last; $paragraph = $next) {
+            $next = $paragraph->nextSibling;
+            $first->parentNode->removeChild($paragraph);
+        }
+        for ($node = $last->firstChild; $node && $node !== $end; $node = $next) {
+            $next = $node->nextSibling;
+            if ($node->localName !== 'pPr') {
+                $last->removeChild($node);
+            }
+        }
+    }
+
+    /** Word may split a repère at spelling or formatting boundaries. */
+    private function joinSplitTokens(DOMDocument $part): void
+    {
+        $xpath = $this->xpath($part);
+        foreach ($xpath->query('//w:p') as $paragraph) {
+            $nodes = [];
+            foreach ($xpath->query('w:r/*|w:hyperlink/w:r/*|w:sdt/w:sdtContent/w:r/*', $paragraph) as $child) {
+                if ($child->namespaceURI !== self::W || $child->localName === 'rPr') {
+                    continue;
+                }
+                if ($child->localName === 't') {
+                    if ($child->textContent !== '') {
+                        $nodes[] = $child;
+                    }
+
+                    continue;
+                }
+
+                // Preserve visible boundaries such as a tab, a line break or a field.
+                $this->joinTokensInText($nodes);
+                $nodes = [];
+            }
+            $this->joinTokensInText($nodes);
+        }
+    }
+
+    /** @param list<DOMElement> $nodes */
+    private function joinTokensInText(array $nodes): void
+    {
+        if (count($nodes) < 2) {
+            return;
+        }
+
+        $text = '';
+        $offsets = [];
+        foreach ($nodes as $node) {
+            $offsets[] = strlen($text);
+            $text .= $node->textContent;
+        }
+
+        preg_match_all('/\$\{[a-z][a-z0-9_]*\}/', $text, $matches, PREG_OFFSET_CAPTURE);
+        $tail = count($nodes) - 1;
+        foreach (array_reverse($matches[0]) as [$token, $start]) {
+            $end = $start + strlen($token) - 1;
+            while ($offsets[$tail] > $end) {
+                $tail--;
+            }
+            $head = $tail;
+            while ($offsets[$head] > $start) {
+                $head--;
+            }
+            if ($head !== $tail) {
+                $nodes[$head]->textContent = substr($nodes[$head]->textContent, 0, $start - $offsets[$head]).$token;
+                $nodes[$head]->setAttributeNS(self::XML, 'xml:space', 'preserve');
+                for ($index = $head + 1; $index < $tail; $index++) {
+                    $nodes[$index]->textContent = '';
+                }
+                $nodes[$tail]->textContent = substr($nodes[$tail]->textContent, $end + 1 - $offsets[$tail]);
+                $nodes[$tail]->setAttributeNS(self::XML, 'xml:space', 'preserve');
+            }
+            $tail = $head;
+        }
     }
 
     private function textNodes(DOMXPath $xpath, DOMDocument|DOMElement $element): array

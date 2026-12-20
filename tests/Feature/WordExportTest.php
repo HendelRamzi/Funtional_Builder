@@ -110,7 +110,12 @@ class WordExportTest extends TestCase
             $this->assertStringContainsString('TOC', $xml);
             $this->assertStringNotContainsString('fb_functional_body', $xml);
             $this->assertStringNotContainsString('${section_name}', $xml);
-            $header = $archive->getFromName('word/header1.xml');
+            $header = '';
+            for ($part = 0; $part < $archive->numFiles; $part++) {
+                if (preg_match('~^word/header\d*\.xml$~', $archive->getNameIndex($part))) {
+                    $header .= $archive->getFromIndex($part);
+                }
+            }
             $this->assertStringContainsString('ORIGINAL', $header);
             $this->assertStringContainsString('R-26', $header);
             $this->assertStringNotContainsString('CURRENT', $header);
@@ -188,7 +193,10 @@ class WordExportTest extends TestCase
         }
 
         $root = 'xmlns:w="'.self::W.'"';
-        $p = fn (string $text): string => '<w:p><w:r><w:t>'.$text.'</w:t></w:r></w:p>';
+        $runs = fn (string $text): string => '<w:r><w:t xml:space="preserve">'
+            .preg_replace('/\$\{([a-z0-9_]+)\}/', '${</w:t></w:r><w:r><w:t>$1</w:t></w:r><w:r><w:t xml:space="preserve">}', $text)
+            .'</w:t></w:r>';
+        $p = fn (string $text): string => '<w:p>'.$runs($text).'</w:p>';
         $bookmark = fn (int $id, string $name): string => '<w:bookmarkStart w:id="'.$id.'" w:name="fb_'.$name.'"/>';
         $end = fn (int $id): string => '<w:bookmarkEnd w:id="'.$id.'"/>';
         $fields = [
@@ -198,8 +206,11 @@ class WordExportTest extends TestCase
             'list_1' => '${list_item_level_1}', 'list_2' => '${list_item_level_2}',
         ];
         $body = $p('${document_name} ${revision} ${revision_date}')
-            .'<w:p><w:r><w:instrText> TOC </w:instrText></w:r></w:p>'
-            .'<w:p>'.$bookmark(1, 'change_entry').'<w:r><w:t>${history_revision} ${history_description}</w:t></w:r>'.$end(1).'</w:p>';
+            .'<w:sdt><w:sdtContent><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+            .'<w:r><w:instrText> TOC </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+            .$runs('${section_name}').'</w:p><w:p>'.$runs('${equipment_tag}')
+            .'<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:sdtContent></w:sdt>'
+            .'<w:p>'.$bookmark(1, 'change_entry').$runs('${history_revision} ${history_description}').$end(1).'</w:p>';
         foreach (array_keys($fields) as $index => $key) {
             $properties = '';
             if (str_starts_with($key, 'list_')) {
@@ -207,7 +218,7 @@ class WordExportTest extends TestCase
             }
             $body .= '<w:p>'.$properties.($index === 0 ? $bookmark(2, 'functional_body') : '')
                 .($index !== 0 || $withSection ? $bookmark($index + 3, $key) : '')
-                .'<w:r><w:t>'.$fields[$key].'</w:t></w:r>'.$end($index + 3).($index === 7 ? $end(2) : '').'</w:p>';
+                .$runs($fields[$key]).$end($index + 3).($index === 7 ? $end(2) : '').'</w:p>';
         }
         $levels = '';
         for ($level = 0; $level < 3; $level++) {
