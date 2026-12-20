@@ -38,7 +38,14 @@ class Settings extends Page
     #[Unexposed]
     public static function getNavigationItemActiveRoutePattern(): array
     {
-        return [Settings::getRouteName(), FunctionalSettings::getRouteName(), FunctionalSectionSettings::getRouteName(), LanguageSettings::getRouteName(), WordExportSettings::getRouteName()];
+        return [
+            Settings::getRouteName(),
+            FunctionalSettings::getRouteName(),
+            FunctionalSectionSettings::getRouteName(),
+            LanguageSettings::getRouteName(),
+            WordExportSettings::getRouteName(),
+            WordTemplateSettings::getRouteName(),
+        ];
     }
 
     #[Unexposed]

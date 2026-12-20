@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\WordExportSettings;
+use App\Filament\Pages\WordTemplateSettings;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
@@ -46,6 +47,12 @@ class WordExportTest extends TestCase
 
         $model = $this->template();
         Livewire::test(WordExportSettings::class)
+            ->assertSee('Gérer les modèles Word')
+            ->assertSee(WordTemplateSettings::getUrl(), false)
+            ->assertDontSee($project->name);
+
+        Livewire::test(WordTemplateSettings::class)
+            ->assertActionHasUrl('back', WordExportSettings::getUrl())
             ->assertCanSeeTableRecords([$project])
             ->assertCanNotSeeTableRecords([$otherProject])
             ->callTableAction('uploadWordTemplate', $project, data: [
@@ -88,6 +95,7 @@ class WordExportTest extends TestCase
         app(RevisionStore::class)->write($draft, $this->tree('XV-202', $type), $engineer, journal: false);
         $this->actingAs($engineer);
         $this->get(WordExportSettings::getUrl(panel: 'admin'))->assertForbidden();
+        $this->get(WordTemplateSettings::getUrl(panel: 'admin'))->assertForbidden();
         Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id, 'revision' => $published->id])
             ->callAction('exportWord')->assertFileDownloaded('floculante-historique-rev-A.docx');
 
