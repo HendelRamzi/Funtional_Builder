@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** Enregistrement du module Projects, distinct du catalogue de configuration. */
 #[Fillable(['name', 'code', 'created_by', 'project_manager_id', 'lifecycle', 'production_started_at', 'production_started_by'])]
@@ -29,6 +30,16 @@ class Project extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(FunctionalDocument::class);
+    }
+
+    public function wordTemplates(): HasMany
+    {
+        return $this->hasMany(ProjectWordTemplate::class);
+    }
+
+    public function currentWordTemplate(): HasOne
+    {
+        return $this->wordTemplates()->one()->ofMany('version', 'max');
     }
 
     public function manager(): BelongsTo

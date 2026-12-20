@@ -6,6 +6,7 @@ use App\Filament\Support\PrototypeRevisions;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\FunctionalDocuments\Application\DocumentComments;
+use App\Modules\FunctionalDocuments\Application\ExportRevisionToWord;
 use App\Modules\FunctionalDocuments\Application\RevisionBadgeActivity;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
 use App\Modules\FunctionalDocuments\Application\RevisionStore;
@@ -35,6 +36,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** Page métier persistante ; le prototype reste un autre point d'entrée. */
 class ComposeFunctionalDocument extends Page
@@ -369,6 +371,21 @@ class ComposeFunctionalDocument extends Page
         return hash('sha256', json_encode([$this->data, array_keys($this->revisionDeleted)], JSON_THROW_ON_ERROR));
     }
 
+    private function exportWord(): ?StreamedResponse
+    {
+        try {
+            $this->assertSaved();
+
+            return app(ExportRevisionToWord::class)->download($this->draft(), auth()->user());
+        } catch (ValidationException|\UnexpectedValueException $error) {
+            Notification::make()->title(__('Export Word impossible'))
+                ->body($error instanceof ValidationException ? $error->validator->errors()->first() : $error->getMessage())
+                ->warning()->send();
+
+            return null;
+        }
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -390,6 +407,8 @@ class ComposeFunctionalDocument extends Page
                     ->action(fn (array $data) => $this->redirect(static::getResource()::getUrl('compose', ['record' => $this->record, 'revision' => $data['revision']]))),
                 Action::make('metadata')->label(__('Métadonnées'))->icon('heroicon-o-circle-stack')
                     ->url(fn (): string => static::getResource()::getUrl('edit', ['record' => $this->record])),
+                Action::make('exportWord')->label(__('Exporter en Word'))->icon('heroicon-o-document-arrow-down')
+                    ->action(fn () => $this->exportWord()),
             ])->label(__('Autres actions'))->icon('heroicon-m-ellipsis-vertical')->color('gray')->iconButton(),
         ];
     }

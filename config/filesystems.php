@@ -15,6 +15,8 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'word_disk' => env('WORD_EXPORT_DISK', 'local'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

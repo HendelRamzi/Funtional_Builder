@@ -575,5 +575,22 @@
     "État": "Status",
     "État du document": "Document status",
     "États": "Statuses",
-    "équipement": "equipment"
+    "équipement": "equipment",
+    "Export Word": "Word export",
+    "Exporter en Word": "Export to Word",
+    "Aucun modèle": "No template",
+    "Enregistrer un modèle Word": "Save a Word template",
+    "Modèle Word (.docx)": "Word template (.docx)",
+    "Nom du client": "Client name",
+    "Référence du document": "Document reference",
+    "Modèle Word enregistré": "Word template saved",
+    "Export Word impossible": "Unable to export to Word",
+    "Ce projet ne possède pas encore de modèle Word.": "This project does not have a Word template yet.",
+    "Le modèle Word enregistré est indisponible ou endommagé.": "The saved Word template is unavailable or damaged.",
+    "Impossible de générer le document Word.": "Unable to generate the Word document.",
+    "Impossible d’enregistrer le modèle Word.": "Unable to save the Word template.",
+    "Impossible d’enregistrer le document Word.": "Unable to save the Word document.",
+    "Repère Word absent ou mal placé : :name.": "Word marker is missing or misplaced: :name.",
+    "Le modèle Word contient des éléments externes ou actifs non pris en charge.": "The Word template contains unsupported external or active content.",
+    "Sélectionnez un document Word .docx valide.": "Select a valid .docx Word document."
 }

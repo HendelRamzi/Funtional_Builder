@@ -1,0 +1,236 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\WordExportSettings;
+use App\Models\User;
+use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\ContentConfiguration\Application\SaveEquipment;
+use App\Modules\ContentConfiguration\Application\SaveRubric;
+use App\Modules\FunctionalDocuments\Application\ExportRevisionToWord;
+use App\Modules\FunctionalDocuments\Application\RevisionStore;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentExport;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
+use App\Modules\Projects\Application\SaveProjectWordTemplate;
+use App\Modules\Projects\Infrastructure\Eloquent\Project;
+use Filament\Facades\Filament;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+use Tests\TestCase;
+use UnexpectedValueException;
+use ZipArchive;
+
+class WordExportTest extends TestCase
+{
+    use LazilyRefreshDatabase;
+
+    private const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+    public function test_a_project_manager_can_set_a_template_and_an_assigned_engineer_can_export_a_historical_revision(): void
+    {
+        Storage::fake('local');
+        $manager = User::factory()->projectManager()->create();
+        $engineer = User::factory()->engineer()->create();
+        $project = Project::factory()->create(['project_manager_id' => $manager->id, 'code' => 'CURRENT']);
+        $otherProject = Project::factory()->create();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($manager);
+
+        $model = $this->template();
+        Livewire::test(WordExportSettings::class)
+            ->assertCanSeeTableRecords([$project])
+            ->assertCanNotSeeTableRecords([$otherProject])
+            ->callTableAction('uploadWordTemplate', $project, data: [
+                'template' => UploadedFile::fake()->createWithContent('Floculante.docx', $model),
+                'client_name' => 'Client & Cie',
+                'reference' => 'R-25',
+            ])->assertHasNoErrors();
+
+        $updated = app(SaveProjectWordTemplate::class)->save($project, $manager,
+            UploadedFile::fake()->createWithContent('Floculante-v2.docx', $model), 'Client & Cie', 'R-26');
+        $this->assertSame(2, $updated->version);
+        $this->assertTrue(Storage::disk('local')->exists($project->wordTemplates()->where('version', 1)->sole()->path));
+
+        $document = FunctionalDocument::factory()->for($project)->create(['title' => 'Titre courant']);
+        $document->engineers()->attach($engineer, ['assigned_by' => $manager->id]);
+        $published = DocumentRevision::factory()->for($document, 'document')->create([
+            'metadata_snapshot' => ['title' => 'Floculante & historique', 'project' => ['code' => 'ORIGINAL']],
+            'status' => 'published',
+        ]);
+        $published->forceFill(['publication_comment' => 'Version initiale'])->save();
+        $draft = DocumentRevision::factory()->for($document, 'document')->create([
+            'sequence_number' => 1,
+            'base_revision_id' => $published->id,
+        ]);
+
+        $rubric = app(SaveRubric::class)->handle([
+            'label' => 'Condiciones', 'section_scope' => 'all',
+            'definition' => ['groups' => [
+                ['key' => 'paragraph', 'allowed_blocks' => ['paragraph']],
+                ['key' => 'sequence', 'label' => 'Marcha', 'allowed_blocks' => ['nested_list'], 'max_depth' => 3],
+                ['key' => 'ordered', 'label' => 'Orden', 'allowed_blocks' => ['numbered_list']],
+            ]],
+        ]);
+        $equipment = app(SaveEquipment::class)->handle([
+            'code' => 'XV', 'label' => 'Vanne', 'section_code' => 'valve',
+            'rubric_selection' => [['rubric_id' => $rubric->id]],
+        ]);
+        $type = app(GetEquipmentConfigurations::class)->all()[$equipment->id];
+        app(RevisionStore::class)->write($published, $this->tree('XV-101', $type), $engineer, journal: false);
+        app(RevisionStore::class)->write($draft, $this->tree('XV-202', $type), $engineer, journal: false);
+        $this->actingAs($engineer);
+        $this->get(WordExportSettings::getUrl(panel: 'admin'))->assertForbidden();
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id, 'revision' => $published->id])
+            ->callAction('exportWord')->assertFileDownloaded('floculante-historique-rev-A.docx');
+
+        $export = DocumentExport::query()->sole();
+        $this->assertSame($published->id, (int) $export->revision_id);
+        $this->assertSame('project-'.$project->id.'-v2', $export->template_version);
+        $storage = Storage::disk('local');
+        $archive = new ZipArchive;
+        $this->assertTrue($archive->open($storage->path($export->path)));
+        try {
+            $xml = $archive->getFromName('word/document.xml');
+            $this->assertStringContainsString('Floculante &amp; historique', $xml);
+            $this->assertStringContainsString('XV-101', $xml);
+            $this->assertStringNotContainsString('XV-202', $xml);
+            $this->assertStringContainsString('Version initiale', $xml);
+            $this->assertStringContainsString('Palier 3', $xml);
+            $this->assertStringContainsString('Premier point', $xml);
+            $this->assertStringContainsString('w:lvlText w:val="%1."', $archive->getFromName('word/numbering.xml'));
+            $this->assertStringContainsString('w:ilvl w:val="2"', $xml);
+            $this->assertStringContainsString('A &lt; B', $xml);
+            $this->assertStringContainsString('<w:br', $xml);
+            $this->assertStringContainsString('TOC', $xml);
+            $this->assertStringNotContainsString('fb_functional_body', $xml);
+            $this->assertStringNotContainsString('${section_name}', $xml);
+            $header = $archive->getFromName('word/header1.xml');
+            $this->assertStringContainsString('ORIGINAL', $header);
+            $this->assertStringContainsString('R-26', $header);
+            $this->assertStringNotContainsString('CURRENT', $header);
+            $this->assertStringContainsString('Client &amp; Cie', $header);
+            $this->assertSame($export->checksum, hash_file('sha256', $storage->path($export->path)));
+        } finally {
+            $archive->close();
+        }
+
+        if ($path = getenv('WORD_EXPORT_TEST_OUTPUT')) {
+            copy($storage->path($export->path), $path);
+        }
+    }
+
+    public function test_invalid_template_cannot_replace_the_active_version(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->superAdmin()->create();
+        $project = Project::factory()->create();
+        $save = app(SaveProjectWordTemplate::class);
+        $save->save($project, $admin, UploadedFile::fake()->createWithContent('model.docx', $this->template()), null, null);
+
+        try {
+            $save->save($project, $admin, UploadedFile::fake()->createWithContent('bad.docx', $this->template(withSection: false)), null, null);
+            $this->fail('A template without a section prototype was accepted.');
+        } catch (UnexpectedValueException $error) {
+            $this->assertStringContainsString('fb_section', $error->getMessage());
+        }
+
+        $this->assertSame(1, $project->currentWordTemplate()->sole()->version);
+        $this->assertCount(1, Storage::disk('local')->allFiles('word-templates'));
+    }
+
+    public function test_export_enforces_revision_access_server_side(): void
+    {
+        Storage::fake('local');
+        $revision = DocumentRevision::factory()->create();
+
+        $this->expectException(AuthorizationException::class);
+        app(ExportRevisionToWord::class)->download($revision, User::factory()->engineer()->create());
+    }
+
+    private function tree(string $tag, array $type): array
+    {
+        return ['sections' => [[
+            'id' => (string) Str::uuid(), 'family' => 'valve', 'label' => 'Válvulas',
+            'equipments' => [[
+                'id' => (string) Str::uuid(), 'source_key' => (string) $type['id'],
+                'tag' => $tag, 'description' => 'Válvula de test', 'type' => $type,
+                'rubrics' => [[
+                    'id' => (string) Str::uuid(), 'source_key' => (string) $type['rubrics'][0]['id'],
+                    'definition' => $type['rubrics'][0],
+                    'content' => [
+                        'paragraph' => [['type' => 'paragraph', 'data' => ['id' => (string) Str::uuid(), 'text' => "A < B\nRetour"]]],
+                        'ordered' => [['type' => 'numbered_list', 'data' => ['id' => (string) Str::uuid(), 'items' => [[
+                            'id' => (string) Str::uuid(), 'text' => 'Premier point',
+                        ]]]]],
+                        'sequence' => [['type' => 'nested_list', 'data' => ['id' => (string) Str::uuid(), 'items' => [[
+                            'id' => (string) Str::uuid(), 'text' => 'Palier 1', 'children' => [[
+                                'id' => (string) Str::uuid(), 'text' => 'Palier 2', 'children' => [[
+                                    'id' => (string) Str::uuid(), 'text' => 'Palier 3',
+                                ]],
+                            ]],
+                        ]]]]],
+                    ],
+                ]],
+            ]],
+        ]]];
+    }
+
+    private function template(bool $withSection = true): string
+    {
+        if ($withSection && ($path = getenv('WORD_EXPORT_TEST_TEMPLATE'))) {
+            return file_get_contents($path);
+        }
+
+        $root = 'xmlns:w="'.self::W.'"';
+        $p = fn (string $text): string => '<w:p><w:r><w:t>'.$text.'</w:t></w:r></w:p>';
+        $bookmark = fn (int $id, string $name): string => '<w:bookmarkStart w:id="'.$id.'" w:name="fb_'.$name.'"/>';
+        $end = fn (int $id): string => '<w:bookmarkEnd w:id="'.$id.'"/>';
+        $fields = [
+            'section' => '${section_name}', 'equipment' => '${equipment_tag} ${equipment_description}',
+            'rubric' => '${rubric_name}', 'block_title' => '${block_title}',
+            'paragraph' => '${paragraph_text}', 'list_0' => '${list_item_level_0}',
+            'list_1' => '${list_item_level_1}', 'list_2' => '${list_item_level_2}',
+        ];
+        $body = $p('${document_name} ${revision} ${revision_date}')
+            .'<w:p><w:r><w:instrText> TOC </w:instrText></w:r></w:p>'
+            .'<w:p>'.$bookmark(1, 'change_entry').'<w:r><w:t>${history_revision} ${history_description}</w:t></w:r>'.$end(1).'</w:p>';
+        foreach (array_keys($fields) as $index => $key) {
+            $properties = '';
+            if (str_starts_with($key, 'list_')) {
+                $properties = '<w:pPr><w:numPr><w:ilvl w:val="'.substr($key, -1).'"/><w:numId w:val="1"/></w:numPr></w:pPr>';
+            }
+            $body .= '<w:p>'.$properties.($index === 0 ? $bookmark(2, 'functional_body') : '')
+                .($index !== 0 || $withSection ? $bookmark($index + 3, $key) : '')
+                .'<w:r><w:t>'.$fields[$key].'</w:t></w:r>'.$end($index + 3).($index === 7 ? $end(2) : '').'</w:p>';
+        }
+        $levels = '';
+        for ($level = 0; $level < 3; $level++) {
+            $levels .= '<w:lvl w:ilvl="'.$level.'"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/></w:lvl>';
+        }
+        $parts = [
+            '[Content_Types].xml' => '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>', '_rels/.rels' => '<Relationships/>',
+            'word/document.xml' => '<w:document '.$root.'><w:body>'.$body.'</w:body></w:document>',
+            'word/header1.xml' => '<w:hdr '.$root.'>'.$p('${document_name} ${client_name} ${ref} ${code}').'</w:hdr>',
+            'word/settings.xml' => '<w:settings '.$root.'/>',
+            'word/numbering.xml' => '<w:numbering '.$root.'><w:abstractNum w:abstractNumId="1">'.$levels.'</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>',
+        ];
+        $path = tempnam(sys_get_temp_dir(), 'test-word-');
+        $zip = new ZipArchive;
+        $zip->open($path, ZipArchive::OVERWRITE);
+        foreach ($parts as $name => $xml) {
+            $zip->addFromString($name, $xml);
+        }
+        $zip->close();
+        try {
+            return file_get_contents($path);
+        } finally {
+            unlink($path);
+        }
+    }
+}

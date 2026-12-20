@@ -575,5 +575,22 @@
     "État": "Estado",
     "État du document": "Estado del documento",
     "États": "Estados",
-    "équipement": "equipo"
+    "équipement": "equipo",
+    "Export Word": "Exportación a Word",
+    "Exporter en Word": "Exportar a Word",
+    "Aucun modèle": "Sin plantilla",
+    "Enregistrer un modèle Word": "Guardar una plantilla de Word",
+    "Modèle Word (.docx)": "Plantilla de Word (.docx)",
+    "Nom du client": "Nombre del cliente",
+    "Référence du document": "Referencia del documento",
+    "Modèle Word enregistré": "Plantilla de Word guardada",
+    "Export Word impossible": "No se ha podido exportar a Word",
+    "Ce projet ne possède pas encore de modèle Word.": "Este proyecto aún no tiene una plantilla de Word.",
+    "Le modèle Word enregistré est indisponible ou endommagé.": "La plantilla de Word guardada no está disponible o está dañada.",
+    "Impossible de générer le document Word.": "No se ha podido generar el documento de Word.",
+    "Impossible d’enregistrer le modèle Word.": "No se ha podido guardar la plantilla de Word.",
+    "Impossible d’enregistrer le document Word.": "No se ha podido guardar el documento de Word.",
+    "Repère Word absent ou mal placé : :name.": "Marcador de Word ausente o mal situado: :name.",
+    "Le modèle Word contient des éléments externes ou actifs non pris en charge.": "La plantilla de Word contiene elementos externos o activos no compatibles.",
+    "Sélectionnez un document Word .docx valide.": "Selecciona un documento de Word .docx válido."
 }

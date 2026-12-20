@@ -38,17 +38,13 @@ class Settings extends Page
     #[Unexposed]
     public static function getNavigationItemActiveRoutePattern(): array
     {
-        return [Settings::getRouteName(), FunctionalSettings::getRouteName(), FunctionalSectionSettings::getRouteName(), LanguageSettings::getRouteName()];
+        return [Settings::getRouteName(), FunctionalSettings::getRouteName(), FunctionalSectionSettings::getRouteName(), LanguageSettings::getRouteName(), WordExportSettings::getRouteName()];
     }
 
     #[Unexposed]
     public function getSubNavigation(): array
     {
-        if (! static::canManageCatalogue()) {
-            return [];
-        }
-
-        return [
+        $items = static::canManageCatalogue() ? [
             NavigationItem::make(__('Rubriques'))
                 ->icon(Heroicon::OutlinedListBullet)
                 ->url(Settings::getUrl())
@@ -57,7 +53,15 @@ class Settings extends Page
                 ->icon(Heroicon::OutlinedDocumentText)
                 ->url(FunctionalSettings::getUrl())
                 ->isActiveWhen(fn (): bool => static::class === FunctionalSettings::class),
-        ];
+        ] : [];
+        if (WordExportSettings::canAccess()) {
+            $items[] = NavigationItem::make(__('Export Word'))
+                ->icon(Heroicon::OutlinedDocumentArrowDown)
+                ->url(WordExportSettings::getUrl())
+                ->isActiveWhen(fn (): bool => static::class === WordExportSettings::class);
+        }
+
+        return $items;
     }
 
     protected function getViewData(): array

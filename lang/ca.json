@@ -575,5 +575,22 @@
     "État": "Estat",
     "État du document": "Estat del document",
     "États": "Estats",
-    "équipement": "equip"
+    "équipement": "equip",
+    "Export Word": "Exportació a Word",
+    "Exporter en Word": "Exporta a Word",
+    "Aucun modèle": "Sense plantilla",
+    "Enregistrer un modèle Word": "Desa una plantilla de Word",
+    "Modèle Word (.docx)": "Plantilla de Word (.docx)",
+    "Nom du client": "Nom del client",
+    "Référence du document": "Referència del document",
+    "Modèle Word enregistré": "Plantilla de Word desada",
+    "Export Word impossible": "No s’ha pogut exportar a Word",
+    "Ce projet ne possède pas encore de modèle Word.": "Aquest projecte encara no té cap plantilla de Word.",
+    "Le modèle Word enregistré est indisponible ou endommagé.": "La plantilla de Word desada no està disponible o està malmesa.",
+    "Impossible de générer le document Word.": "No s’ha pogut generar el document de Word.",
+    "Impossible d’enregistrer le modèle Word.": "No s’ha pogut desar la plantilla de Word.",
+    "Impossible d’enregistrer le document Word.": "No s’ha pogut desar el document de Word.",
+    "Repère Word absent ou mal placé : :name.": "Marcador de Word absent o fora de lloc: :name.",
+    "Le modèle Word contient des éléments externes ou actifs non pris en charge.": "La plantilla de Word conté elements externs o actius no compatibles.",
+    "Sélectionnez un document Word .docx valide.": "Selecciona un document de Word .docx vàlid."
 }
