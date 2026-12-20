@@ -10,6 +10,8 @@ use Filament\Support\Icons\Heroicon;
 
 class DocumentBuilderDemo extends DocumentComposer
 {
+    protected static bool $shouldRegisterNavigation = false;
+
     protected string $view = 'filament.pages.test-builder.index';
 
     protected function showPrototypeComments(array $target): void
