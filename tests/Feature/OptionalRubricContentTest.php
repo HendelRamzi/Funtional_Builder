@@ -10,8 +10,11 @@ use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\Resources\Rubrics\Pages\CreateRubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\Resources\Rubrics\Pages\EditRubric;
 use App\Modules\ContentConfiguration\Presentation\Livewire\RubricForm;
+use App\Modules\FunctionalDocuments\Application\ImportWordRevision;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
+use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
+use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
@@ -97,15 +100,21 @@ class OptionalRubricContentTest extends TestCase
         $keys = array_keys($page->get('data.definition.groups'));
         $page->set('data.definition.groups.'.$keys[1].'.data.required', true)->call('save')->assertHasNoFormErrors();
         $this->assertTrue($rubric->fresh()->definition['groups'][1]['required']);
+        $page->set('data.definition.groups.'.$keys[1].'.data.optional', true)->call('save')->assertHasNoFormErrors();
+        $this->assertTrue($rubric->fresh()->definition['groups'][1]['optional']);
+        $this->assertFalse($rubric->fresh()->definition['groups'][1]['required']);
     }
 
     /** @return array{DocumentRevision, User, array<string, mixed>} */
-    private function documentExample(bool $required): array
+    private function documentExample(bool $required, bool $optional = false): array
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $actor = User::factory()->superAdmin()->create();
         $this->actingAs($actor);
         $definition = $this->definition('nested_list', $required);
+        if ($optional) {
+            $definition['groups'][1]['optional'] = true;
+        }
         $rubric = Rubric::factory()->create(['label' => $definition['label'], 'definition' => ['groups' => $definition['groups']]]);
         $equipment = Equipment::factory()->forSection('motor')->create();
         app(SyncEquipmentRubrics::class)->handle($equipment, [$rubric->id]);
@@ -115,7 +124,105 @@ class OptionalRubricContentTest extends TestCase
             'rubrics' => [['type' => 'rubric_'.$rubric->id, 'data' => ['rubric_id' => $rubric->id, 'content' => $this->content('nested_list')]]],
         ]]]]]];
 
+        if ($optional) {
+            unset($state['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content']['paro']);
+        }
+
         return [$revision, $actor, PrototypeRevisions::identify($state)];
+    }
+
+    public function test_optional_subtitle_can_be_added_validated_and_removed_in_a_revision(): void
+    {
+        [$revision, $actor, $state] = $this->documentExample(false, optional: true);
+        $save = app(SaveRevision::class);
+        $save->handle($revision, $actor, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($page->get('data.sections'));
+        $page->assertDontSee('Paro (OR)')->mountAction($edit, arguments: ['item' => $rubric]);
+        $this->assertSame('edit', $page->get('mountedActions.0.name'));
+        $this->assertEmpty($page->get('mountedActions.0.data.content.paro'));
+        $page->call('callMountedAction')->assertHasNoErrors();
+
+        $page->mountAction($edit, arguments: ['item' => $rubric])
+            ->callAction(TestAction::make('add')->schemaComponent('content.paro', 'mountedActionSchema0'), arguments: ['block' => 'nested_list'])
+            ->assertHasNoActionErrors();
+        $block = array_key_first($page->get('mountedActions.0.data.content.paro'));
+        $row = array_key_first($page->get("mountedActions.0.data.content.paro.$block.data.items"));
+        $page->call('callMountedAction')->assertHasActionErrors(['content.paro'])
+            ->set("mountedActions.0.data.content.paro.$block.data.items.$row.text", 'Arrêt demandé')
+            ->call('callMountedAction')->assertHasNoErrors()->assertSee('Arrêt demandé')
+            ->call('saveDocument')->assertHasNoErrors();
+
+        $workflow = app(RevisionWorkflow::class);
+        $workflow->publish($revision->fresh(), $actor, publicationComment: 'Sous-titre validé');
+        $draft = $workflow->start($revision->document->fresh(), $actor);
+        $reader = app(RevisionContent::class);
+        $word = $reader->formState($reader->read($draft)->toArray());
+        $wordSection = reset($word['sections']);
+        $wordEquipment = reset($wordSection['data']['equipments']);
+        $wordRubric = reset($wordEquipment['rubrics']);
+        $optionalBlock = $wordRubric['data']['content']['paro'][0]['data']['_tracking_id'];
+        unset($word['sections'][$wordSection['data']['_tracking_id']]['data']['equipments'][$wordEquipment['_tracking_id']]['rubrics'][$wordRubric['data']['_tracking_id']]['data']['content']['paro']);
+
+        $import = app(ImportWordRevision::class);
+        $document = $draft->document;
+        $expected = $import->snapshot($actor, $document);
+        $this->assertArrayNotHasKey($optionalBlock, $import->preview($actor, $document, $expected, $word, false)['deleted']);
+        $this->assertArrayHasKey($optionalBlock, $import->preview($actor, $document, $expected, $word, true)['deleted']);
+
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($page->get('data.sections'));
+        $page->mountAction($edit, arguments: ['item' => $rubric]);
+        $block = array_key_first($page->get('mountedActions.0.data.content.paro'));
+        $page->callAction(TestAction::make('delete')->schemaComponent('content.paro', 'mountedActionSchema0'), arguments: ['item' => $block])
+            ->assertHasNoActionErrors()
+            ->call('callMountedAction')->assertHasNoErrors()
+            ->call('saveDocument')->assertHasNoErrors()
+            ->call('validateDocument')->assertHasNoErrors();
+
+        $removed = app(RevisionContent::class)->read($draft->fresh())->sections[0]['equipments'][0]['rubrics'][0]['content']['paro'][0]['data'];
+        $this->assertTrue($removed['deleted_individually']);
+        $this->assertNotNull($removed['items'][0]['deleted_at']);
+        $this->assertSame('Arrêt demandé', $removed['items'][0]['text']);
+        $store = app(RevisionStore::class);
+        $current = $store->clean($store->read($draft->fresh())->toArray());
+        $this->assertSame([], $current['sections'][0]['equipments'][0]['rubrics'][0]['content']['paro']);
+
+        $reopened = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($reopened->get('data.sections'));
+        $reopened->mountAction($edit, arguments: ['item' => $rubric]);
+        $block = array_key_first($reopened->get('mountedActions.0.data.content.paro'));
+        $reopened->callAction(TestAction::make('restoreContent')->schemaComponent('content.paro', 'mountedActionSchema0'), arguments: ['item' => $block])
+            ->assertHasNoActionErrors()
+            ->call('callMountedAction')->assertHasNoErrors()
+            ->call('saveDocument')->assertHasNoErrors();
+        $restored = app(RevisionContent::class)->read($draft->fresh())->sections[0]['equipments'][0]['rubrics'][0]['content']['paro'][0]['data'];
+        $this->assertNull($restored['deleted_at'] ?? null);
+        $this->assertSame($removed['id'], $restored['id']);
+    }
+
+    public function test_an_optional_paragraph_requires_text_only_after_it_is_added(): void
+    {
+        $definition = ['label' => 'Setpoint', 'groups' => [[
+            'key' => 'calculos', 'label' => 'Cálculos', 'allowed_blocks' => ['paragraph'], 'optional' => true,
+        ]]];
+        $page = Livewire::test(RubricForm::class, ['definition' => $definition])
+            ->call('submit')->assertHasNoErrors();
+        $page->callAction(TestAction::make('add')->schemaComponent('content.calculos', 'form'), arguments: ['block' => 'paragraph'])
+            ->assertHasNoActionErrors();
+        $block = array_key_first($page->get('data.content.calculos'));
+        $page->call('submit')->assertHasErrors(["data.content.calculos.$block.data.text"]);
+        $page->set("data.content.calculos.$block.data.text", 'Limite calculée')->call('submit')->assertHasNoErrors();
+    }
+
+    private function editRubric(array $sections): array
+    {
+        $section = array_key_first($sections);
+        $equipments = $sections[$section]['data']['equipments'];
+        $equipment = array_key_first($equipments);
+        $path = "sections.$section.data.equipments.$equipment.rubrics";
+
+        return [TestAction::make('edit')->schemaComponent($path, 'form'), array_key_first($equipments[$equipment]['rubrics'])];
     }
 
     public function test_complete_server_validation_accepts_an_empty_optional_group(): void

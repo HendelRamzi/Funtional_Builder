@@ -66,12 +66,21 @@ final class ImportWordRevision
         $published = $reference ? $this->store->read($reference, false)->toArray() : $empty;
         $base = $draft ? $this->store->reference($draft) : $published;
         $current = $draft ? $this->store->read($draft)->toArray() : $published;
-        $deleted = array_filter($this->content->index($current), fn (array $row): bool => $row['deleted_individually'] ?? false);
+        $currentNodes = $this->content->index($current);
+        $deleted = array_filter($currentNodes, fn (array $row): bool => $row['deleted_individually'] ?? false);
+        $optionalGroups = [];
+        foreach ($currentNodes as $id => $node) {
+            foreach ($node['definition']['groups'] ?? [] as $group) {
+                if ($group['optional'] ?? false) {
+                    $optionalGroups[$id][$group['key']] = true;
+                }
+            }
+        }
         $rubrics = Rubric::query()->get(['id', 'label', 'definition'])->mapWithKeys(fn (Rubric $rubric): array => [
             $rubric->id => ['label' => $rubric->label, 'groups' => array_column($rubric->definition['groups'] ?? [], 'label', 'key')],
         ])->all();
         $sections = DocumentSectionType::options();
-        $this->merge->withLabels($sections, $rubrics);
+        $this->merge->withLabels($sections, $rubrics, $optionalGroups);
 
         $plan = $this->merge->plan(
             $this->content->formState($base), $this->content->formState($current), $word,

@@ -278,7 +278,7 @@ final class RevisionStore
                 continue;
             }
             if (is_array($value)) {
-                if ($value['deleted_at'] ?? null) {
+                if (($value['deleted_at'] ?? null) || ($value['data']['deleted_at'] ?? null)) {
                     continue;
                 }
                 $value = $this->clean($value);

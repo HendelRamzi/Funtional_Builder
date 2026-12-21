@@ -33,32 +33,40 @@ final class RubricFormGenerator
     {
         $fields = [];
         foreach ($definition->groups as $group) {
+            $optional = $group['optional'] ?? false;
+            $label = $group['label'] ?? __('Contenu');
             // Le compilateur garantit un unique format pour chaque groupe.
-            $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems, $group['required']);
-            $field = Builder::make('content.'.$group['key'])->label($group['label'] ?? __('Contenu'))
-                ->hiddenLabel(blank($group['label']))
+            $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems, $group['required'] || $optional);
+            if ($optional) {
+                $block->label($label);
+            }
+            $field = Builder::make('content.'.$group['key'])->label($label)
+                ->meta('optional_group', $optional)->hiddenLabel($optional || blank($group['label']))
                 ->blocks([$block])->blockNumbers(false)->collapsible($group['allowed_blocks'][0] !== BlockType::NestedList->value)
-                ->blockHeaders($group['allowed_blocks'][0] !== BlockType::NestedList->value)
+                ->blockHeaders($optional || $group['allowed_blocks'][0] !== BlockType::NestedList->value)
                 ->extraAttributes($group['allowed_blocks'][0] === BlockType::NestedList->value ? ['class' => 'document-nested-group'] : [])
                 ->aboveContent($group['allowed_blocks'][0] === BlockType::NestedList->value
                     ? fn (): HtmlString => new HtmlString(view('filament.pages.partials.nested-list-styles')->render()) : null)
                 // Le groupe possède son bloc fixe ; seuls les éléments des listes sont répétables.
                 ->default([])
-                ->afterStateHydrated(function (Builder $component, ?array $state) use ($group): void {
-                    if (! empty($state) || (! $group['required'] && $group['allowed_blocks'][0] === 'paragraph')) {
+                ->afterStateHydrated(function (Builder $component, ?array $state) use ($group, $optional): void {
+                    if ($optional || ! empty($state) || (! $group['required'] && $group['allowed_blocks'][0] === 'paragraph')) {
                         return;
                     }
                     $key = (string) Str::uuid();
                     $component->rawState([$key => ['type' => $group['allowed_blocks'][0], 'data' => []]]);
                     $component->getChildSchema($key)->fill();
                 })
-                ->addable(false)->deletable(false)->reorderable(false)->maxItems(1)
+                ->addable(fn (Builder $component): bool => $optional && empty($component->getRawState()))
+                ->addActionLabel(__('Ajouter « :group »', ['group' => $label]))
+                ->deletable($optional)->reorderable(false)->maxItems(1)
                 ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
                 ->minItems($group['required'] ? 1 : 0)
-                ->rule(fn (Builder $component): Closure => function (string $attribute, mixed $value, Closure $fail) use ($group, $component): void {
+                ->rule(fn (Builder $component): Closure => function (string $attribute, mixed $value, Closure $fail) use ($group, $optional, $component): void {
                     $deleted = property_exists($component->getLivewire(), 'revisionDeleted') ? $component->getLivewire()->revisionDeleted : [];
-                    if ($group['required'] && $group['allowed_blocks'][0] !== 'paragraph'
-                        && ! ListGroupContent::hasContent($value ?? [], $deleted)) {
+                    $active = array_filter($value ?? [], fn (array $block): bool => ! isset($deleted[$block['data']['_tracking_id'] ?? '']));
+                    if (($group['required'] || ($optional && $active !== [])) && $group['allowed_blocks'][0] !== 'paragraph'
+                        && ! ListGroupContent::hasContent($active, $deleted)) {
                         $fail('Ajoutez au moins un élément à cette liste obligatoire.');
                     }
                     foreach ($value ?? [] as $block) {
@@ -76,7 +84,7 @@ final class RubricFormGenerator
                     }
                 })->columnSpanFull();
             // Le titre du groupe suffit : aucun en-tête technique de bloc supplémentaire.
-            $fields[] = $group['allowed_blocks'][0] === BlockType::NestedList->value
+            $fields[] = ! $optional && $group['allowed_blocks'][0] === BlockType::NestedList->value
                 ? Section::make($group['label'])->key('group_'.$group['key'], isInheritable: false)->schema([$field->hiddenLabel()])->columnSpanFull()
                 : $field;
         }

@@ -6,7 +6,7 @@ namespace App\Modules\ContentConfiguration\Domain;
 final readonly class RubricDefinition
 {
     /**
-     * @param  list<array{key: string, label: ?string, allowed_blocks: array{string}, item_format: string, required: bool, max_depth: int, max_text_length: int}>  $groups
+     * @param  list<array{key: string, label: ?string, allowed_blocks: array{string}, item_format: string, required: bool, optional?: bool, max_depth: int, max_text_length: int}>  $groups
      */
     public function __construct(public string $label, public array $groups, public ?int $id = null) {}
 

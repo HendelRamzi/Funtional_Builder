@@ -242,7 +242,8 @@ final class RevisionContent
             $blocks = array_values($content[$group['key']] ?? []);
             $this->ensure(count($blocks) <= 1, __('La structure du groupe doit être respectée.'));
             $paragraph = $group['allowed_blocks'][0] === 'paragraph';
-            if ($complete && ! $group['required']
+            $optional = $group['optional'] ?? false;
+            if ($complete && ! $group['required'] && ! $optional
                 && ($paragraph ? blank($blocks[0]['data']['text'] ?? null) : ! ListGroupContent::hasContent($blocks, $deleted))) {
                 $row = $paragraph ? ($blocks[0]['data']['_tracking_id'] ?? null) : null;
                 $this->validation->warn('Non renseigné (facultatif).', $row !== null ? 'text' : null,
@@ -254,38 +255,42 @@ final class RevisionContent
                 $this->ensure(($block['type'] ?? '') === $group['allowed_blocks'][0], __('Format de bloc non autorisé.'));
                 $data = $block['data'] ?? [];
                 $id = $this->identity($data, new DocumentRevision, $seen);
+                $blockStatus = $optional ? $this->deletion($id, $deleted, $old, $user, $parentDeleted) : [];
+                $blockDeleted = $parentDeleted || ($blockStatus['deleted_at'] ?? null) !== null;
+                $validateBlock = $complete && ! $blockDeleted;
+                $required = $group['required'] || $optional;
                 if ($paragraph) {
-                    $values = ['text' => $this->text($data['text'] ?? null, $group['max_text_length'], $complete && $group['required'], 'text', __('Texte'), $id)];
+                    $values = ['text' => $this->text($data['text'] ?? null, $group['max_text_length'], $validateBlock && $required, 'text', __('Texte'), $id)];
                 } elseif ($group['item_format'] === 'alarms') {
-                    $unit = $this->text($data['unit'] ?? null, 30, $complete && ($group['required'] || ListGroupContent::hasContent([$block], $deleted)), 'unit', __('Unité'), $id);
+                    $unit = $this->text($data['unit'] ?? null, 30, $validateBlock && ($required || ListGroupContent::hasContent([$block], $deleted)), 'unit', __('Unité'), $id);
                     $alarms = [];
                     $codes = [];
                     foreach ($data['alarms'] ?? [] as $alarm) {
                         $alarmId = $this->identity($alarm, new DocumentRevision, $seen);
-                        $status = $this->deletion($alarmId, $deleted, $old, $user);
-                        $active = ! $parentDeleted && ! $status['deleted_at'];
+                        $status = $this->deletion($alarmId, $deleted, $old, $user, $optional && $blockDeleted);
+                        $active = ! $blockDeleted && ! $status['deleted_at'];
                         $code = $alarm['code'] ?? null;
                         $value = $alarm['value'] ?? null;
                         $delay = ($alarm['delay_enabled'] ?? filled($alarm['delay'] ?? null)) ? ($alarm['delay'] ?? null) : null;
                         $validCode = in_array($code, ['AH', 'AL', 'WH', 'WL'], true);
-                        $this->validation->check(! $active || ($code === null ? ! $complete : $validCode), 'Choisissez un type d’alarme valide.', 'code', __('Type'), $alarmId);
+                        $this->validation->check(! $active || ($code === null ? ! $validateBlock : $validCode), 'Choisissez un type d’alarme valide.', 'code', __('Type'), $alarmId);
                         if ($active && $validCode) {
                             $this->validation->check(! isset($codes[$code]), 'Code d’alarme dupliqué.', 'code', __('Type'), $alarmId);
                             $codes[$code] = true;
                         }
-                        $this->validation->check(! $active || (blank($value) ? ! $complete : is_numeric($value)),
+                        $this->validation->check(! $active || (blank($value) ? ! $validateBlock : is_numeric($value)),
                             'La valeur d’alarme doit être numérique.', 'value', __('Valeur'), $alarmId);
                         $this->validation->check(! $active || blank($delay) || (is_numeric($delay) && $delay >= 1),
                             'Le retard doit être supérieur ou égal à 1 s.', 'delay', __('Durée du retard'), $alarmId);
                         $alarms[] = ['id' => $alarmId, 'code' => $code, 'value' => is_numeric($value) ? $value + 0 : null, 'delay' => is_numeric($delay) ? $delay + 0 : null, ...$status];
                     }
-                    $this->validation->check(! $complete || ! $group['required'] || $codes !== [],
+                    $this->validation->check(! $validateBlock || ! $required || $codes !== [],
                         'Ajoutez au moins une alarme active à la liste obligatoire.', label: $group['label'] ?? __('Alarmes'));
                     $values = ['unit' => $unit, 'alarms' => $alarms];
                 } else {
-                    $values = ['items' => $this->items($data['items'] ?? [], $group, $deleted, $old, $user, $seen, $complete, $parentDeleted)];
+                    $values = ['items' => $this->items($data['items'] ?? [], [...$group, 'required' => $required], $deleted, $old, $user, $seen, $validateBlock, $blockDeleted)];
                 }
-                $result[$group['key']][] = ['type' => $block['type'], 'data' => ['id' => $id, ...$values]];
+                $result[$group['key']][] = ['type' => $block['type'], 'data' => ['id' => $id, ...$values, ...$blockStatus]];
             }
         }
 
@@ -300,7 +305,7 @@ final class RevisionContent
         $position = 0;
         foreach ($items as $item) {
             $id = $this->identity($item, new DocumentRevision, $seen);
-            $status = $this->deletion($id, $deleted, $old, $user);
+            $status = $this->deletion($id, $deleted, $old, $user, $parent && ($group['optional'] ?? false));
             $active = ! $parent && ! $status['deleted_at'];
             if ($active) {
                 $position++;

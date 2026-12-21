@@ -96,6 +96,19 @@ final class PrototypeRevisions
             }
             $component->schema($children);
         }
+        if ($component instanceof Builder && $component->getMeta('optional_group')) {
+            self::collection($component)
+                ->addable(fn (Builder $builder): bool => ! self::deleted($builder) && empty($builder->getRawState()))
+                ->maxItems(1);
+            foreach ($children as $block) {
+                if ($block instanceof Block) {
+                    $label = $block->getLabel();
+                    $block->label(fn (?array $state): HtmlString => $state === null
+                        ? new HtmlString(e($label))
+                        : self::line($component->getLivewire(), $state, (string) $label));
+                }
+            }
+        }
         if ($component instanceof Repeater) {
             self::collection($component, reorderable: true);
             if ($prefix = $component->getMeta('code_prefix')) {

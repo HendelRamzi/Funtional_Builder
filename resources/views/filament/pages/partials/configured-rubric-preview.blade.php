@@ -12,28 +12,35 @@
         {{-- Un groupe facultatif vide disparaît ; les lignes barrées restent consultables. --}}
         @continue(! $group['required'] && $group['allowed_blocks'][0] !== 'paragraph'
             && ! \App\Modules\ContentConfiguration\Application\ListGroupContent::hasContent($content[$group['key']] ?? [], includeDeleted: true))
+        @php
+            $blocks = $content[$group['key']] ?? [];
+            $firstBlock = reset($blocks);
+            $headingId = ($group['optional'] ?? false) ? ($firstBlock['data']['_tracking_id'] ?? null) : $rubricId;
+        @endphp
+        @continue($headingId === null)
         <div style="display: grid; gap: .625rem; min-width: 0;">
             @if (filled($group['label']))
-                <h4 style="font-weight: 600; line-height: 1.5;">{{ PrototypeRevisions::rubricLine($this, ['_tracking_id' => $rubricId], $group['label'], parentDeleted: $deleted, rubricAdded: true) }}</h4>
+                <h4 style="font-weight: 600; line-height: 1.5;">{{ PrototypeRevisions::rubricLine($this, ['_tracking_id' => $headingId], $group['label'], parentDeleted: $deleted, rubricAdded: true) }}</h4>
             @endif
             @foreach ($content[$group['key']] ?? [] as $block)
                 @php
                     $values = $block['data'] ?? [];
                     $oldBlock = $this->revisionReference[$values['_tracking_id'] ?? ''] ?? [];
+                    $blockDeleted = $deleted || PrototypeRevisions::deletedId($this, $values['_tracking_id'] ?? '');
                 @endphp
                 @if ($block['type'] === 'paragraph')
-                    <p style="white-space: pre-line;">{{ PrototypeRevisions::rubricLine($this, $values, $values['text'] ?? '', $oldBlock['text'] ?? null, $deleted, $rubricAdded) }}</p>
+                    <p style="white-space: pre-line;">{{ PrototypeRevisions::rubricLine($this, $values, $values['text'] ?? '', $oldBlock['text'] ?? null, $blockDeleted, $rubricAdded) }}</p>
                 @elseif ($group['item_format'] === 'alarms')
                     <ul style="display: grid; gap: .375rem; list-style: disc; padding-inline-start: 1.5rem;">
                         @foreach ($values['alarms'] ?? [] as $alarm)
                             @php
                                 $old = $this->revisionReference[$alarm['_tracking_id'] ?? ''] ?? null;
                             @endphp
-                            <li>{{ PrototypeRevisions::rubricLine($this, [...$alarm, '_badge_unit' => $values['unit'] ?? '%'], PrototypeRevisions::alarmText($alarm, $values['unit'] ?? '%'), $old === null ? null : PrototypeRevisions::alarmText($old, $oldBlock['unit'] ?? '%'), $deleted, $rubricAdded) }}</li>
+                            <li>{{ PrototypeRevisions::rubricLine($this, [...$alarm, '_badge_unit' => $values['unit'] ?? '%'], PrototypeRevisions::alarmText($alarm, $values['unit'] ?? '%'), $old === null ? null : PrototypeRevisions::alarmText($old, $oldBlock['unit'] ?? '%'), $blockDeleted, $rubricAdded) }}</li>
                         @endforeach
                     </ul>
                 @elseif ($block['type'] === 'nested_list')
-                    @include($nestedListView ?? 'filament.pages.partials.document-nested-list', ['items' => $values['items'] ?? [], 'level' => 1, 'tracking' => true, 'parentDeleted' => $deleted])
+                    @include($nestedListView ?? 'filament.pages.partials.document-nested-list', ['items' => $values['items'] ?? [], 'level' => 1, 'tracking' => true, 'parentDeleted' => $blockDeleted])
                 @else
                     @php
                         $numbered = $block['type'] === 'numbered_list';
@@ -46,7 +53,7 @@
                         @foreach ($values['items'] ?? [] as $item)
                             @php
                                 $old = $this->revisionReference[$item['_tracking_id'] ?? ''] ?? null;
-                                $itemDeleted = $deleted || isset($this->revisionDeleted[$item['_tracking_id'] ?? '']);
+                                $itemDeleted = $blockDeleted || isset($this->revisionDeleted[$item['_tracking_id'] ?? '']);
                                 if (! $itemDeleted) { $activeIndex++; }
                                 $position = ($originalPositions[$item['_tracking_id'] ?? ''] ?? 0) + 1;
                                 $text = $structured ? PrototypeRevisions::structuredText($item, $prefix, $itemDeleted ? $position : $activeIndex) : ($item['text'] ?? '');

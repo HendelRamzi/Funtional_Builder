@@ -87,7 +87,10 @@ class RubricForm
                                     ->options(['text' => __('Texte libre'), 'alarms' => __('Alarmas'), 'parameters' => __('Parámetros'), 'timers' => __('Timers')])
                                     ->default('text')->required()->live()
                                     ->visible(fn (Get $get): bool => $get('block_type') === 'bullet_list'),
+                                Toggle::make('optional')->label(__('Sous-titre optionnel'))->default(false)->live()
+                                    ->helperText(__('Le groupe est proposé dans la modale. Son contenu devient obligatoire dès qu’il est ajouté.')),
                                 Toggle::make('required')->label(__('Contenu obligatoire'))->default(true)->live()
+                                    ->hidden(fn (Get $get): bool => (bool) $get('optional'))
                                     ->helperText(__('Activé : la liste doit contenir au moins un élément. Désactivé : une liste vide et son sous-titre ne sont pas affichés.')),
                                 TextInput::make('max_depth')->label(__('Profondeur maximale'))->integer()
                                     ->minValue(1)->maxValue(BlockRegistry::MAX_LIST_DEPTH)->default(2)->required()->live(debounce: 400)

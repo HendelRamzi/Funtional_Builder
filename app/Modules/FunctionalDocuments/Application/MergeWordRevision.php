@@ -22,10 +22,13 @@ final class MergeWordRevision
 
     private array $sectionLabels = [];
 
-    public function withLabels(array $sections, array $rubrics): void
+    private array $optionalGroups = [];
+
+    public function withLabels(array $sections, array $rubrics, array $optionalGroups = []): void
     {
         $this->sectionLabels = $sections;
         $this->rubricLabels = $rubrics;
+        $this->optionalGroups = $optionalGroups;
     }
 
     public function plan(array $base, array $draft, array $word, array $deleted, bool $complete, array $matches = [], array $choices = [], array $deletionProtection = []): array
@@ -163,6 +166,7 @@ final class MergeWordRevision
 
         if ($kind === 'rubric') {
             $groups = $draft['data']['content'];
+            $optional = $this->optionalGroups[$draft['data']['_tracking_id']] ?? [];
             foreach ($word['data']['content'] as $group => $blocks) {
                 $block = reset($blocks);
                 if ($block === false) {
@@ -182,6 +186,15 @@ final class MergeWordRevision
                 if ($current['type'] !== $block['type']) {
                     throw ValidationException::withMessages(['import' => __('Le format Word de :group ne correspond pas à celui de la révision.', ['group' => $groupLabel])]);
                 }
+                $blockId = $current['data']['_tracking_id'];
+                if (isset($optional[$group], $this->deleted[$blockId])) {
+                    if (($before !== null && $this->equal($before, $block))
+                        || ! $this->record([...$path, $group], $groupLabel, 'added', null, $block, true, $choices)) {
+                        continue;
+                    }
+                    unset($this->deleted[$blockId]);
+                    $before = $current;
+                }
                 $groups[$group] = [$this->mergeNode('block', $before, $current, $block, [...$path, $group], $groupLabel, $section, $complete, $matches, $choices)];
             }
             if ($complete) {
@@ -190,13 +203,22 @@ final class MergeWordRevision
                     if ($current === null) {
                         continue;
                     }
+                    $groupLabel = $label.' · '.$this->groupLabel($word['data']['rubric_id'], $group);
+                    if (isset($optional[$group])) {
+                        $blockId = $current['data']['_tracking_id'];
+                        if (! isset($this->deleted[$blockId])
+                            && $this->record([...$path, $group], $groupLabel, 'deleted', $current, null, ! $this->equal($originalBlocks[0], $current), $choices)) {
+                            $this->deleted[$blockId] = true;
+                        }
+
+                        continue;
+                    }
                     $empty = $current;
                     foreach (['text', 'unit', 'items', 'alarms'] as $field) {
                         if (array_key_exists($field, $empty['data'])) {
                             $empty['data'][$field] = is_array($empty['data'][$field]) ? [] : null;
                         }
                     }
-                    $groupLabel = $label.' · '.$this->groupLabel($word['data']['rubric_id'], $group);
                     $groups[$group] = [$this->mergeNode('block', $originalBlocks[0], $current, $empty, [...$path, $group], $groupLabel, $section, true, $matches, $choices)];
                 }
             }

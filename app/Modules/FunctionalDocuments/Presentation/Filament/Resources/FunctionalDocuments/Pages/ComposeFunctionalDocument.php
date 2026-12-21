@@ -284,6 +284,9 @@ class ComposeFunctionalDocument extends Page
 
     private function allowIncomplete(Component $component): void
     {
+        if ($component->getMeta('optional_group')) {
+            return;
+        }
         if ($component instanceof Field) {
             $component->required(false);
         }
