@@ -607,5 +607,14 @@
     "Impossible d’enregistrer le document Word.": "Unable to save the Word document.",
     "Repère Word absent ou mal placé : :name.": "Word marker is missing or misplaced: :name.",
     "Le modèle Word contient des éléments externes ou actifs non pris en charge.": "The Word template contains unsupported external or active content.",
-    "Sélectionnez un document Word .docx valide.": "Select a valid .docx Word document."
+    "Sélectionnez un document Word .docx valide.": "Select a valid .docx Word document.",
+    "Nom affiché": "Display name",
+    "Nom du catalogue": "Catalogue name",
+    "Ce nom ne fait pas partie des alias disponibles pour cette rubrique.": "This name is not an available alias for this rubric.",
+    "Ce texte s’affiche après le délai quand une condition est renseignée.": "This text is displayed after the delay when a condition is specified.",
+    "Texte de la condition": "Condition text",
+    "Placez {condition} à l’endroit où la condition doit apparaître.": "Place {condition} where the condition should appear.",
+    "Le texte doit contenir le repère {condition}.": "The text must include the {condition} placeholder.",
+    "Avec condition": "With condition",
+    "Sans condition": "Without condition"
 }

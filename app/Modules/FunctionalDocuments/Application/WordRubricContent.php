@@ -2,11 +2,14 @@
 
 namespace App\Modules\FunctionalDocuments\Application;
 
+use App\Modules\ContentConfiguration\Application\AlarmDelayText;
 use Illuminate\Support\Str;
 
 /** Produit les blocs attendus par le formulaire à partir des groupes reconnus. */
 final class WordRubricContent
 {
+    public function __construct(private AlarmDelayText $timers) {}
+
     public function review(array $groups, array $lines, array $corrections): array
     {
         $matches = self::groupHeadings($groups);
@@ -124,6 +127,10 @@ final class WordRubricContent
             $text = $line['text'];
             $item = ['_tracking_id' => (string) Str::uuid()];
             if (in_array($group['item_format'], ['parameters', 'timers'], true)) {
+                if ($group['item_format'] === 'timers') {
+                    [$text, $delay, $condition] = $this->timers->splitSuffix($text);
+                    $item += array_filter(['delay' => $delay, 'condition' => $condition], fn (mixed $value): bool => $value !== null);
+                }
                 if (preg_match('/^(?:[PT]\d+\s*[-–—:]\s*)?(.+?)\s+[-–—:]\s+(.+)$/ui', $text, $parts)) {
                     $item += ['value' => $parts[1], 'description' => $parts[2]];
                 } else {
@@ -173,8 +180,8 @@ final class WordRubricContent
 
                 continue;
             }
-            $suffix = trim($parts[3], ' ,;');
-            $delay = preg_match('/\b(\d+(?:[.,]\d+)?)\s*(?:s|seg(?:undos?)?|secondes?)\b/ui', $suffix, $seconds)
+            [$suffix, $delay, $condition] = $this->timers->splitSuffix(trim($parts[3], ' ,;'));
+            $delay ??= preg_match('/\b(\d+(?:[.,]\d+)?)\s*(?:s|seg(?:undos?)?|secondes?)\b/ui', $suffix, $seconds)
                 ? (float) str_replace(',', '.', $seconds[1])
                 : null;
             $possibleUnit = trim(preg_split('/[,;]|\b(?:activad[ao]|despu[eé]s|retard|delai|delay)\b|\d/ui', $suffix)[0] ?? '');
@@ -193,6 +200,7 @@ final class WordRubricContent
                 '_tracking_id' => (string) Str::uuid(),
                 'code' => $code, 'value' => (float) str_replace(',', '.', $parts[2]),
                 'delay_enabled' => $delay !== null, 'delay' => $delay,
+                ...($condition === null ? [] : ['condition' => $condition]),
             ];
         }
 

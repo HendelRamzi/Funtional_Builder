@@ -97,7 +97,7 @@ final class PrototypeRevisions
             $component->schema($children);
         }
         if ($component instanceof Builder && $component->getMeta('optional_group')) {
-            self::collection($component)
+            self::collection($component, customAddAction: true)
                 ->addable(fn (Builder $builder): bool => ! self::deleted($builder) && empty($builder->getRawState()))
                 ->maxItems(1);
             foreach ($children as $block) {
@@ -397,12 +397,13 @@ final class PrototypeRevisions
     public static function alarmText(array $alarm, string $unit): string
     {
         return ($alarm['code'] ?? '').' – '.($alarm['value'] ?? '').' '.$unit
-            .app(AlarmDelayText::class)->suffix($alarm['delay'] ?? null);
+            .app(AlarmDelayText::class)->suffix($alarm['delay'] ?? null, $alarm['condition'] ?? null);
     }
 
     public static function structuredText(array $item, string $prefix, int $position): string
     {
-        return $prefix.str_pad((string) $position, 2, '0', STR_PAD_LEFT).' - '.($item['value'] ?? '').' - '.($item['description'] ?? '');
+        return $prefix.str_pad((string) $position, 2, '0', STR_PAD_LEFT).' - '.($item['value'] ?? '').' - '.($item['description'] ?? '')
+            .($prefix === 'T' ? app(AlarmDelayText::class)->suffix($item['delay'] ?? null, $item['condition'] ?? null) : '');
     }
 
     /** Retrouve aussi la suppression d'un parent hors de la modale courante. */

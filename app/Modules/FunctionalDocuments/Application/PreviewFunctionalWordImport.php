@@ -36,7 +36,7 @@ final class PreviewFunctionalWordImport
         $compiled = $rubrics->mapWithKeys(fn (Rubric $rubric): array => [$rubric->id => $rubric->compiledDefinition()->toArray()]);
         $positions = array_flip($compiled->keys()->all());
         $state = ['sections' => []];
-        $targets = $tags = [];
+        $targets = $tags = $observedAliases = [];
 
         foreach ($parsed as $code => $rows) {
             $warningOffset = count($warnings);
@@ -47,6 +47,12 @@ final class PreviewFunctionalWordImport
                 ->mapWithKeys(fn (Rubric $rubric): array => [$rubric->id => $compiled[$rubric->id]])->all();
             $equipments = [];
             foreach ($rows as $row) {
+                foreach ($row['rubrics'] as $rubric) {
+                    $hash = hash('sha256', WordRubricContent::label($rubric['title']));
+                    if (isset($aliases[$code][$hash])) {
+                        $observedAliases[$code][$hash] = $rubric['title'];
+                    }
+                }
                 $key = EquipmentTag::key($code, $row['tag'], $row['description']);
                 if ($key !== null) {
                     if (isset($tags[$key])) {
@@ -76,7 +82,7 @@ final class PreviewFunctionalWordImport
 
         $state['sections'] = array_values(DocumentSectionType::orderRows($state['sections'], 'type', $sections));
 
-        return compact('state', 'warnings', 'sources', 'targets', 'deletionProtection');
+        return compact('state', 'warnings', 'sources', 'targets', 'deletionProtection', 'observedAliases');
     }
 
     private function structure(array $lines, array $sections): array

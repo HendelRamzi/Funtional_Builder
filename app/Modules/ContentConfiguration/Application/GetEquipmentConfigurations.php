@@ -27,6 +27,18 @@ final class GetEquipmentConfigurations
         return DocumentSectionType::options();
     }
 
+    /** Conserve les formats des groupes enregistrés et ajoute les nouvelles clés du catalogue. */
+    public function withNewGroups(array $snapshot, ?array $current): array
+    {
+        if ($current !== null) {
+            $snapshot['groups'] = array_values(
+                array_column($snapshot['groups'], null, 'key') + array_column($current['groups'], null, 'key'),
+            );
+        }
+
+        return $snapshot;
+    }
+
     public function withNewRubrics(array $snapshot, ?array $current): array
     {
         if ($current === null || ($snapshot['section_code'] ?? $snapshot['family'] ?? null) !== $current['section_code']) {

@@ -607,5 +607,14 @@
     "Impossible d’enregistrer le document Word.": "No s’ha pogut desar el document de Word.",
     "Repère Word absent ou mal placé : :name.": "Marcador de Word absent o fora de lloc: :name.",
     "Le modèle Word contient des éléments externes ou actifs non pris en charge.": "La plantilla de Word conté elements externs o actius no compatibles.",
-    "Sélectionnez un document Word .docx valide.": "Selecciona un document de Word .docx vàlid."
+    "Sélectionnez un document Word .docx valide.": "Selecciona un document de Word .docx vàlid.",
+    "Nom affiché": "Nom visible",
+    "Nom du catalogue": "Nom del catàleg",
+    "Ce nom ne fait pas partie des alias disponibles pour cette rubrique.": "Aquest nom no és un àlies disponible per a aquesta rúbrica.",
+    "Ce texte s’affiche après le délai quand une condition est renseignée.": "Aquest text apareix després del retard quan s’indica una condició.",
+    "Texte de la condition": "Text de la condició",
+    "Placez {condition} à l’endroit où la condition doit apparaître.": "Posa {condition} on ha d’aparèixer la condició.",
+    "Le texte doit contenir le repère {condition}.": "El text ha de contenir el marcador {condition}.",
+    "Avec condition": "Amb condició",
+    "Sans condition": "Sense condició"
 }

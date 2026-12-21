@@ -18,8 +18,8 @@ final class WordExportContent
             foreach ($this->trackedRows($section['equipments'], $reference, $sectionChange) as [$equipment, $equipmentChange, $oldEquipment]) {
                 yield $this->paragraph('equipment', $this->equipmentText($equipment), $equipmentChange, $oldEquipment === null ? [] : $this->equipmentText($oldEquipment));
                 foreach ($this->trackedRows($equipment['rubrics'], $reference, $equipmentChange) as [$rubric, $rubricChange, $oldRubric]) {
-                    $label = $rubric['definition']['label'];
-                    yield $this->paragraph('rubric', ['rubric_name' => $label], $rubricChange, ['rubric_name' => $oldRubric['definition']['label'] ?? $label]);
+                    $label = $rubric['display_name'] ?? $rubric['definition']['label'];
+                    yield $this->paragraph('rubric', ['rubric_name' => $label], $rubricChange, ['rubric_name' => $oldRubric['display_name'] ?? $oldRubric['definition']['label'] ?? $label]);
 
                     $oldGroups = array_column($oldRubric['definition']['groups'] ?? [], 'label', 'key');
                     foreach ($rubric['definition']['groups'] as $group) {
@@ -89,7 +89,7 @@ final class WordExportContent
             return '';
         }
 
-        return trim($alarm['code'].' – '.$alarm['value'].' '.$unit).$this->alarmDelayText->suffix($alarm['delay'] ?? null);
+        return trim($alarm['code'].' – '.$alarm['value'].' '.$unit).$this->alarmDelayText->suffix($alarm['delay'] ?? null, $alarm['condition'] ?? null);
     }
 
     private function itemText(array $item, ?string $format): string
@@ -97,7 +97,7 @@ final class WordExportContent
         return match ($format) {
             'parameters', 'timers' => implode(' – ', array_filter([
                 $item['code'] ?? null, $item['value'] ?? null, $item['description'] ?? null,
-            ], filled(...))),
+            ], filled(...))).($format === 'timers' ? $this->alarmDelayText->suffix($item['delay'] ?? null, $item['condition'] ?? null) : ''),
             default => $item['text'] ?? '',
         };
     }

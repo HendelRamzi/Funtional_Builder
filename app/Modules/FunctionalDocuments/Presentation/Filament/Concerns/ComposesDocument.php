@@ -152,7 +152,7 @@ trait ComposesDocument
                     $this->equipmentIdentityField(TextInput::make('description')->label(__('Description'))->live(onBlur: true)),
                     // Le type est choisi à l'ajout et ne se modifie pas dans la carte.
                     Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($this->configurations))]),
-                    $this->rubrics(),
+                    $this->rubrics($sectionCode),
                 ])->columns(2)->defaultItems(0)->reorderable(false)
                     ->extraAttributes(['data-document-equipment-list' => $sectionCode, 'data-document-section-label' => $label])
                     // Métadonnées échappées pour une navigation indépendante des données Livewire.
@@ -365,24 +365,24 @@ trait ComposesDocument
     }
 
     /** La sélection et les schémas viennent du catalogue, jamais de constantes du document. */
-    private function rubrics(): Builder
+    private function rubrics(string $sectionCode): Builder
     {
         return PrototypeRevisions::collection(CatalogueRubricBuilder::make('rubrics')
             ->extraAttributes(['data-document-rubric-picker' => ''])
             ->cataloguePositions($this->rubricCataloguePositions(...))
-            ->hiddenLabel()->blocks(function (Get $get): array {
+            ->hiddenLabel()->blocks(function (Get $get) use ($sectionCode): array {
                 $configuration = $this->configurationForEquipment($get('_tracking_id') ?? '', $get('equipment_type_id'));
                 if (! $configuration) {
                     return [];
                 }
 
-                return array_map(function (array $definition): Block {
+                return array_map(function (array $definition) use ($sectionCode): Block {
                     $compiled = app(CompileRubricDefinition::class)->handle($definition);
 
                     return Block::make('rubric_'.$definition['id'])
-                        ->label(fn (?array $state): HtmlString => $this->rubricLabel($state, $definition['label']))
+                        ->label(fn (?array $state): HtmlString => $this->rubricLabel($state, $this->currentRubricLabel((int) $definition['id'], $definition['label'])))
                         ->maxItems(PrototypeRevisions::blockLimit(...))
-                        ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
+                        ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...$this->rubricAliasField((int) $definition['id'], $sectionCode), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
                         ->preview($this->rubricPreviewView());
                 }, $configuration['rubrics']);
             })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()
@@ -457,12 +457,23 @@ trait ComposesDocument
             })];
     }
 
+    protected function currentRubricLabel(int $id, string $label): string
+    {
+        return $label;
+    }
+
+    protected function rubricAliasField(int $id, string $section): array
+    {
+        return [];
+    }
+
     private function rubricLabel(?array $state, string $label): HtmlString
     {
         if ($state === null) {
             return new HtmlString(e($label));
         }
 
+        $label = $state['display_name'] ?? $label;
         $status = PrototypeRevisions::lineStatus($this, $state, $label,
             deleted: PrototypeRevisions::deletedId($this, $state['_tracking_id'] ?? ''));
 

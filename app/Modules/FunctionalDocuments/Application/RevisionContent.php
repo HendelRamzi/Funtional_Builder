@@ -32,7 +32,7 @@ final class RevisionContent
         return app(RevisionStore::class)->read($draft);
     }
 
-    /** Le schéma des éléments déjà enregistrés vient de leur snapshot, jamais du catalogue courant. */
+    /** Les groupes enregistrés gardent leur schéma ; le catalogue peut fournir de nouveaux groupes. */
     public function fromForm(DocumentRevision $draft, array $state, array $deleted, User $user, bool $complete = false, array $copies = [], ?RevisionValidationReport $report = null): DocumentContent
     {
         $this->validation = $report ?? new RevisionValidationReport;
@@ -150,6 +150,10 @@ final class RevisionContent
                 $snapshotRubrics = array_column($type['rubrics'], null, 'id');
                 $availableType = $configurations->withNewRubrics($type, $catalogue[$source] ?? null);
                 $allowed = array_column($availableType['rubrics'], null, 'id');
+                $currentType = $catalogue[$source] ?? null;
+                $currentRubrics = ($currentType['section_code'] ?? null) === $code
+                    ? array_column($currentType['rubrics'], null, 'id')
+                    : [];
                 foreach ($item['rubrics'] ?? [] as $rubricKey => $rubric) {
                     $values = $rubric['data'] ?? [];
                     $this->validation->context = $equipmentContext;
@@ -167,8 +171,16 @@ final class RevisionContent
                         $this->ensure(! isset($origins[$sourceRubric]), __('Une seule occurrence active de la rubrique est autorisée.'));
                         $origins[$sourceRubric] = true;
                     }
+                    if (! $rubricStatus['deleted_at']) {
+                        $definition = $configurations->withNewGroups($definition, $currentRubrics[$sourceRubric] ?? null);
+                    }
+                    $displayName = $values['display_name'] ?? null;
+                    if ($displayName !== null && $displayName !== ($old[$rubricId]['display_name'] ?? $copiedRubric['display_name'] ?? null)) {
+                        $this->ensure(is_string($displayName) && isset(app(WordImportRubricAliases::class)->labels($user->id, (int) $sourceRubric, $code)[$displayName]), __('Ce nom ne fait pas partie des alias disponibles pour cette rubrique.'));
+                    }
                     $content = $this->groups($values['content'] ?? [], $definition, $deleted, $old, $user, $seen, $complete && ! $rubricStatus['deleted_at'], (bool) $rubricStatus['deleted_at']);
-                    $rubrics[] = ['id' => $rubricId, 'source_key' => $sourceRubric, 'definition' => $definition, 'content' => $content, ...$rubricStatus];
+                    $rubrics[] = ['id' => $rubricId, 'source_key' => $sourceRubric, 'definition' => $definition, 'content' => $content,
+                        ...($displayName === null ? [] : ['display_name' => $displayName]), ...$rubricStatus];
                 }
                 $rubrics = $this->orderRubrics($rubrics, $rubricPositions);
                 $type['rubrics'] = array_values($snapshotRubrics + array_intersect_key($allowed, $origins));
@@ -271,7 +283,6 @@ final class RevisionContent
                         $active = ! $blockDeleted && ! $status['deleted_at'];
                         $code = $alarm['code'] ?? null;
                         $value = $alarm['value'] ?? null;
-                        $delay = ($alarm['delay_enabled'] ?? filled($alarm['delay'] ?? null)) ? ($alarm['delay'] ?? null) : null;
                         $validCode = in_array($code, ['AH', 'AL', 'WH', 'WL'], true);
                         $this->validation->check(! $active || ($code === null ? ! $validateBlock : $validCode), 'Choisissez un type d’alarme valide.', 'code', __('Type'), $alarmId);
                         if ($active && $validCode) {
@@ -280,9 +291,8 @@ final class RevisionContent
                         }
                         $this->validation->check(! $active || (blank($value) ? ! $validateBlock : is_numeric($value)),
                             'La valeur d’alarme doit être numérique.', 'value', __('Valeur'), $alarmId);
-                        $this->validation->check(! $active || blank($delay) || (is_numeric($delay) && $delay >= 1),
-                            'Le retard doit être supérieur ou égal à 1 s.', 'delay', __('Durée du retard'), $alarmId);
-                        $alarms[] = ['id' => $alarmId, 'code' => $code, 'value' => is_numeric($value) ? $value + 0 : null, 'delay' => is_numeric($delay) ? $delay + 0 : null, ...$status];
+                        $alarms[] = ['id' => $alarmId, 'code' => $code, 'value' => is_numeric($value) ? $value + 0 : null,
+                            ...$this->timing($alarm, $alarmId, $active), ...$status];
                     }
                     $this->validation->check(! $validateBlock || ! $required || $codes !== [],
                         'Ajoutez au moins une alarme active à la liste obligatoire.', label: $group['label'] ?? __('Alarmes'));
@@ -315,6 +325,9 @@ final class RevisionContent
                 $value = ['code' => ! $active && isset($old[$id]['code']) ? $old[$id]['code'] : ($group['item_format'] === 'parameters' ? 'P' : 'T').str_pad((string) $position, 2, '0', STR_PAD_LEFT),
                     'value' => $this->text($item['value'] ?? null, $group['max_text_length'], $required, 'value', __('Valeur'), $id),
                     'description' => $this->text($item['description'] ?? null, $group['max_text_length'], $required, 'description', __('Description'), $id)];
+                if ($group['item_format'] === 'timers') {
+                    $value += array_filter($this->timing($item, $id, $active), fn (mixed $value): bool => $value !== null);
+                }
             } else {
                 $value = ['text' => $this->text($item['text'] ?? null, $group['max_text_length'], $required, 'text', __('Texte'), $id)];
                 if ($nested) {
@@ -332,6 +345,17 @@ final class RevisionContent
         }
 
         return $result;
+    }
+
+    private function timing(array $row, string $id, bool $active): array
+    {
+        $delay = ($row['delay_enabled'] ?? true) ? ($row['delay'] ?? null) : null;
+        $condition = ($row['condition_enabled'] ?? true) ? ($row['condition'] ?? null) : null;
+        $this->validation->check(! $active || blank($delay) || (is_numeric($delay) && $delay >= 1),
+            'Le retard doit être supérieur ou égal à 1 s.', 'delay', __('Durée du retard'), $id);
+        $condition = $this->text($condition, 255, $active && ($row['condition_enabled'] ?? false), 'condition', __('Condition'), $id);
+
+        return ['delay' => is_numeric($delay) ? $delay + 0 : null, ...(filled($condition) ? ['condition' => trim($condition)] : [])];
     }
 
     private function text(mixed $value, int $limit, bool $required, string $field, string $label, string $row): ?string
@@ -382,6 +406,7 @@ final class RevisionContent
                 foreach ($rows as $rubric) {
                     $rubrics[$rubric['id']] = ['type' => 'rubric_'.$rubric['source_key'], 'data' => [
                         '_tracking_id' => $rubric['id'], 'rubric_id' => $rubric['source_key'], 'content' => $this->interfaceValues($rubric['content']),
+                        ...(! isset($rubric['display_name']) ? [] : ['display_name' => $rubric['display_name']]),
                     ]];
                 }
                 $equipments[$equipment['id']] = ['_tracking_id' => $equipment['id'], 'equipment_type_id' => $equipment['source_key'], 'tag' => $equipment['tag'], 'description' => $equipment['description'], 'rubrics' => $rubrics];

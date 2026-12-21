@@ -181,7 +181,7 @@ class FunctionalSectionSettingsTest extends TestCase
         $this->assertSame('XV-101', $section['equipments'][0]['tag']);
     }
 
-    public function test_custom_section_keeps_its_equipment_and_published_label_after_catalogue_changes(): void
+    public function test_custom_section_keeps_its_equipment_and_displays_the_latest_label_in_old_revisions(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $admin = User::factory()->superAdmin()->create();
@@ -221,9 +221,13 @@ class FunctionalSectionSettingsTest extends TestCase
             ->call('saveDocument')->assertHasNoErrors();
         $this->assertSame('Servicios', $content->read($draft->fresh())->sections[0]['label']);
 
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id, 'revision' => $revision->id])
+            ->assertSee('Servicios')->assertDontSee('Utilidades')->assertSee('Pompe-01');
+        $this->assertSame('Utilidades', $content->read($revision->fresh())->sections[0]['label']);
+
         $section->delete();
         Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id, 'revision' => $revision->id])
-            ->assertSee('Utilidades')->assertDontSee('Servicios')->assertSee('Pompe-01');
+            ->assertSee('Servicios')->assertSee('Pompe-01');
         $draftPage = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id])
             ->assertSee('Servicios')->assertSee('Capteur-01')
             ->assertFormFieldExists('sections', fn (Builder $builder): bool => ! collect($builder->getBlockPickerBlocks())

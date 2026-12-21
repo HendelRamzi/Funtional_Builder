@@ -395,9 +395,10 @@ trait ReviewsWordImport
             if (strlen(json_encode($lines, JSON_THROW_ON_ERROR)) > 512 * 1024) {
                 throw new UnexpectedValueException('Le texte Word est trop volumineux pour cet aperçu.');
             }
-            $this->applyWordImportReview($import->review(
-                $lines, aliases: app(WordImportRubricAliases::class)->forTemplate(auth()->id(), $this->wordImportTemplate),
-            ));
+            $rules = app(WordImportRubricAliases::class);
+            $result = $import->review($lines, aliases: $rules->forTemplate(auth()->id(), $this->wordImportTemplate));
+            $this->applyWordImportReview($result);
+            $rules->restoreTitles(auth()->id(), $this->wordImportTemplate, $result['observedAliases']);
             $this->wordImportLines = $lines;
             $this->wordImportTitle = Str::limit(pathinfo($upload->getClientOriginalName(), PATHINFO_FILENAME), 255, '');
             $this->wordImportKey = (string) Str::uuid();

@@ -63,7 +63,7 @@ final class RevisionReview
                         $title = $context.' / '.$tag;
                         $location += ['equipment' => $tag, 'equipmentId' => $node['id'], 'equipmentContext' => $title];
                     } elseif (isset($node['definition'])) {
-                        $text = $node['definition']['label'];
+                        $text = $node['display_name'] ?? $node['definition']['label'];
                         $title = $context.' / '.$text;
                     } elseif (array_key_exists('text', $node)) {
                         $text = $node['text'] ?? '';
@@ -71,9 +71,12 @@ final class RevisionReview
                         $text = $node['code'].' – '.($node['value'] ?? '');
                         if ($format === 'alarms') {
                             $text .= filled($unit) ? ' '.$unit : '';
-                            $text .= app(AlarmDelayText::class)->suffix($node['delay'] ?? null);
+                            $text .= app(AlarmDelayText::class)->suffix($node['delay'] ?? null, $node['condition'] ?? null);
                         } else {
                             $text .= ' - '.($node['description'] ?? '');
+                            if ($format === 'timers') {
+                                $text .= app(AlarmDelayText::class)->suffix($node['delay'] ?? null, $node['condition'] ?? null);
+                            }
                         }
                     }
                     if ($text !== null) {

@@ -16,6 +16,8 @@ use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
+use App\Modules\FunctionalDocuments\Application\WordExportContent;
+use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use Filament\Actions\Testing\TestAction;
@@ -199,6 +201,71 @@ class OptionalRubricContentTest extends TestCase
         $restored = app(RevisionContent::class)->read($draft->fresh())->sections[0]['equipments'][0]['rubrics'][0]['content']['paro'][0]['data'];
         $this->assertNull($restored['deleted_at'] ?? null);
         $this->assertSame($removed['id'], $restored['id']);
+    }
+
+    public function test_existing_draft_picks_up_a_new_optional_group_and_only_accepts_a_saved_alias(): void
+    {
+        [$revision, $actor, $state] = $this->documentExample(false);
+        app(SaveRevision::class)->handle($revision, $actor, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($page->get('data.sections'));
+
+        $catalogue = Rubric::firstOrFail();
+        $definition = $catalogue->definition;
+        $definition['groups'][] = ['key' => 'externo', 'label' => 'Externo', 'allowed_blocks' => ['nested_list'], 'optional' => true];
+        $catalogue->update(['label' => 'Setpoint courant', 'definition' => $definition]);
+        app(WordImportRubricAliases::class)->remember($actor->id, 'so4', 'motor', 'Setpoint externo', $catalogue->id);
+
+        $page->mountAction($edit, arguments: ['item' => $rubric])
+            ->callAction(TestAction::make('add')->schemaComponent('content.externo', 'mountedActionSchema0'), arguments: ['block' => 'nested_list'])
+            ->assertHasNoErrors();
+        $block = array_key_first($page->get('mountedActions.0.data.content.externo'));
+        $row = array_key_first($page->get("mountedActions.0.data.content.externo.$block.data.items"));
+        $page->set("mountedActions.0.data.content.externo.$block.data.items.$row.text", 'Demande externe')
+            ->set('mountedActions.0.data.display_name', 'Nom libre interdit')
+            ->call('callMountedAction')->assertHasActionErrors(['display_name'])
+            ->set('mountedActions.0.data.display_name', 'Setpoint externo')
+            ->call('callMountedAction')->assertHasNoErrors()
+            ->call('saveDocument')->assertHasNoErrors();
+        $saved = app(RevisionContent::class)->read($revision->fresh())->sections[0]['equipments'][0]['rubrics'][0];
+        $this->assertSame('Setpoint externo', $saved['display_name']);
+        $this->assertSame('Demande externe', $saved['content']['externo'][0]['data']['items'][0]['text']);
+        $this->assertSame('Moteur prêt', $saved['content']['marcha'][0]['data']['items'][0]['text']);
+
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id])
+            ->assertSee('Setpoint externo')->assertSee('Demande externe');
+    }
+
+    public function test_timer_modal_persists_and_clears_conditionado(): void
+    {
+        [$revision, $actor, $state] = $this->documentExample(false);
+        $catalogue = Rubric::firstOrFail();
+        $catalogue->update(['definition' => ['groups' => [[
+            'key' => 'temporizadores', 'label' => 'Temporizadores', 'allowed_blocks' => ['bullet_list'], 'item_format' => 'timers',
+        ]]]]);
+        $state['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content'] = [
+            'temporizadores' => [['type' => 'bullet_list', 'data' => [
+                '_tracking_id' => (string) Str::uuid(), 'items' => [[
+                    '_tracking_id' => (string) Str::uuid(), 'value' => '10 s', 'description' => 'Arranque', 'delay' => 5, 'condition' => 'Motor listo',
+                ]],
+            ]]],
+        ];
+        app(SaveRevision::class)->handle($revision, $actor, 0, $state, []);
+        $reader = app(RevisionContent::class);
+        $rendered = iterator_to_array(app(WordExportContent::class)->paragraphs($reader->read($revision->fresh())));
+        $this->assertStringContainsString('activada despues de 5 s. Condicionado por Motor listo.', json_encode($rendered));
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($page->get('data.sections'));
+        $page->mountAction($edit, arguments: ['item' => $rubric]);
+        $block = array_key_first($page->get('mountedActions.0.data.content.temporizadores'));
+        $row = array_key_first($page->get("mountedActions.0.data.content.temporizadores.$block.data.items"));
+        $path = "mountedActions.0.data.content.temporizadores.$block.data.items.$row";
+        $page->assertSet($path.'.condition_enabled', 1)->set($path.'.condition_enabled', 0)
+            ->call('callMountedAction')->assertHasNoErrors()->call('saveDocument')->assertHasNoErrors();
+
+        $item = $reader->read($revision->fresh())->sections[0]['equipments'][0]['rubrics'][0]['content']['temporizadores'][0]['data']['items'][0];
+        $this->assertArrayNotHasKey('condition', $item);
+        $this->assertSame(5, $item['delay']);
     }
 
     public function test_an_optional_paragraph_requires_text_only_after_it_is_added(): void

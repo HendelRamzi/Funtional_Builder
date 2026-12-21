@@ -27,7 +27,7 @@ class Temporizadores extends Page
 
     public function mount(AlarmDelayText $setting): void
     {
-        $this->form->fill(['delayTemplate' => $setting->template()]);
+        $this->form->fill(['delayTemplate' => $setting->template(), 'conditionTemplate' => $setting->conditionTemplate()]);
     }
 
     #[Unexposed]
@@ -51,6 +51,15 @@ class Temporizadores extends Page
                         ->rule('regex:/'.preg_quote(AlarmDelayText::TOKEN, '/').'/')
                         ->validationMessages(['regex' => __('Le texte doit contenir le repère {delay}.')]),
                 ]),
+            Section::make('Conditionado')
+                ->description(__('Ce texte s’affiche après le délai quand une condition est renseignée.'))
+                ->schema([
+                    TextInput::make('conditionTemplate')->label(__('Texte de la condition'))
+                        ->helperText(__('Placez {condition} à l’endroit où la condition doit apparaître.'))
+                        ->required()->trim()->maxLength(255)
+                        ->rule('regex:/'.preg_quote(AlarmDelayText::CONDITION_TOKEN, '/').'/')
+                        ->validationMessages(['regex' => __('Le texte doit contenir le repère {condition}.')]),
+                ]),
         ]);
     }
 
@@ -59,7 +68,9 @@ class Temporizadores extends Page
     {
         abort_unless(static::canAccess(), 403);
 
-        $setting->save($this->form->getState()['delayTemplate']);
+        $data = $this->form->getState();
+        $setting->save($data['delayTemplate']);
+        $setting->saveCondition($data['conditionTemplate']);
 
         Notification::make()->title(__('Texte du délai enregistré'))->success()->send();
     }

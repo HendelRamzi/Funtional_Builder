@@ -46,6 +46,22 @@ class AlarmDelaySettingsTest extends TestCase
         $this->assertSame('AH – 5 bar, déclenchement dans 30 secondes.', $changes[0]['after']);
     }
 
+    public function test_condition_template_is_validated_and_renders_after_the_delay(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->engineer()->create());
+        Livewire::test(Temporizadores::class)->set('data.conditionTemplate', 'Condition sans variable')
+            ->call('save')->assertHasErrors(['data.conditionTemplate' => 'regex'])
+            ->set('data.delayTemplate', 'Activé après {delay} s.')
+            ->set('data.conditionTemplate', 'Conditionné par {condition}.')
+            ->call('save')->assertHasNoErrors();
+
+        $setting = app(AlarmDelayText::class);
+        $suffix = $setting->suffix(5, 'Pompe en marche');
+        $this->assertSame(', Activé après 5 s. Conditionné par Pompe en marche.', $suffix);
+        $this->assertSame(['Alarme', 5.0, 'Pompe en marche'], $setting->splitSuffix('Alarme'.$suffix));
+    }
+
     public function test_the_delay_template_must_include_the_duration_placeholder(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));

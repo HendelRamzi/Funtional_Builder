@@ -27,7 +27,7 @@ final class SaveRevision
             $tree = $this->content->fromForm($revision, $state, $deleted, $user, copies: $copies, report: $report)->toArray();
             foreach ($this->content->index($tree) as $id => $node) {
                 if (($node['deleted_at'] ?? null) && ($old[$id]['deleted_at'] ?? null)) {
-                    foreach (['text', 'value', 'description', 'show_bullet', 'delay', 'tag', 'code', 'unit'] as $field) {
+                    foreach (['text', 'value', 'description', 'show_bullet', 'delay', 'condition', 'display_name', 'tag', 'code', 'unit'] as $field) {
                         if (($node[$field] ?? null) !== ($old[$id][$field] ?? null)) {
                             throw ValidationException::withMessages(['document' => __('Restaurez cet élément avant de le modifier.')]);
                         }

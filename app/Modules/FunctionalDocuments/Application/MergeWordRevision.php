@@ -240,7 +240,7 @@ final class MergeWordRevision
 
         $draft = $this->mergeFields($base, $draft, $word, [
             'text' => 'Texte', 'code' => 'Code', 'value' => 'Valeur', 'description' => 'Description',
-            'delay' => 'Délai', 'show_bullet' => 'Puce',
+            'delay' => 'Délai', 'condition' => 'Condition', 'show_bullet' => 'Puce',
         ], $path, $label, $choices, $complete);
         if (isset($word['children']) || ($complete && isset($base['children']))) {
             $draft['children'] = $this->mergeRows('item', $base['children'] ?? [], $draft['children'] ?? [], $word['children'] ?? [], $path, $section, $complete, $matches, $choices);

@@ -59,6 +59,10 @@ final class RubricFormGenerator
                 })
                 ->addable(fn (Builder $component): bool => $optional && empty($component->getRawState()))
                 ->addActionLabel(__('Ajouter « :group »', ['group' => $label]))
+                ->addAction(fn (Action $action): Action => $action->authorize(
+                    fn (Builder $component, array $arguments): bool => $component->isAddable()
+                        && ($arguments['block'] ?? null) === $group['allowed_blocks'][0],
+                ))
                 ->deletable($optional)->reorderable(false)->maxItems(1)
                 ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
                 ->minItems($group['required'] ? 1 : 0)
@@ -122,6 +126,7 @@ final class RubricFormGenerator
         return Repeater::make('items')->label(__('Éléments'))->meta('code_prefix', $prefix)->schema([
             TextInput::make('value')->label(__('Valeur'))->required()->maxLength($textLimit),
             Textarea::make('description')->label(__('Description'))->required()->maxLength($textLimit),
+            ...($prefix === 'T' ? [$this->delayFields(), $this->conditionFields()] : []),
         ])->minItems($required ? 1 : 0)->defaultItems($required ? 1 : 0)->reorderableWithButtons()
             ->mutateDehydratedStateUsing(function (array $state) use ($prefix): array {
                 $items = array_values($state);
@@ -181,28 +186,55 @@ final class RubricFormGenerator
             Select::make('code')->label(__('Type'))->options(['AH' => 'AH', 'AL' => 'AL', 'WH' => 'WH', 'WL' => 'WL'])
                 ->required()->when(! $retainedItems, fn (Select $field): Select => $field->disableOptionsWhenSelectedInSiblingRepeaterItems()),
             TextInput::make('value')->label(__('Valeur'))->numeric()->suffix(fn (Get $get): string => $get('../../unit') ?? '%')->required(),
-            Group::make([
-                // Le choix est un état d'interface, déduit de la valeur existante.
-                Radio::make('delay_enabled')->label(__('Retard d’activation'))
-                    ->boolean(__('Avec retard d’activation'), __('Sans retard'))
-                    ->options([0 => __('Sans retard'), 1 => __('Avec retard d’activation')])
-                    ->descriptions([
-                        0 => 'L’alarme s’active immédiatement.',
-                        1 => 'L’alarme s’active après la durée indiquée ci-dessous.',
-                    ])->columns(1)->live()->dehydrated(false)
-                    ->afterStateHydrated(fn (Radio $component, Get $get) => $component->state(filled($get('delay'))))
-                    ->afterStateUpdated(function (bool $state, Set $set): void {
-                        if (! $state) {
-                            $set('delay', null);
-                        }
-                    }),
-                TextInput::make('delay')->label(__('Durée du retard'))->numeric()->minValue(1)->suffix('s')
-                    ->visible(fn (Get $get): bool => (bool) $get('delay_enabled'))
-                    ->required(fn (Get $get): bool => (bool) $get('delay_enabled'))
-                    ->dehydratedWhenHidden()
-                    ->dehydrateStateUsing(fn (mixed $state, Get $get): mixed => $get('delay_enabled') ? $state : null),
-            ])->columnSpanFull(),
+            $this->delayFields(),
+            $this->conditionFields(),
         ])->columns(2)->defaultItems(0)->maxItems(4)->addActionLabel(__('Ajouter une alarme'));
+    }
+
+    private function delayFields(): Group
+    {
+        return Group::make([
+            Radio::make('delay_enabled')->label(__('Retard d’activation'))
+                ->boolean(__('Avec retard d’activation'), __('Sans retard'))
+                ->options([0 => __('Sans retard'), 1 => __('Avec retard d’activation')])
+                ->descriptions([
+                    0 => 'L’alarme s’active immédiatement.',
+                    1 => 'L’alarme s’active après la durée indiquée ci-dessous.',
+                ])->columns(1)->live()->dehydrated(false)
+                ->afterStateHydrated(fn (Radio $component, Get $get) => $component->state(filled($get('delay'))))
+                ->afterStateUpdated(function (bool $state, Set $set): void {
+                    if (! $state) {
+                        $set('delay', null);
+                    }
+                }),
+            TextInput::make('delay')->label(__('Durée du retard'))->numeric()->minValue(1)->suffix('s')
+                ->meta('conditionally_required', true)
+                ->visible(fn (Get $get): bool => (bool) $get('delay_enabled'))
+                ->required(fn (Get $get): bool => (bool) $get('delay_enabled'))
+                ->dehydratedWhenHidden()
+                ->dehydrateStateUsing(fn (mixed $state, Get $get): mixed => $get('delay_enabled') ? $state : null),
+        ])->columnSpanFull();
+    }
+
+    private function conditionFields(): Group
+    {
+        return Group::make([
+            Radio::make('condition_enabled')->label(__('Conditionado'))
+                ->boolean(__('Avec condition'), __('Sans condition'))
+                ->columns(1)->live()->dehydrated(false)
+                ->afterStateHydrated(fn (Radio $component, Get $get) => $component->state(filled($get('condition'))))
+                ->afterStateUpdated(function (bool $state, Set $set): void {
+                    if (! $state) {
+                        $set('condition', null);
+                    }
+                }),
+            TextInput::make('condition')->label(__('Condition'))->trim()->maxLength(255)
+                ->meta('conditionally_required', true)
+                ->visible(fn (Get $get): bool => (bool) $get('condition_enabled'))
+                ->required(fn (Get $get): bool => (bool) $get('condition_enabled'))
+                ->dehydratedWhenHidden()
+                ->dehydrateStateUsing(fn (mixed $state, Get $get): mixed => $get('condition_enabled') ? $state : null),
+        ])->columnSpanFull();
     }
 
     /** Contrôle aussi les sous-listes injectées au-delà des champs rendus. */

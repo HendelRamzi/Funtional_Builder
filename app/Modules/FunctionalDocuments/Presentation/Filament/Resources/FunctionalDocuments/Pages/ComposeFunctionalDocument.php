@@ -5,6 +5,7 @@ namespace App\Modules\FunctionalDocuments\Presentation\Filament\Resources\Functi
 use App\Filament\Support\PrototypeRevisions;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Application\DocumentComments;
 use App\Modules\FunctionalDocuments\Application\ExportRevisionToWord;
 use App\Modules\FunctionalDocuments\Application\RevisionBadgeActivity;
@@ -13,6 +14,7 @@ use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
+use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Concerns\ComposesDocument;
@@ -28,6 +30,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Attributes\Unexposed;
@@ -85,6 +88,12 @@ class ComposeFunctionalDocument extends Page
     #[Locked]
     public array $catalogueTypeIds = [];
 
+    #[Locked]
+    public array $rubricLabels = [];
+
+    #[Locked]
+    public array $savedRubricNames = [];
+
     /** @var array<string, string> */
     #[Locked]
     public array $activeSections = [];
@@ -120,7 +129,8 @@ class ComposeFunctionalDocument extends Page
     public function mountAction(string $name, array $arguments = [], array $context = []): mixed
     {
         $component = $context['schemaComponent'] ?? '';
-        if ($name === 'add' && is_string($component) && Str::endsWith($component, ['.equipments', '.rubrics'])) {
+        if (is_string($component) && (($name === 'add' && Str::endsWith($component, ['.equipments', '.rubrics']))
+            || ($name === 'edit' && Str::endsWith($component, '.rubrics')))) {
             Gate::authorize('update', $this->draft());
             $this->refreshEquipmentCatalogue();
         }
@@ -135,7 +145,16 @@ class ComposeFunctionalDocument extends Page
 
     private function refreshEquipmentCatalogue(): void
     {
-        $this->configurations = app(GetEquipmentConfigurations::class)->all();
+        $configurations = app(GetEquipmentConfigurations::class);
+        $this->configurations = $configurations->all();
+        $this->rubricLabels = Rubric::query()->pluck('label', 'id')->all();
+        if ($this->canEdit) {
+            $definitions = collect($this->configurations)->pluck('rubrics')->collapse()->keyBy('id');
+            foreach ($this->frozenRubrics as &$rubric) {
+                $rubric = $configurations->withNewGroups($rubric, $definitions[$rubric['id']] ?? null);
+            }
+            unset($rubric);
+        }
         $this->catalogueTypeIds = array_keys($this->configurations);
         foreach ($this->frozenTypes as $type) {
             $this->configurations[$type['id']] ??= $type;
@@ -152,19 +171,24 @@ class ComposeFunctionalDocument extends Page
         $this->savedVersion = $draft->save_version;
         $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         $this->activeSections = DocumentSectionType::options();
-        $this->sectionLabels = $this->activeSections;
+        $this->sectionLabels = $this->activeSections + DocumentSectionType::withTrashed()->pluck('label', 'code')->all();
         $this->savedTargets = array_fill_keys(array_keys($content->index($tree)), true);
         $this->equipmentCopies = [];
         $this->frozenTypes = [];
         $this->frozenRubrics = [];
+        $this->savedRubricNames = [];
         foreach ($tree['sections'] as $section) {
-            if ($draft->status !== 'draft' || ! isset($this->sectionLabels[$section['family']])) {
-                $this->sectionLabels[$section['family']] = $section['label'];
-            }
+            $this->sectionLabels[$section['family']] ??= $section['label'];
             foreach ($section['equipments'] as $equipment) {
                 $this->frozenTypes[$equipment['id']] = $equipment['type'];
                 foreach ($equipment['rubrics'] as $rubric) {
                     $this->frozenRubrics[$rubric['id']] = $rubric['definition'];
+                    if (isset($rubric['display_name'])) {
+                        $this->savedRubricNames[$rubric['id']] = $rubric['display_name'];
+                    }
+                    $rubrics = array_column($this->frozenTypes[$equipment['id']]['rubrics'], null, 'id');
+                    $rubrics[$rubric['definition']['id']] = $rubric['definition'];
+                    $this->frozenTypes[$equipment['id']]['rubrics'] = array_values($rubrics);
                 }
             }
         }
@@ -248,7 +272,40 @@ class ComposeFunctionalDocument extends Page
         $current = $this->configurations[$source] ?? null;
         $snapshot = $this->frozenTypes[$id] ?? null;
 
-        return $snapshot === null ? $current : app(GetEquipmentConfigurations::class)->withNewRubrics($snapshot, $current);
+        if ($snapshot === null) {
+            return $current;
+        }
+
+        $configurations = app(GetEquipmentConfigurations::class);
+        $type = $configurations->withNewRubrics($snapshot, $current);
+        if ($this->canEdit && $current !== null && ($snapshot['section_code'] ?? $snapshot['family'] ?? null) === $current['section_code']) {
+            $definitions = array_column($current['rubrics'], null, 'id');
+            $type['rubrics'] = array_map(fn (array $rubric): array => $configurations->withNewGroups(
+                $rubric, $definitions[$rubric['id']] ?? null,
+            ), $type['rubrics']);
+        }
+
+        return $type;
+    }
+
+    protected function currentRubricLabel(int $id, string $label): string
+    {
+        return $this->rubricLabels[$id] ?? $label;
+    }
+
+    protected function rubricAliasField(int $id, string $section): array
+    {
+        return [Select::make('display_name')->label(__('Nom affiché'))
+            ->placeholder(__('Nom du catalogue'))->searchable()
+            ->options(function (Get $get) use ($id, $section): array {
+                $labels = app(WordImportRubricAliases::class)->labels(auth()->id(), $id, $section);
+                $current = $this->savedRubricNames[$get('_tracking_id') ?? ''] ?? null;
+                if (filled($current) && is_string($current)) {
+                    $labels[$current] ??= $current;
+                }
+
+                return $labels;
+            })->in(fn (Select $component): array => array_keys($component->getOptions()))];
     }
 
     public function rubricDefinition(int $id, ?string $trackingId = null): array
@@ -271,6 +328,9 @@ class ComposeFunctionalDocument extends Page
             if (isset($this->frozenRubrics[$source])) {
                 $this->frozenRubrics[$new] = $this->frozenRubrics[$source];
             }
+            if (isset($this->savedRubricNames[$source])) {
+                $this->savedRubricNames[$new] = $this->savedRubricNames[$source];
+            }
         }
     }
 
@@ -287,7 +347,7 @@ class ComposeFunctionalDocument extends Page
         if ($component->getMeta('optional_group')) {
             return;
         }
-        if ($component instanceof Field) {
+        if ($component instanceof Field && ! $component->getMeta('conditionally_required')) {
             $component->required(false);
         }
         if ($component instanceof Builder || $component instanceof Repeater) {
@@ -354,7 +414,11 @@ class ComposeFunctionalDocument extends Page
         $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         if ($this->canEdit) {
             $this->refreshEquipmentCatalogue();
+        } else {
+            $this->rubricLabels = Rubric::query()->pluck('label', 'id')->all();
         }
+        $this->activeSections = DocumentSectionType::options();
+        $this->sectionLabels = $this->activeSections + DocumentSectionType::withTrashed()->pluck('label', 'code')->all() + $this->sectionLabels;
         $this->refreshComments();
     }
 
@@ -527,7 +591,7 @@ class ComposeFunctionalDocument extends Page
             }
             $this->commentThreads[$thread->id] = [
                 'equipment' => $equipment, 'rubric' => $rubric,
-                'title' => ($state['tag'] ?? __('Équipement')).($rubric ? ' · '.($this->frozenRubrics[$thread->element_id]['label'] ?? __('Rubrique')) : ''),
+                'title' => ($state['tag'] ?? __('Équipement')).($rubric ? ' · '.($this->savedRubricNames[$thread->element_id] ?? $this->currentRubricLabel((int) ($this->frozenRubrics[$thread->element_id]['id'] ?? 0), $this->frozenRubrics[$thread->element_id]['label'] ?? __('Rubrique'))) : ''),
                 'resolved' => $thread->resolved_at !== null, 'resolved_by' => $resolverNames[$thread->resolved_by] ?? null, 'messages' => $messages,
             ];
         }
