@@ -3,6 +3,7 @@
 namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Models\User;
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
@@ -79,6 +80,7 @@ final class ImportWordRevision
         $rubrics = Rubric::query()->get(['id', 'label', 'definition'])->mapWithKeys(fn (Rubric $rubric): array => [
             $rubric->id => ['label' => $rubric->label, 'groups' => array_column($rubric->definition['groups'] ?? [], 'label', 'key')],
         ])->all();
+        $rubrics[EquipmentText::ID] = ['label' => __(EquipmentText::LABEL), 'groups' => [EquipmentText::GROUP => __('Texte')]];
         $sections = DocumentSectionType::options();
         $this->merge->withLabels($sections, $rubrics, $optionalGroups);
 

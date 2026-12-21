@@ -207,28 +207,30 @@ class ContentConfigurationResourcesTest extends TestCase
 
         Livewire::test(CreateEquipment::class)->fillForm([
             'code' => 'ValvAn', 'label' => 'Vanne analogique', 'section_code' => 'valve',
-            'rubric_selection' => [$rubrics[1]->id, $rubrics[0]->id],
+            'rubric_selection' => [$rubrics[1]->id, $rubrics[0]->id], 'allows_equipment_text' => true,
         ])->call('create')->assertHasNoFormErrors();
 
         $equipment = Equipment::where('code', 'ValvAn')->firstOrFail();
         $this->assertSame('valve', $equipment->section_code);
+        $this->assertTrue($equipment->allows_equipment_text);
         $this->assertSame([$rubrics[1]->id, $rubrics[0]->id], $equipment->rubrics->modelKeys());
     }
 
     public function test_equipment_editing_reloads_and_updates_the_existing_selection(): void
     {
         $this->signIn();
-        $equipment = Equipment::factory()->create();
+        $equipment = Equipment::factory()->create(['allows_equipment_text' => true]);
         $rubrics = Rubric::factory()->count(3)->create();
         $selected = [$rubrics[1]->id, $rubrics[0]->id];
         app(SyncEquipmentRubrics::class)->handle($equipment, $selected);
 
         Livewire::test(EditEquipment::class, ['record' => $equipment->id])
-            ->assertFormSet(['rubric_selection' => $selected])
-            ->fillForm(['rubric_selection' => [$rubrics[1]->id, $rubrics[2]->id]])
+            ->assertFormSet(['rubric_selection' => $selected, 'allows_equipment_text' => true])
+            ->fillForm(['rubric_selection' => [$rubrics[1]->id, $rubrics[2]->id], 'allows_equipment_text' => false])
             ->call('save')->assertHasNoFormErrors();
 
         $this->assertSame([$rubrics[1]->id, $rubrics[2]->id], $equipment->fresh()->rubrics->modelKeys());
+        $this->assertFalse($equipment->fresh()->allows_equipment_text);
     }
 
     public function test_rubric_options_are_filtered_by_the_selected_section(): void

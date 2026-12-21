@@ -218,8 +218,9 @@ class OptionalRubricContentTest extends TestCase
 
         $page->mountAction($edit, arguments: ['item' => $rubric])
             ->assertMountedActionModalSee('Setpoint courant')
-            ->assertMountedActionModalSee('Setpoint externo')
             ->assertSet('mountedActions.0.data.display_name', null)
+            ->call('callSchemaComponentMethod', 'mountedActionSchema0.display_name', 'getOptionsForJs')
+            ->assertReturned(fn (array $options): bool => in_array('Setpoint externo', array_column($options, 'label'), true))
             ->callAction(TestAction::make('add')->schemaComponent('content.externo', 'mountedActionSchema0'), arguments: ['block' => 'nested_list'])
             ->assertHasNoErrors();
         $block = array_key_first($page->get('mountedActions.0.data.content.externo'));

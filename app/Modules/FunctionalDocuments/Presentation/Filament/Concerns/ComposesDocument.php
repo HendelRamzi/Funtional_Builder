@@ -7,6 +7,7 @@ use App\Filament\Support\PrototypeRevisions;
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\NormalizeListInput;
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\CatalogueRubricBuilder;
 use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
@@ -378,14 +379,17 @@ trait ComposesDocument
 
                 return array_map(function (array $definition) use ($sectionCode): Block {
                     $compiled = app(CompileRubricDefinition::class)->handle($definition);
+                    $directText = $definition['id'] === EquipmentText::ID;
                     $alarmEditor = in_array('alarms', array_column($compiled->groups, 'item_format'), true);
                     $fields = [
-                        ...$this->rubricAliasField((int) $definition['id'], $sectionCode),
+                        ...($directText ? [] : $this->rubricAliasField((int) $definition['id'], $sectionCode)),
                         ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true),
                     ];
 
                     return Block::make('rubric_'.$definition['id'])
-                        ->label(fn (?array $state): HtmlString => $this->rubricLabel($state, $this->currentRubricLabel((int) $definition['id'], $definition['label'])))
+                        ->label(fn (?array $state): HtmlString => $this->rubricLabel($state, $directText
+                            ? __(EquipmentText::LABEL)
+                            : $this->currentRubricLabel((int) $definition['id'], $definition['label'])))
                         ->maxItems(PrototypeRevisions::blockLimit(...))
                         ->meta('alarm_editor', $alarmEditor)
                         ->schema([

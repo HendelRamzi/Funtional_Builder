@@ -21,6 +21,7 @@ final class SaveEquipment
             'label' => ['required', 'string', 'max:255'],
             'section_code' => ['required', 'string', DocumentSectionType::assignmentRule($equipment?->section_code)],
             'rubric_selection' => ['present', 'array'],
+            'allows_equipment_text' => ['sometimes', 'boolean'],
             'rubric_selection.*' => ['array:rubric_id'],
             'rubric_selection.*.rubric_id' => ['required', 'integer', 'distinct'],
         ])->validate();
@@ -36,6 +37,7 @@ final class SaveEquipment
             }
             $stored->fill([
                 'code' => $data['code'], 'label' => $data['label'], 'section_code' => $data['section_code'],
+                ...array_intersect_key($data, ['allows_equipment_text' => true]),
             ])->save();
             $this->syncRubrics->handle($stored, array_column(array_values($data['rubric_selection']), 'rubric_id'));
 

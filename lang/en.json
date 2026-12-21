@@ -640,5 +640,11 @@
     "Aucune demande à traiter.": "No requests to review.",
     "Dernières publications": "Latest publications",
     "Télécharger le Word": "Download Word document",
-    "Aucune révision publiée.": "No published revisions."
+    "Aucune révision publiée.": "No published revisions.",
+    "Texte d’équipement": "Equipment text",
+    "Autoriser le texte d’équipement": "Allow equipment text",
+    "Permet d’ajouter un texte sous le tag, avant les rubriques.": "Add text below the tag, before the rubrics.",
+    "Ajouter un texte": "Add text",
+    "Ajouter un texte d’équipement": "Add equipment text",
+    "Le type d’équipement ne permet pas le texte direct.": "This equipment type does not allow direct text."
 }

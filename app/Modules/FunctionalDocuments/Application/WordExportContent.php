@@ -3,6 +3,7 @@
 namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Modules\ContentConfiguration\Application\AlarmDelayText;
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\FunctionalDocuments\Domain\DocumentContent;
 
 /** Projette le contenu enregistré et ses définitions historiques en paragraphes Word. */
@@ -17,9 +18,13 @@ final class WordExportContent
             yield $this->paragraph('section', ['section_name' => $section['label']], $sectionChange, ['section_name' => $oldSection['label'] ?? $section['label']]);
             foreach ($this->trackedRows($section['equipments'], $reference, $sectionChange) as [$equipment, $equipmentChange, $oldEquipment]) {
                 yield $this->paragraph('equipment', $this->equipmentText($equipment), $equipmentChange, $oldEquipment === null ? [] : $this->equipmentText($oldEquipment));
-                foreach ($this->trackedRows($equipment['rubrics'], $reference, $equipmentChange) as [$rubric, $rubricChange, $oldRubric]) {
+                $rubrics = $this->trackedRows($equipment['rubrics'], $reference, $equipmentChange);
+                $ordered = collect($rubrics)->sortBy(fn (array $row): int => (int) (($row[0]['definition']['id'] ?? null) !== EquipmentText::ID));
+                foreach ($ordered as [$rubric, $rubricChange, $oldRubric]) {
                     $label = $rubric['display_name'] ?? $rubric['definition']['label'];
-                    yield $this->paragraph('rubric', ['rubric_name' => $label], $rubricChange, ['rubric_name' => $oldRubric['display_name'] ?? $oldRubric['definition']['label'] ?? $label]);
+                    if (($rubric['definition']['id'] ?? null) !== EquipmentText::ID) {
+                        yield $this->paragraph('rubric', ['rubric_name' => $label], $rubricChange, ['rubric_name' => $oldRubric['display_name'] ?? $oldRubric['definition']['label'] ?? $label]);
+                    }
 
                     $oldGroups = array_column($oldRubric['definition']['groups'] ?? [], 'label', 'key');
                     foreach ($rubric['definition']['groups'] as $group) {

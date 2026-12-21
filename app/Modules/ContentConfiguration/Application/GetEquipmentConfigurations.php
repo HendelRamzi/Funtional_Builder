@@ -2,6 +2,7 @@
 
 namespace App\Modules\ContentConfiguration\Application;
 
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
@@ -16,9 +17,12 @@ final class GetEquipmentConfigurations
             ->mapWithKeys(fn (Equipment $equipment): array => [$equipment->id => [
                 'id' => $equipment->id, 'code' => $equipment->code, 'label' => $equipment->label,
                 'section_code' => $equipment->section_code,
-                'rubrics' => $equipment->rubrics
-                    ->filter(fn ($rubric): bool => $rubric->allowsSection($equipment->section_code))
-                    ->map(fn ($rubric): array => $rubric->compiledDefinition()->toArray())->values()->all(),
+                'rubrics' => [
+                    ...($equipment->allows_equipment_text ? [EquipmentText::definition()] : []),
+                    ...$equipment->rubrics
+                        ->filter(fn ($rubric): bool => $rubric->allowsSection($equipment->section_code))
+                        ->map(fn ($rubric): array => $rubric->compiledDefinition()->toArray())->values()->all(),
+                ],
             ]])->all();
     }
 

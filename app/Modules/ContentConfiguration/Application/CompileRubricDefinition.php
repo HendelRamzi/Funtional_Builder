@@ -17,7 +17,7 @@ final class CompileRubricDefinition
     public function handle(array $input): RubricDefinition
     {
         $data = Validator::make($input, [
-            'id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'id' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'label' => ['required', 'string', 'max:255'],
             'groups' => ['required', 'array', 'min:1'],
             'groups.*' => ['array:key,label,allowed_blocks,required,optional,max_depth,max_text_length,item_format'],

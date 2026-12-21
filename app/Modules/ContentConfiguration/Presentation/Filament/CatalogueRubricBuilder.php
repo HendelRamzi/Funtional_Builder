@@ -2,15 +2,52 @@
 
 namespace App\Modules\ContentConfiguration\Presentation\Filament;
 
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Builder\Block;
 use Filament\Support\Enums\Alignment;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Str;
 
 class CatalogueRubricBuilder extends Builder
 {
     protected Closure $cataloguePositions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->registerActions([fn (CatalogueRubricBuilder $component): Action => $component->getAddEquipmentTextAction()]);
+        $this->aboveLabel(fn (CatalogueRubricBuilder $component): array => [$component->getAction('addEquipmentText')]);
+    }
+
+    public function getAddAction(): Action
+    {
+        return parent::getAddAction()
+            ->visible(fn (CatalogueRubricBuilder $component): bool => $component->isAddable() && $component->getBlockPickerBlocks() !== []);
+    }
+
+    private function getAddEquipmentTextAction(): Action
+    {
+        return parent::getAddAction()
+            ->name('addEquipmentText')->arguments(['block' => EquipmentText::BLOCK])
+            ->label(__('Ajouter un texte'))->icon(Heroicon::OutlinedDocumentText)
+            ->modalHeading(__('Ajouter un texte d’équipement'))
+            ->livewireClickHandlerEnabled()
+            ->visible(fn (CatalogueRubricBuilder $component): bool => $component->canAddEquipmentText())
+            ->authorize(fn (CatalogueRubricBuilder $component, array $arguments): bool => ($arguments['block'] ?? null) === EquipmentText::BLOCK && $component->canAddEquipmentText());
+    }
+
+    private function canAddEquipmentText(): bool
+    {
+        if (! $this->isAddable()) {
+            return false;
+        }
+
+        return in_array(EquipmentText::BLOCK, array_map(fn (Block $block): string => $block->getName(), parent::getBlockPickerBlocks()), true);
+    }
 
     public function cataloguePositions(Closure $positions): static
     {
@@ -21,7 +58,7 @@ class CatalogueRubricBuilder extends Builder
 
     public function getBlockPickerBlocks(): array
     {
-        $blocks = parent::getBlockPickerBlocks();
+        $blocks = array_filter(parent::getBlockPickerBlocks(), fn (Block $block): bool => $block->getName() !== EquipmentText::BLOCK);
         if (count($blocks) < 2) {
             return $blocks;
         }
@@ -29,7 +66,7 @@ class CatalogueRubricBuilder extends Builder
         $positions = ($this->cataloguePositions)();
 
         return collect($blocks)
-            ->sortBy(fn (Builder\Block $block): int => self::position($block->getName(), $positions))
+            ->sortBy(fn (Block $block): int => self::position($block->getName(), $positions))
             ->all();
     }
 

@@ -3,6 +3,7 @@
 namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Domain\EquipmentTag;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
@@ -140,9 +141,10 @@ final class PreviewFunctionalWordImport
                 $equipment = count($parsed[$section]);
                 $parsed[$section][] = [
                     'tag' => $tag, 'description' => preg_replace('/^[-–—]\h*/u', '', $description ?? ''),
-                    'hint' => null, 'rubrics' => [],
+                    'hint' => null, 'direct_text' => [], 'rubrics' => [],
                 ];
                 $rubric = null;
+                $beforeRubrics = true;
                 $sources[$index] = 'equipment';
 
                 continue;
@@ -157,6 +159,9 @@ final class PreviewFunctionalWordImport
             }
 
             $row = &$parsed[$section][$equipment];
+            if ($line['heading'] === 3) {
+                $beforeRubrics = false;
+            }
             if ($line['heading'] === 3 && $line['text'] === '') {
                 $rubric = null;
                 $deletionProtection['sections'][$section] = true;
@@ -169,6 +174,8 @@ final class PreviewFunctionalWordImport
             } elseif ($line['heading'] === null && preg_match('/^(?:tipo(?: de equipo)?|type(?: d[’\x27]équipement)?)\h*:\h*(.+)$/iu', $line['text'], $hint)) {
                 $row['hint'] = trim($hint[1]);
                 $sources[$index] = 'metadata';
+            } elseif ($beforeRubrics && $line['heading'] === null && filled($line['text'])) {
+                $row['direct_text'][$index] = $line['text'];
             }
             unset($row);
         }
@@ -191,7 +198,12 @@ final class PreviewFunctionalWordImport
                 $resolved[$index] = $this->rubricId($rubric['title'], $titles, $eligible, $aliases, $corrections[$index] ?? null);
             }
         }
-        $type = $this->equipmentType($types, $row['hint'], array_filter($resolved));
+        $candidates = $this->compatibleTypes($types, $row['hint'], array_filter($resolved));
+        $withText = $row['direct_text'] === [] ? [] : array_filter($candidates,
+            fn (array $candidate): bool => in_array(EquipmentText::ID, array_column($candidate['rubrics'], 'id'), true));
+        $importText = $withText !== [];
+        $candidates = $importText ? $withText : $candidates;
+        $type = count($candidates) === 1 ? reset($candidates) : null;
         if ($type === null) {
             $warnings[] = $location.' — Type d’équipement à confirmer.';
         }
@@ -246,6 +258,25 @@ final class PreviewFunctionalWordImport
             }
         }
         uksort($rubrics, fn (int $a, int $b): int => $positions[$a] <=> $positions[$b]);
+        if ($row['direct_text'] !== []) {
+            foreach (array_keys($row['direct_text']) as $index) {
+                $sources[$index] = $importText ? 'equipment_text' : 'unsupported_equipment_text';
+            }
+            if ($importText) {
+                $rubrics = [EquipmentText::ID => [
+                    'type' => EquipmentText::BLOCK, 'data' => [
+                        '_tracking_id' => (string) Str::uuid(), 'rubric_id' => EquipmentText::ID,
+                        'content' => [EquipmentText::GROUP => [[
+                            'type' => 'paragraph', 'data' => [
+                                '_tracking_id' => (string) Str::uuid(), 'text' => implode("\n", $row['direct_text']),
+                            ],
+                        ]]],
+                    ],
+                ]] + $rubrics;
+            } else {
+                $warnings[] = $location.' — '.__('Le type d’équipement ne permet pas le texte direct.');
+            }
+        }
 
         return [
             '_tracking_id' => $equipmentId, 'equipment_type_id' => $type['id'] ?? null,
@@ -281,13 +312,12 @@ final class PreviewFunctionalWordImport
         return isset($allowed[$alias]) ? (int) $alias : null;
     }
 
-    private function equipmentType(array $types, ?string $hint, array $rubrics): ?array
+    private function compatibleTypes(array $types, ?string $hint, array $rubrics): array
     {
         $key = WordRubricContent::label($hint ?? '');
-        $candidates = array_filter($types, fn (array $type): bool => $key !== ''
+
+        return array_filter($types, fn (array $type): bool => $key !== ''
             ? in_array($key, [WordRubricContent::label($type['code']), WordRubricContent::label($type['label'])], true)
             : array_diff($rubrics, array_column($type['rubrics'], 'id')) === []);
-
-        return count($candidates) === 1 ? reset($candidates) : null;
     }
 }

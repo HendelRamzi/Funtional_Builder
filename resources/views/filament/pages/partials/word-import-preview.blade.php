@@ -117,13 +117,13 @@
                         $indent = match ($kind) {
                             'section' => 0,
                             'equipment' => 1,
-                            'rubric', 'corrected' => 2,
+                            'rubric', 'corrected', 'equipment_text', 'unsupported_equipment_text' => 2,
                             'ambiguous' => $line['heading'] === 3 ? 2 : 3 + min($line['depth'] ?? 0, 4),
                             default => 3 + min($line['depth'] ?? 0, 4),
                         };
                     @endphp
                     <li wire:key="word-import-line-{{ $index }}" class="word-review-line" id="word-review-line-{{ $index }}"
-                        @if (isset($pending[$index])) data-pending @endif @if ($index === $selectedSource) data-selected @endif>
+                        @if (isset($pending[$index]) || $kind === 'unsupported_equipment_text') data-pending @endif @if ($index === $selectedSource) data-selected @endif>
                         <span class="word-review-number" aria-hidden="true">{{ str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT) }}</span>
                         <div class="word-review-text" style="--wr-indent: {{ $indent }}" @if ($line['heading'] !== null) data-structure @endif>
                             @if (isset($targets[$index]))
@@ -135,6 +135,9 @@
                                 </button>
                             @else
                                 {{ $line['text'] ?: __('Titre Word vide') }}
+                                @if ($kind === 'unsupported_equipment_text')
+                                    <span class="word-review-pending-label">{{ __('Le type d’équipement ne permet pas le texte direct.') }}</span>
+                                @endif
                             @endif
                         </div>
                     </li>
@@ -178,7 +181,9 @@
                                             <details open>
                                                 <summary class="word-review-node" @if ($isTarget && ! $hasGroupTarget) data-selected data-word-review-destination="rubric" @endif>
                                                     <x-filament::icon icon="heroicon-m-chevron-right" aria-hidden="true" />
-                                                    {{ $definition?->label ?? $rubric['type'] }}
+                                                    {{ (int) $rubricId === \App\Modules\ContentConfiguration\Domain\EquipmentText::ID
+                                                        ? __(\App\Modules\ContentConfiguration\Domain\EquipmentText::LABEL)
+                                                        : ($definition?->label ?? $rubric['type']) }}
                                                 </summary>
                                                 <div class="word-review-children">
                                                     @foreach ($rubric['data']['content'] as $group => $blocks)

@@ -3,6 +3,7 @@
 namespace App\Modules\ContentConfiguration\Infrastructure\Eloquent;
 
 use App\Modules\ContentConfiguration\Application\CompileRubricDefinition;
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\ContentConfiguration\Domain\RubricDefinition;
 use App\Modules\ContentConfiguration\Domain\SectionScope;
 use Database\Factories\ContentConfiguration\RubricFactory;
@@ -66,7 +67,7 @@ class Rubric extends Model
     /** @return array<int, int> */
     public static function cataloguePositions(): array
     {
-        return static::query()->inCatalogueOrder()->pluck('id')->flip()->all();
+        return [EquipmentText::ID => -1] + static::query()->inCatalogueOrder()->pluck('id')->flip()->all();
     }
 
     /** @return Collection<int, static> */

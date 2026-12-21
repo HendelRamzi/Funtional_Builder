@@ -129,7 +129,7 @@ class ComposeFunctionalDocument extends Page
     public function mountAction(string $name, array $arguments = [], array $context = []): mixed
     {
         $component = $context['schemaComponent'] ?? '';
-        if (is_string($component) && (($name === 'add' && Str::endsWith($component, ['.equipments', '.rubrics']))
+        if (is_string($component) && ((in_array($name, ['add', 'addEquipmentText'], true) && Str::endsWith($component, ['.equipments', '.rubrics']))
             || ($name === 'edit' && Str::endsWith($component, '.rubrics')))) {
             Gate::authorize('update', $this->draft());
             $this->refreshEquipmentCatalogue();

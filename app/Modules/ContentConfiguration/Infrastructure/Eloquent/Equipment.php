@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /** Modèle de configuration ; aucun tag ni contenu d'équipement réel. */
-#[Fillable(['code', 'label', 'section_code'])]
+#[Fillable(['code', 'label', 'section_code', 'allows_equipment_text'])]
 #[UseFactory(EquipmentFactory::class)]
 class Equipment extends Model
 {
@@ -22,6 +22,11 @@ class Equipment extends Model
     use HasFactory;
 
     protected $table = 'equipments';
+
+    protected function casts(): array
+    {
+        return ['allows_equipment_text' => 'boolean'];
+    }
 
     protected static function booted(): void
     {

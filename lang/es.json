@@ -640,5 +640,11 @@
     "Aucune demande à traiter.": "No hay solicitudes por revisar.",
     "Dernières publications": "Últimas publicaciones",
     "Télécharger le Word": "Descargar el Word",
-    "Aucune révision publiée.": "No hay revisiones publicadas."
+    "Aucune révision publiée.": "No hay revisiones publicadas.",
+    "Texte d’équipement": "Texto del equipo",
+    "Autoriser le texte d’équipement": "Permitir texto del equipo",
+    "Permet d’ajouter un texte sous le tag, avant les rubriques.": "Permite añadir texto debajo del tag, antes de las rúbricas.",
+    "Ajouter un texte": "Añadir texto",
+    "Ajouter un texte d’équipement": "Añadir texto del equipo",
+    "Le type d’équipement ne permet pas le texte direct.": "Este tipo de equipo no permite texto directo."
 }

@@ -640,5 +640,11 @@
     "Aucune demande à traiter.": "No hi ha sol·licituds per revisar.",
     "Dernières publications": "Últimes publicacions",
     "Télécharger le Word": "Descarrega el Word",
-    "Aucune révision publiée.": "No hi ha revisions publicades."
+    "Aucune révision publiée.": "No hi ha revisions publicades.",
+    "Texte d’équipement": "Text de l’equip",
+    "Autoriser le texte d’équipement": "Permet el text de l’equip",
+    "Permet d’ajouter un texte sous le tag, avant les rubriques.": "Permet afegir text sota el tag, abans de les rúbriques.",
+    "Ajouter un texte": "Afegeix text",
+    "Ajouter un texte d’équipement": "Afegeix text de l’equip",
+    "Le type d’équipement ne permet pas le texte direct.": "Aquest tipus d’equip no permet text directe."
 }

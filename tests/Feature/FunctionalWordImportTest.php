@@ -5,22 +5,27 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\ContentConfiguration\Application\SaveRubric;
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Equipment;
 use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\FunctionalDocuments\Application\DeleteDocument;
 use App\Modules\FunctionalDocuments\Application\ImportFunctionalDocument;
+use App\Modules\FunctionalDocuments\Application\ImportWordRevision;
 use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
 use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
+use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ListFunctionalDocuments;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Database\Seeders\ContentConfigurationSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -36,6 +41,91 @@ use UnexpectedValueException;
 class FunctionalWordImportTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_equipment_text_is_imported_before_rubrics_and_can_be_added_in_the_composer(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($admin = User::factory()->superAdmin()->create());
+        $project = Project::factory()->create();
+        $rubric = Rubric::factory()->create(['label' => 'Control']);
+        $type = app(SaveEquipment::class)->handle([
+            'code' => 'PB', 'label' => 'Pulsador', 'section_code' => 'otros',
+            'allows_equipment_text' => true, 'rubric_selection' => [['rubric_id' => $rubric->id]],
+        ]);
+        app(SaveEquipment::class)->handle([
+            'code' => 'STANDARD', 'label' => 'Standard', 'section_code' => 'otros',
+            'rubric_selection' => [['rubric_id' => $rubric->id]],
+        ]);
+
+        $word = new PhpWord;
+        for ($depth = 1; $depth <= 3; $depth++) {
+            $word->addTitleStyle($depth, ['bold' => true]);
+        }
+        $body = $word->addSection();
+        $body->addTitle('Otros', 1);
+        $body->addTitle('Pulsador — Marcha', 2);
+        $body->addText('Arranca la bomba.');
+        $body->addText('Se utiliza en manual.');
+        $body->addTitle('Control', 3);
+        $body->addText('Verificar el nivel.');
+        $body->addTitle('Pulsador — Paro', 2);
+        $body->addText('Detiene la bomba.');
+        $body->addTitle('Selector — Modo', 2);
+        $body->addText('Tipo: PB');
+        $body->addTitle('Control', 3);
+        $body->addText('Mantener la posición.');
+        $body->addTitle('S1 — Sélecteur standard', 2);
+        $body->addText('Tipo: STANDARD');
+        $body->addText('Texte hors du type.');
+
+        $file = tmpfile();
+        try {
+            $path = stream_get_meta_data($file)['uri'];
+            (new Word2007($word))->save($path);
+            $preview = app(PreviewFunctionalWordImport::class)->handle($path);
+        } finally {
+            fclose($file);
+        }
+
+        [$start, $stop, $selector, $standard] = $preview['state']['sections'][0]['data']['equipments'];
+        $this->assertSame($type->id, $start['equipment_type_id']);
+        $this->assertSame([EquipmentText::BLOCK, 'rubric_'.$rubric->id], array_column($start['rubrics'], 'type'));
+        $this->assertSame("Arranca la bomba.\nSe utiliza en manual.", $start['rubrics'][0]['data']['content']['body'][0]['data']['text']);
+        $this->assertSame('Detiene la bomba.', $stop['rubrics'][0]['data']['content']['body'][0]['data']['text']);
+        $this->assertSame(['rubric_'.$rubric->id], array_column($selector['rubrics'], 'type'));
+        $this->assertSame([], $standard['rubrics']);
+        $this->assertStringContainsString('Le type d’équipement ne permet pas le texte direct.', implode(' ', $preview['warnings']));
+
+        $document = app(ImportFunctionalDocument::class)->handle($admin, $project->id, 'Pulsadores', (string) Str::uuid(), $preview['state'], []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id])->assertSee('Arranca la bomba.');
+        $section = array_key_first($page->get('data.sections'));
+        $equipments = $page->get("data.sections.$section.data.equipments");
+        $selectorKey = collect($equipments)->search(fn (array $equipment): bool => $equipment['tag'] === 'Selector');
+        $selectorId = $equipments[$selectorKey]['_tracking_id'];
+        $schema = "sections.$section.data.equipments.$selectorKey.rubrics";
+        $add = TestAction::make('addEquipmentText')->schemaComponent($schema, 'form');
+        $page->assertSee('Ajouter un texte')
+            ->mountAction($add)
+            ->assertSet('mountedActions.0.name', 'addEquipmentText')
+            ->assertMountedActionModalSee('Ajouter un texte d’équipement');
+        $block = array_key_first($page->get('mountedActions.0.data.content.body'));
+        $page->set("mountedActions.0.data.content.body.$block.data.text", 'Texte direct du sélecteur.')
+            ->callMountedAction()->assertHasNoErrors()->call('saveDocument')->assertHasNoErrors();
+
+        $saved = app(RevisionContent::class)->read($document->draft()->firstOrFail());
+        $selector = collect($saved->sections[0]['equipments'])->firstWhere('id', $selectorId);
+        $this->assertSame(EquipmentText::ID, $selector['rubrics'][0]['definition']['id']);
+        $this->assertSame('Texte direct du sélecteur.', $selector['rubrics'][0]['content']['body'][0]['data']['text']);
+
+        app(RevisionWorkflow::class)->publish($document->draft()->firstOrFail(), $admin, publicationComment: 'Version de référence');
+        $import = app(ImportWordRevision::class);
+        $incoming = $preview['state'];
+        $incoming['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content']['body'][0]['data']['text'] = 'Arranque corregido.';
+        $next = $import->apply($admin, $document->id, $import->snapshot($admin, $document->fresh()), $incoming, false, [], 'revision.docx');
+        $updated = app(RevisionContent::class)->read($next);
+        $start = collect($updated->sections[0]['equipments'])->firstWhere('description', 'Marcha');
+        $this->assertSame('Arranque corregido.', $start['rubrics'][0]['content']['body'][0]['data']['text']);
+    }
 
     public function test_a_word_preview_becomes_a_real_document_only_after_validation(): void
     {

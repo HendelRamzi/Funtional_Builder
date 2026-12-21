@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\ContentConfiguration\Application\SaveRubric;
+use App\Modules\ContentConfiguration\Domain\EquipmentText;
 use App\Modules\FunctionalDocuments\Application\ExportRevisionToWord;
 use App\Modules\FunctionalDocuments\Application\ReorderSectionCatalogue;
 use App\Modules\FunctionalDocuments\Application\RevisionStore;
@@ -96,6 +97,12 @@ class WordExportTest extends TestCase
         ]);
         $type = app(GetEquipmentConfigurations::class)->all()[$equipment->id];
         $historical = $this->tree('XV-101', $type);
+        $historical['sections'][0]['equipments'][0]['rubrics'][] = [
+            'id' => (string) Str::uuid(), 'source_key' => (string) EquipmentText::ID,
+            'definition' => EquipmentText::definition(), 'content' => [EquipmentText::GROUP => [[
+                'type' => 'paragraph', 'data' => ['id' => (string) Str::uuid(), 'text' => 'Nota directa del equipo.'],
+            ]]],
+        ];
         $historical['sections'][] = [
             'id' => (string) Str::uuid(), 'family' => 'otros', 'label' => 'Autres historiques', 'equipments' => [],
         ];
@@ -124,6 +131,10 @@ class WordExportTest extends TestCase
             $xml = $archive->getFromName('word/document.xml');
             $this->assertStringContainsString('Floculante &amp; historique', $xml);
             $this->assertStringContainsString('XV-101', $xml);
+            $this->assertStringContainsString('Nota directa del equipo.', $xml);
+            $this->assertLessThan(strpos($xml, 'Nota directa del equipo.'), strpos($xml, 'XV-101'));
+            $this->assertLessThan(strpos($xml, 'Condiciones'), strpos($xml, 'Nota directa del equipo.'));
+            $this->assertStringNotContainsString('Texte d’équipement', $xml);
             $this->assertStringContainsString('Autres historiques', $xml);
             $this->assertLessThan(strpos($xml, 'XV-101'), strpos($xml, 'Autres historiques'));
             $this->assertStringNotContainsString('w:color w:val="FF0000"', $xml);
