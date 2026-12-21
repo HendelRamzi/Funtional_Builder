@@ -77,7 +77,11 @@
         // Les références des enfants Alpine sont disponibles après leur initialisation.
         this.$nextTick(() => {
             this.root = this.$refs.structure;
-            this.observer = new MutationObserver(() => this.schedule());
+            this.observer = new MutationObserver(records => {
+                if (records.some(({ target }) => !target.closest?.('[data-live-revision-comparison]'))) {
+                    this.schedule();
+                }
+            });
             this.observer.observe(this.root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-tag', 'data-description', 'data-comments-open', 'data-comments-resolved', 'data-navigation-status', 'data-revision'] });
             this.sync();
         });

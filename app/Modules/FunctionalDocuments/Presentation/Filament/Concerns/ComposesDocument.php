@@ -247,9 +247,10 @@ trait ComposesDocument
 
     private function equipmentIdentityField(TextInput $field): TextInput
     {
-        PrototypeRevisions::field($field->required($this->requiresCompleteContent()), neutralText: true);
+        $deferred = $this->defersEquipmentIdentity();
+        PrototypeRevisions::field($field->required($this->requiresCompleteContent()), neutralText: true, liveComparison: $deferred);
 
-        if ($this->defersEquipmentIdentity()) {
+        if ($deferred) {
             $field->live(condition: false)
                 ->extraInputAttributes(fn (TextInput $component): array => [
                     'data-document-equipment-field' => $component->getName(),

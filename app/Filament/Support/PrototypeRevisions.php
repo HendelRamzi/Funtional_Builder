@@ -153,7 +153,7 @@ final class PrototypeRevisions
     }
 
     /** Ignore les règles des contenus supprimés et bloque leur saisie. */
-    public static function field(Field $field, bool $neutralText = false): Field
+    public static function field(Field $field, bool $neutralText = false, bool $liveComparison = false): Field
     {
         $field->rule('exclude', fn (Field $component): bool => self::deleted($component));
         $field->extraAttributes(function (Field $component): array {
@@ -179,20 +179,22 @@ final class PrototypeRevisions
 
                     return ['style' => self::style(self::deleted($component) ? 'deleted' : ($old === null || $changed ? 'added' : 'unchanged'))];
                 })
-                ->helperText(function (Field $component) use ($neutralText): ?HtmlString {
+                ->helperText(function (Field $component) use ($neutralText, $liveComparison): ?HtmlString {
                     if (! $component->getLivewire()->showRevisionChanges) {
                         return null;
                     }
 
                     $row = data_get($component->getLivewire(), (string) str($component->getStatePath())->beforeLast('.'), []);
                     $original = $component->getLivewire()->revisionReference[$row['_tracking_id'] ?? ''][$component->getName()] ?? null;
-                    if ($original === null || (string) $original === (string) $component->getRawState() || self::deleted($component)) {
+                    $current = (string) $component->getRawState();
+                    $livePath = $liveComparison && ! $component->isDisabled() ? $component->getStatePath() : null;
+                    if ($original === null || self::deleted($component) || ($livePath === null && (string) $original === $current)) {
                         return null;
                     }
 
                     return $neutralText
-                        ? self::rubricLine($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original, badgeField: $component->getName())
-                        : self::line($component->getLivewire(), $row, (string) $component->getRawState(), (string) $original);
+                        ? self::rubricLine($component->getLivewire(), $row, $current, (string) $original, badgeField: $component->getName(), livePath: $livePath)
+                        : self::line($component->getLivewire(), $row, $current, (string) $original);
                 });
         } else {
             $field->disabled(fn (Field $component): bool => self::deleted($component))->dehydrated();
@@ -452,9 +454,9 @@ final class PrototypeRevisions
     }
 
     /** L'aperçu de rubrique affiche la valeur historique sans modifier le contenu de la révision. */
-    public static function rubricLine(object $page, array $row, string $text, ?string $original = null, bool $parentDeleted = false, bool $rubricAdded = false, ?string $badgeField = null): HtmlString
+    public static function rubricLine(object $page, array $row, string $text, ?string $original = null, bool $parentDeleted = false, bool $rubricAdded = false, ?string $badgeField = null, ?string $livePath = null): HtmlString
     {
-        $status = self::lineStatus($page, $row, $text, $original, $parentDeleted);
+        $status = $livePath === null ? self::lineStatus($page, $row, $text, $original, $parentDeleted) : 'modified';
         if ($status === null || ($status === 'added' && $rubricAdded)) {
             return new HtmlString(e($text));
         }
@@ -464,7 +466,10 @@ final class PrototypeRevisions
             'text' => $text,
             'original' => $original,
             'parentDeleted' => $parentDeleted,
-            'tooltip' => $status === 'deleted' && $parentDeleted ? null : self::badgeTooltip($page, $row, $status, $badgeField),
+            'tooltip' => ($status === 'deleted' && $parentDeleted) || ($livePath !== null && $text === $original)
+                ? null
+                : self::badgeTooltip($page, $row, $status, $badgeField),
+            'livePath' => $livePath,
         ])->render());
     }
 }
