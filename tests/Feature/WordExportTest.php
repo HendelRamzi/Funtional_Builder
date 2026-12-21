@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\WordExportSettings;
 use App\Filament\Pages\WordTemplateSettings;
 use App\Models\User;
@@ -111,7 +112,7 @@ class WordExportTest extends TestCase
         $this->get(WordExportSettings::getUrl(panel: 'admin'))->assertForbidden();
         $this->get(WordTemplateSettings::getUrl(panel: 'admin'))->assertForbidden();
         Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id, 'revision' => $published->id])
-            ->callAction('exportWord')->assertFileDownloaded('floculante-historique-rev-A.docx');
+            ->callAction('exportWord')->assertFileDownloaded('Descriptivo funcional - Floculante historique - RevA.docx');
 
         $export = DocumentExport::query()->sole();
         $this->assertSame($published->id, (int) $export->revision_id);
@@ -156,6 +157,10 @@ class WordExportTest extends TestCase
         if ($path = getenv('WORD_EXPORT_TEST_OUTPUT')) {
             copy($storage->path($export->path), $path);
         }
+
+        Livewire::test(Dashboard::class)->assertSee('Télécharger le Word')
+            ->callAction('downloadPublication', arguments: ['revision' => $published->id])
+            ->assertFileDownloaded('Descriptivo funcional - Floculante historique - RevA.docx');
     }
 
     public function test_export_marks_added_and_deleted_content_without_replacing_its_word_style(): void

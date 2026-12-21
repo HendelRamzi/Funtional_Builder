@@ -626,5 +626,19 @@
     "Nouvelle alarme": "Nueva alarma",
     "Durée": "Duración",
     "Expression": "Expresión",
-    "Enregistrer les modifications": "Guardar los cambios"
+    "Enregistrer les modifications": "Guardar los cambios",
+    "Vos projets et révisions en cours": "Tus proyectos y revisiones en curso",
+    "Importer un Word": "Importar un Word",
+    "Nouveau fonctionnel": "Nuevo funcional",
+    "Brouillons à reprendre": "Borradores para retomar",
+    "Demandes à traiter": "Solicitudes por revisar",
+    "Reprendre un brouillon": "Retomar un borrador",
+    "Tous les brouillons": "Todos los borradores",
+    "Aucun brouillon à reprendre.": "No hay borradores para retomar.",
+    "Voir les requêtes": "Ver solicitudes",
+    "À examiner": "Por revisar",
+    "Aucune demande à traiter.": "No hay solicitudes por revisar.",
+    "Dernières publications": "Últimas publicaciones",
+    "Télécharger le Word": "Descargar el Word",
+    "Aucune révision publiée.": "No hay revisiones publicadas."
 }

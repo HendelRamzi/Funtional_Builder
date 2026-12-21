@@ -626,5 +626,19 @@
     "Nouvelle alarme": "New alarm",
     "Durée": "Duration",
     "Expression": "Expression",
-    "Enregistrer les modifications": "Save changes"
+    "Enregistrer les modifications": "Save changes",
+    "Vos projets et révisions en cours": "Your projects and revisions in progress",
+    "Importer un Word": "Import a Word document",
+    "Nouveau fonctionnel": "New functional document",
+    "Brouillons à reprendre": "Drafts to resume",
+    "Demandes à traiter": "Requests to review",
+    "Reprendre un brouillon": "Resume a draft",
+    "Tous les brouillons": "All drafts",
+    "Aucun brouillon à reprendre.": "No drafts to resume.",
+    "Voir les requêtes": "View requests",
+    "À examiner": "To review",
+    "Aucune demande à traiter.": "No requests to review.",
+    "Dernières publications": "Latest publications",
+    "Télécharger le Word": "Download Word document",
+    "Aucune révision publiée.": "No published revisions."
 }
