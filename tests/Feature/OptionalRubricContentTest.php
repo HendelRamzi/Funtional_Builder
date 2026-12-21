@@ -236,6 +236,48 @@ class OptionalRubricContentTest extends TestCase
             ->assertSee('Setpoint externo')->assertSee('Demande externe');
     }
 
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_saved_setpoint_offers_an_existing_calculation_after_it_becomes_optional(bool $detachFromType): void
+    {
+        [$revision, $actor, $state] = $this->documentExample(false);
+        $catalogue = Rubric::firstOrFail();
+        $definition = $catalogue->definition;
+        $definition['groups'][] = ['key' => 'calculo', 'label' => 'Cálculo', 'allowed_blocks' => ['paragraph'], 'required' => false];
+        $catalogue->update(['label' => 'Setpoint', 'definition' => $definition]);
+        app(SaveRevision::class)->handle($revision, $actor, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($page->get('data.sections'));
+
+        $settings = Livewire::test(EditRubric::class, ['record' => $catalogue->id]);
+        $group = array_keys($settings->get('data.definition.groups'))[2];
+        $settings->set("data.definition.groups.$group.data.optional", true)
+            ->call('save')->assertHasNoFormErrors();
+        if ($detachFromType) {
+            app(SyncEquipmentRubrics::class)->handle(Equipment::firstOrFail(), []);
+        }
+
+        $page->mountAction($edit, arguments: ['item' => $rubric])
+            ->assertMountedActionModalSee('Ajouter « Cálculo »')
+            ->callAction(TestAction::make('add')->schemaComponent('content.calculo', 'mountedActionSchema0'), arguments: ['block' => 'paragraph'])
+            ->assertHasNoErrors();
+        $block = array_key_first($page->get('mountedActions.0.data.content.calculo'));
+        $path = "mountedActions.0.data.content.calculo.$block.data.text";
+        $page->call('callMountedAction')->assertHasActionErrors(['content.calculo.'.$block.'.data.text'])
+            ->set($path, 'PV * P01')
+            ->call('callMountedAction')->assertHasNoErrors()
+            ->call('saveDocument')->assertHasNoErrors();
+        $saved = app(RevisionContent::class)->read($revision->fresh())->sections[0]['equipments'][0]['rubrics'][0];
+        $this->assertSame('PV * P01', $saved['content']['calculo'][0]['data']['text']);
+        $this->assertSame('Moteur prêt', $saved['content']['marcha'][0]['data']['items'][0]['text']);
+
+        $reopened = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($reopened->get('data.sections'));
+        $reopened->mountAction($edit, arguments: ['item' => $rubric]);
+        $block = array_key_first($reopened->get('mountedActions.0.data.content.calculo'));
+        $reopened->assertSet("mountedActions.0.data.content.calculo.$block.data.text", 'PV * P01');
+    }
+
     public function test_timer_modal_persists_and_clears_conditionado(): void
     {
         [$revision, $actor, $state] = $this->documentExample(false);

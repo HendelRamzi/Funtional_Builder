@@ -149,11 +149,17 @@ class ComposeFunctionalDocument extends Page
         $this->configurations = $configurations->all();
         $this->rubricLabels = Rubric::query()->pluck('label', 'id')->all();
         if ($this->canEdit) {
-            $definitions = collect($this->configurations)->pluck('rubrics')->collapse()->keyBy('id');
+            $definitions = $configurations->rubricDefinitions($this->configurations, array_column($this->frozenRubrics, 'id'));
             foreach ($this->frozenRubrics as &$rubric) {
                 $rubric = $configurations->withNewGroups($rubric, $definitions[$rubric['id']] ?? null);
             }
             unset($rubric);
+            foreach ($this->frozenTypes as &$type) {
+                $type['rubrics'] = array_map(fn (array $rubric): array => $configurations->withNewGroups(
+                    $rubric, $definitions[$rubric['id']] ?? null,
+                ), $type['rubrics']);
+            }
+            unset($type);
         }
         $this->catalogueTypeIds = array_keys($this->configurations);
         foreach ($this->frozenTypes as $type) {
@@ -276,16 +282,7 @@ class ComposeFunctionalDocument extends Page
             return $current;
         }
 
-        $configurations = app(GetEquipmentConfigurations::class);
-        $type = $configurations->withNewRubrics($snapshot, $current);
-        if ($this->canEdit && $current !== null && ($snapshot['section_code'] ?? $snapshot['family'] ?? null) === $current['section_code']) {
-            $definitions = array_column($current['rubrics'], null, 'id');
-            $type['rubrics'] = array_map(fn (array $rubric): array => $configurations->withNewGroups(
-                $rubric, $definitions[$rubric['id']] ?? null,
-            ), $type['rubrics']);
-        }
-
-        return $type;
+        return app(GetEquipmentConfigurations::class)->withNewRubrics($snapshot, $current);
     }
 
     protected function currentRubricLabel(int $id, string $label): string

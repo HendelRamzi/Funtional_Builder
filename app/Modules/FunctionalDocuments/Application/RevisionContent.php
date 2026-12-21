@@ -32,7 +32,7 @@ final class RevisionContent
         return app(RevisionStore::class)->read($draft);
     }
 
-    /** Les groupes enregistrés gardent leur schéma ; le catalogue peut fournir de nouveaux groupes. */
+    /** Les groupes enregistrés gardent leur format et peuvent suivre les options du catalogue. */
     public function fromForm(DocumentRevision $draft, array $state, array $deleted, User $user, bool $complete = false, array $copies = [], ?RevisionValidationReport $report = null): DocumentContent
     {
         $this->validation = $report ?? new RevisionValidationReport;
@@ -76,6 +76,7 @@ final class RevisionContent
         }
         $configurations = app(GetEquipmentConfigurations::class);
         $catalogue = $configurations->all();
+        $rubricDefinitions = $configurations->rubricDefinitions($catalogue, array_column(array_column($old, 'definition'), 'id'));
         $rubricPositions = Rubric::cataloguePositions();
         $seen = [];
         $sectionLabels = DocumentSectionType::query()->pluck('label', 'code')->all();
@@ -148,12 +149,8 @@ final class RevisionContent
                 $rubrics = [];
                 $origins = [];
                 $snapshotRubrics = array_column($type['rubrics'], null, 'id');
-                $availableType = $configurations->withNewRubrics($type, $catalogue[$source] ?? null);
+                $availableType = $configurations->withNewRubrics($type, $currentType);
                 $allowed = array_column($availableType['rubrics'], null, 'id');
-                $currentType = $catalogue[$source] ?? null;
-                $currentRubrics = ($currentType['section_code'] ?? null) === $code
-                    ? array_column($currentType['rubrics'], null, 'id')
-                    : [];
                 foreach ($item['rubrics'] ?? [] as $rubricKey => $rubric) {
                     $values = $rubric['data'] ?? [];
                     $this->validation->context = $equipmentContext;
@@ -172,7 +169,7 @@ final class RevisionContent
                         $origins[$sourceRubric] = true;
                     }
                     if (! $rubricStatus['deleted_at']) {
-                        $definition = $configurations->withNewGroups($definition, $currentRubrics[$sourceRubric] ?? null);
+                        $definition = $configurations->withNewGroups($definition, $rubricDefinitions[$sourceRubric] ?? null);
                     }
                     $displayName = $values['display_name'] ?? null;
                     if ($displayName !== null && $displayName !== ($old[$rubricId]['display_name'] ?? $copiedRubric['display_name'] ?? null)) {

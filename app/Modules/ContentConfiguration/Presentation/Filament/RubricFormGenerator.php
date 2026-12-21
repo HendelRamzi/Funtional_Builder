@@ -59,10 +59,10 @@ final class RubricFormGenerator
                 })
                 ->addable(fn (Builder $component): bool => $optional && empty($component->getRawState()))
                 ->addActionLabel(__('Ajouter « :group »', ['group' => $label]))
-                ->addAction(fn (Action $action): Action => $action->authorize(
-                    fn (Builder $component, array $arguments): bool => $component->isAddable()
-                        && ($arguments['block'] ?? null) === $group['allowed_blocks'][0],
-                ))
+                ->addAction(fn (Action $action): Action => $action
+                    ->arguments(['block' => $group['allowed_blocks'][0]])
+                    ->authorize(fn (Builder $component, array $arguments): bool => $component->isAddable()
+                        && ($arguments['block'] ?? null) === $group['allowed_blocks'][0]))
                 ->deletable($optional)->reorderable(false)->maxItems(1)
                 ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
                 ->minItems($group['required'] ? 1 : 0)
