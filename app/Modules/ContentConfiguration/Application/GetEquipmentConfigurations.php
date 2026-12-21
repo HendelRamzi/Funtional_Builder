@@ -42,7 +42,7 @@ final class GetEquipmentConfigurations
         return $definitions;
     }
 
-    /** Conserve les formats enregistrés et rend disponibles les groupes optionnels du catalogue. */
+    /** Conserve les formats enregistrés et actualise les règles des groupes compatibles. */
     public function withNewGroups(array $snapshot, ?array $current): array
     {
         if ($current === null) {
@@ -52,12 +52,17 @@ final class GetEquipmentConfigurations
         $groups = array_column($snapshot['groups'], null, 'key');
         $currentGroups = array_column($current['groups'], null, 'key');
         foreach (array_intersect_key($currentGroups, $groups) as $key => $group) {
-            if (($group['optional'] ?? false)
-                && $groups[$key]['allowed_blocks'] === $group['allowed_blocks']
-                && $groups[$key]['item_format'] === $group['item_format']) {
+            if ($groups[$key]['allowed_blocks'] !== $group['allowed_blocks']
+                || $groups[$key]['item_format'] !== $group['item_format']) {
+                continue;
+            }
+
+            if ($group['optional'] ?? false) {
                 $groups[$key]['optional'] = true;
                 $groups[$key]['required'] = false;
                 $groups[$key]['label'] = $group['label'];
+            } elseif (! ($groups[$key]['optional'] ?? false)) {
+                $groups[$key]['required'] = $group['required'];
             }
         }
         $snapshot['groups'] = array_values($groups + $currentGroups);

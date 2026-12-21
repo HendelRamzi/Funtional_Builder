@@ -358,6 +358,37 @@ class OptionalRubricContentTest extends TestCase
         $this->assertSame([], $tree->sections[0]['equipments'][0]['rubrics'][0]['content']['paro'][0]['data']['alarms']);
     }
 
+    public function test_existing_draft_accepts_empty_alarms_after_required_content_is_disabled(): void
+    {
+        [$revision, $actor, $state] = $this->documentExample(true);
+        $catalogue = Rubric::firstOrFail();
+        $definition = $catalogue->definition;
+        $definition['groups'][1]['allowed_blocks'] = ['bullet_list'];
+        $definition['groups'][1]['item_format'] = 'alarms';
+        $catalogue->update(['definition' => $definition]);
+        $state['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content']['paro'] = [[
+            'type' => 'bullet_list', 'data' => ['_tracking_id' => (string) Str::uuid(), 'unit' => null, 'alarms' => []],
+        ]];
+        app(SaveRevision::class)->handle($revision, $actor, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $revision->functional_document_id]);
+        [$edit, $rubric] = $this->editRubric($page->get('data.sections'));
+
+        $settings = Livewire::test(EditRubric::class, ['record' => $catalogue->id]);
+        $group = array_keys($settings->get('data.definition.groups'))[1];
+        $settings->set("data.definition.groups.$group.data.required", false)
+            ->call('save')->assertHasNoFormErrors();
+
+        $page->mountAction($edit, arguments: ['item' => $rubric])
+            ->call('callMountedAction')->assertHasNoActionErrors()
+            ->call('validateDocument')->assertHasNoErrors()->assertSet('validationErrors', [])
+            ->call('saveDocument')->assertHasNoErrors();
+
+        $saved = app(RevisionContent::class)->read($revision->fresh())->sections[0]['equipments'][0]['rubrics'][0];
+        $this->assertFalse($saved['definition']['groups'][1]['required']);
+        $this->assertNull($saved['content']['paro'][0]['data']['unit']);
+        $this->assertSame([], $saved['content']['paro'][0]['data']['alarms']);
+    }
+
     public function test_complete_server_validation_rejects_an_empty_required_group(): void
     {
         [$revision, $actor, $state] = $this->documentExample(true);
