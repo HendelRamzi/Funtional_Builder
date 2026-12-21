@@ -134,7 +134,7 @@ final class WordExportPackage
         }
     }
 
-    /** @param iterable<array{style: string, text: array<string, string>, level?: int, bullet?: bool, numbered_list?: ?string, change?: ?string}> $paragraphs */
+    /** @param iterable<array{style: string, text: array<string, string>, level?: int, bullet?: bool, numbered_list?: ?string, change?: ?string, inline?: array<string, list<array{text: string, change?: string}>>}> $paragraphs */
     public function render(string $path, array $metadata, array $history, iterable $paragraphs): void
     {
         foreach ($this->parts as $part) {
@@ -194,7 +194,7 @@ final class WordExportPackage
             if (isset($data['level'])) {
                 $this->formatListParagraph($xpath, $paragraph, $data);
             }
-            $this->replaceText($xpath, $paragraph, $data['text']);
+            $this->replaceText($xpath, $paragraph, $data['text'], $data['inline'] ?? []);
             if (isset($data['change'])) {
                 $this->formatRevisionText($xpath, $paragraph, $data['change'] === 'deleted');
             }
@@ -208,24 +208,30 @@ final class WordExportPackage
 
     private function formatRevisionText(DOMXPath $xpath, DOMElement $paragraph, bool $deleted): void
     {
-        $document = $paragraph->ownerDocument;
-        // Direct run formatting leaves paragraph styles, including headings and numbering, intact.
         foreach ($xpath->query('.//w:r[w:t[string-length(.) > 0]]', $paragraph) as $run) {
-            $properties = $xpath->query('w:rPr', $run)->item(0)
-                ?? $run->insertBefore($document->createElementNS(self::W, 'w:rPr'), $run->firstChild);
-            $color = $xpath->query('w:color', $properties)->item(0)
-                ?? $properties->appendChild($document->createElementNS(self::W, 'w:color'));
-            foreach (['themeColor', 'themeTint', 'themeShade'] as $attribute) {
-                $color->removeAttributeNS(self::W, $attribute);
-            }
-            $color->setAttributeNS(self::W, 'w:val', 'FF0000');
-
-            if ($deleted) {
-                $strike = $xpath->query('w:strike', $properties)->item(0)
-                    ?? $properties->insertBefore($document->createElementNS(self::W, 'w:strike'), $color);
-                $strike->setAttributeNS(self::W, 'w:val', '1');
-            }
+            $this->formatRevisionRun($xpath, $run, $deleted);
         }
+    }
+
+    /** Le style du paragraphe et les propriétés du modèle restent sur le texte. */
+    private function formatRevisionRun(DOMXPath $xpath, DOMElement $run, bool $deleted): void
+    {
+        $document = $run->ownerDocument;
+        $properties = $xpath->query('w:rPr', $run)->item(0)
+            ?? $run->insertBefore($document->createElementNS(self::W, 'w:rPr'), $run->firstChild);
+        $color = $xpath->query('w:color', $properties)->item(0)
+            ?? $properties->appendChild($document->createElementNS(self::W, 'w:color'));
+        foreach (['themeColor', 'themeTint', 'themeShade'] as $attribute) {
+            $color->removeAttributeNS(self::W, $attribute);
+        }
+        $color->setAttributeNS(self::W, 'w:val', 'FF0000');
+
+        $strike = $xpath->query('w:strike', $properties)->item(0);
+        if ($deleted) {
+            $strike ??= $properties->insertBefore($document->createElementNS(self::W, 'w:strike'), $color);
+        }
+        $strike?->setAttributeNS(self::W, 'w:val', $deleted ? '1' : '0');
+        $xpath->query('w:dstrike', $properties)->item(0)?->setAttributeNS(self::W, 'w:val', '0');
     }
 
     private function formatListParagraph(DOMXPath $xpath, DOMElement $paragraph, array $data): void
@@ -522,29 +528,97 @@ final class WordExportPackage
         }
     }
 
-    private function replaceText(DOMXPath $xpath, DOMDocument|DOMElement $element, array $values): void
+    private function replaceText(DOMXPath $xpath, DOMDocument|DOMElement $element, array $values, array $inline = []): void
     {
         $map = [];
         foreach ($values as $key => $value) {
-            $map['${'.$key.'}'] = preg_replace('/[^\x{0009}\x{000A}\x{000D}\x{0020}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', (string) $value);
+            $map['${'.$key.'}'] = $this->xmlText((string) $value);
         }
+        $inlineMap = [];
+        foreach ($inline as $key => $spans) {
+            $inlineMap['${'.$key.'}'] = $spans;
+        }
+
+        $inlineMarkers = array_fill_keys(array_keys($inlineMap), '');
         foreach ($this->textNodes($xpath, $element) as $node) {
-            $text = strtr($node->textContent, $map);
-            if ($node->textContent === $text) {
+            if ($inlineMarkers !== [] && strtr($node->textContent, $inlineMarkers) !== $node->textContent) {
+                $segments = [];
+                foreach (preg_split('/(\$\{[a-z0-9_]+\})/', $node->textContent, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) as $part) {
+                    array_push($segments, ...($inlineMap[$part] ?? [['text' => $map[$part] ?? $part]]));
+                }
+                $this->replaceWithRuns($xpath, $node, $segments);
+
                 continue;
             }
 
-            $run = $node->parentNode;
-            foreach (preg_split('/\R/u', $text) as $index => $line) {
-                if ($index > 0) {
-                    $run->insertBefore($node->ownerDocument->createElementNS(self::W, 'w:br'), $node);
-                }
-                $replacement = $node->ownerDocument->createElementNS(self::W, 'w:t');
-                $replacement->setAttributeNS(self::XML, 'xml:space', 'preserve');
-                $replacement->appendChild($node->ownerDocument->createTextNode($line));
-                $run->insertBefore($replacement, $node);
+            $text = strtr($node->textContent, $map);
+            if ($node->textContent !== $text) {
+                $this->insertRunText($node->parentNode, $text, $node);
+                $node->parentNode->removeChild($node);
             }
-            $run->removeChild($node);
+        }
+    }
+
+    private function replaceWithRuns(DOMXPath $xpath, DOMElement $node, array $segments): void
+    {
+        $run = $node->parentNode;
+        $parent = $run->parentNode;
+        $properties = $xpath->query('w:rPr', $run)->item(0);
+        $cloneRun = function () use ($run, $properties): DOMElement {
+            $copy = $run->cloneNode(false);
+            if ($properties !== null) {
+                $copy->appendChild($properties->cloneNode(true));
+            }
+
+            return $copy;
+        };
+
+        // Un même run peut porter d'autres textes ou sauts de ligne après le marqueur.
+        $next = $run->nextSibling;
+        if ($node->nextSibling !== null) {
+            $tail = $cloneRun();
+            while ($node->nextSibling !== null) {
+                $tail->appendChild($node->nextSibling);
+            }
+            $parent->insertBefore($tail, $next);
+            $next = $tail;
+        }
+
+        foreach ($segments as $segment) {
+            $text = $this->xmlText($segment['text']);
+            if ($text === '') {
+                continue;
+            }
+            $copy = $cloneRun();
+            $this->insertRunText($copy, $text);
+            if (isset($segment['change'])) {
+                $this->formatRevisionRun($xpath, $copy, $segment['change'] === 'deleted');
+            }
+            $parent->insertBefore($copy, $next);
+        }
+
+        $run->removeChild($node);
+        if ($run->firstChild === null || ($run->childNodes->length === 1 && $run->firstChild === $properties)) {
+            $parent->removeChild($run);
+        }
+    }
+
+    private function xmlText(string $text): string
+    {
+        return preg_replace('/[^\x{0009}\x{000A}\x{000D}\x{0020}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', $text) ?? '';
+    }
+
+    private function insertRunText(DOMElement $run, string $text, ?DOMElement $before = null): void
+    {
+        $document = $run->ownerDocument;
+        foreach (preg_split('/\R/u', $text) as $index => $line) {
+            if ($index > 0) {
+                $run->insertBefore($document->createElementNS(self::W, 'w:br'), $before);
+            }
+            $replacement = $document->createElementNS(self::W, 'w:t');
+            $replacement->setAttributeNS(self::XML, 'xml:space', 'preserve');
+            $replacement->appendChild($document->createTextNode($line));
+            $run->insertBefore($replacement, $before);
         }
     }
 

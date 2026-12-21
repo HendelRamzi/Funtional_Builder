@@ -216,6 +216,87 @@ class WordExportTest extends TestCase
         $this->assertSame('FF0000', $xpath->evaluate('string(//w:body/w:p[contains(., "Nouvelle condition")]/w:r/w:rPr/w:color/@w:val)'));
     }
 
+    public function test_export_compares_modified_titles_paragraphs_and_list_items_in_their_original_styles(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->superAdmin()->create();
+        $base = DocumentRevision::factory()->create(['status' => 'published']);
+        app(SaveProjectWordTemplate::class)->save(
+            $base->document->project, $admin, UploadedFile::fake()->createWithContent('model.docx', $this->template()), null, null,
+        );
+
+        $type = ['id' => 101, 'section_code' => 'valve', 'rubrics' => [[
+            'id' => 102, 'label' => 'Condiciones', 'groups' => [
+                ['key' => 'paragraph', 'label' => null],
+                ['key' => 'sequence', 'label' => 'Marcha'],
+            ],
+        ]]];
+        $tree = $this->tree('MS332', $type);
+        $equipment = &$tree['sections'][0]['equipments'][0];
+        $equipment['description'] = 'Motor SO4';
+        $content = &$equipment['rubrics'][0]['content'];
+        $content['paragraph'][0]['data']['text'] = 'A < B';
+        $items = &$content['sequence'][0]['data']['items'];
+        $items = [
+            ['id' => (string) Str::uuid(), 'text' => 'Apertura manual de válvula'],
+            ['id' => (string) Str::uuid(), 'text' => 'Purgar el depósito'],
+            ['id' => (string) Str::uuid(), 'text' => 'Línea retirada'],
+        ];
+
+        $store = app(RevisionStore::class);
+        $store->write($base, $tree, $admin, journal: false);
+        $draft = DocumentRevision::factory()->for($base->document, 'document')->create([
+            'base_revision_id' => $base->id, 'sequence_number' => 1, 'save_version' => 1,
+        ]);
+        $store->write($draft, $tree, $admin, journal: false);
+
+        $equipment['tag'] = 'P3SC2MC01';
+        $content['paragraph'][0]['data']['text'] = 'B > C';
+        $items[0]['text'] = 'Apertura automática de válvula';
+        $items[1]['text'] = 'Arrancar bomba secundaria';
+        $items[2]['deleted_at'] = now()->toIso8601String();
+        $items[] = ['id' => (string) Str::uuid(), 'text' => 'Línea insertada'];
+        unset($equipment, $content, $items);
+        $store->write($draft, $tree, $admin);
+
+        app(ExportRevisionToWord::class)->download($draft, $admin);
+        $archive = new ZipArchive;
+        $this->assertTrue($archive->open(Storage::disk('local')->path(DocumentExport::query()->sole()->path)));
+        $xml = new DOMDocument;
+        try {
+            $this->assertTrue($xml->loadXML($archive->getFromName('word/document.xml')));
+        } finally {
+            $archive->close();
+        }
+
+        $xpath = new DOMXPath($xml);
+        $xpath->registerNamespace('w', self::W);
+        $title = '//w:body/w:p[w:pPr/w:pStyle[@w:val="Heading2"]]';
+        $this->assertSame('MS332 P3SC2MC01 Motor SO4', trim($xpath->evaluate("string($title)")));
+        $this->assertSame(1.0, $xpath->evaluate("count($title/w:r[w:t='MS332'][w:rPr/w:color[@w:val='FF0000']][w:rPr/w:strike[@w:val='1']])"));
+        $this->assertSame(1.0, $xpath->evaluate("count($title/w:r[w:t='P3SC2MC01'][w:rPr/w:color[@w:val='FF0000']][not(w:rPr/w:strike[@w:val='1'])])"));
+        $this->assertSame(1.0, $xpath->evaluate("count($title/w:r[w:t[normalize-space(.)='Motor SO4']][not(w:rPr/w:color)])"));
+
+        $paragraph = '//w:body/w:p[w:r/w:t="A < B"]';
+        $this->assertSame('A < B B > C', $xpath->evaluate("string($paragraph)"));
+        $this->assertSame(1.0, $xpath->evaluate("count($paragraph/w:r[w:t='A < B'][w:rPr/w:strike[@w:val='1']])"));
+        $this->assertSame(1.0, $xpath->evaluate("count($paragraph/w:r[w:t='B > C'][w:rPr/w:color[@w:val='FF0000']])"));
+
+        $partial = '//w:body/w:p[w:pPr/w:numPr][w:r/w:t="manual"]';
+        $this->assertSame('Apertura manual automática de válvula', $xpath->evaluate("string($partial)"));
+        $this->assertSame(1.0, $xpath->evaluate("count($partial/w:r[w:t='manual'][w:rPr/w:strike[@w:val='1']])"));
+        $this->assertSame(1.0, $xpath->evaluate("count($partial/w:r[w:t='automática'][w:rPr/w:color[@w:val='FF0000']][not(w:rPr/w:strike[@w:val='1'])])"));
+        $this->assertSame(1.0, $xpath->evaluate("count($partial/w:r[w:t=' de válvula'][not(w:rPr/w:color)])"));
+
+        foreach (['Purgar el depósito' => 'Arrancar bomba secundaria', 'Línea retirada' => 'Línea insertada'] as $old => $new) {
+            $oldLine = "//w:body/w:p[w:pPr/w:numPr][w:r[w:t='$old'][w:rPr/w:color[@w:val='FF0000']][w:rPr/w:strike[@w:val='1']]]";
+            $this->assertSame($old, $xpath->evaluate("string($oldLine)"));
+            $next = "$oldLine/following-sibling::*[1][self::w:p][w:pPr/w:numPr]";
+            $this->assertSame($new, $xpath->evaluate("string($next)"));
+            $this->assertSame(1.0, $xpath->evaluate("count($next/w:r[w:t='$new'][w:rPr/w:color[@w:val='FF0000']][not(w:rPr/w:strike[@w:val='1'])])"));
+        }
+    }
+
     public function test_detaching_the_active_template_keeps_its_history_and_does_not_restore_an_older_version(): void
     {
         Storage::fake('local');

@@ -71,7 +71,7 @@ final class ExportRevisionToWord
                 $export = DocumentExport::create([
                     'revision_id' => $revision->id,
                     'template_version' => 'project-'.$template->project_id.'-v'.$template->version,
-                    'renderer_version' => 'word-2',
+                    'renderer_version' => 'word-3',
                     'storage_disk' => $disk,
                     'path' => $path,
                     'checksum' => $checksum,
