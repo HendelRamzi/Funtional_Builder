@@ -103,9 +103,9 @@ final class PrototypeRevisions
             foreach ($children as $block) {
                 if ($block instanceof Block) {
                     $label = $block->getLabel();
-                    $block->label(fn (?array $state): HtmlString => $state === null
+                    $block->label(fn (?array $state, object $livewire): HtmlString => $state === null
                         ? new HtmlString(e($label))
-                        : self::line($component->getLivewire(), $state, (string) $label));
+                        : self::line($livewire, $state, (string) $label));
                 }
             }
         }

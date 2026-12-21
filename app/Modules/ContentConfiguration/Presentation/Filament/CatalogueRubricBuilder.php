@@ -3,7 +3,9 @@
 namespace App\Modules\ContentConfiguration\Presentation\Filament;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
+use Filament\Support\Enums\Alignment;
 use Illuminate\Support\Str;
 
 class CatalogueRubricBuilder extends Builder
@@ -29,6 +31,26 @@ class CatalogueRubricBuilder extends Builder
         return collect($blocks)
             ->sortBy(fn (Builder\Block $block): int => self::position($block->getName(), $positions))
             ->all();
+    }
+
+    public function getEditAction(): Action
+    {
+        return parent::getEditAction()
+            ->modalHeading(fn (array $arguments): string => $this->usesAlarmEditor($arguments)
+                ? __('Modifier les alarmes')
+                : __('filament-forms::components.builder.actions.edit.modal.heading'))
+            ->stickyModalFooter(fn (array $arguments): bool => $this->usesAlarmEditor($arguments))
+            ->modalFooterActionsAlignment(fn (array $arguments): Alignment => $this->usesAlarmEditor($arguments) ? Alignment::End : Alignment::Start)
+            ->modalSubmitActionLabel(fn (array $arguments): string => $this->usesAlarmEditor($arguments)
+                ? __('Enregistrer les modifications')
+                : __('filament-forms::components.builder.actions.edit.modal.actions.save.label'));
+    }
+
+    private function usesAlarmEditor(array $arguments): bool
+    {
+        $type = $this->getRawState()[$arguments['item'] ?? '']['type'] ?? null;
+
+        return is_string($type) && (bool) $this->getBlock($type)?->getMeta('alarm_editor');
     }
 
     public function sortStateByCatalogue(): void

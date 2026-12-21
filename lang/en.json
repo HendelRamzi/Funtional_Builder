@@ -616,5 +616,15 @@
     "Placez {condition} à l’endroit où la condition doit apparaître.": "Place {condition} where the condition should appear.",
     "Le texte doit contenir le repère {condition}.": "The text must include the {condition} placeholder.",
     "Avec condition": "With condition",
-    "Sans condition": "Without condition"
+    "Sans condition": "Without condition",
+    "Modifier les alarmes": "Edit alarms",
+    "Unité commune": "Shared unit",
+    "Alarme haute": "High alarm",
+    "Alarme basse": "Low alarm",
+    "Avertissement haut": "High warning",
+    "Avertissement bas": "Low warning",
+    "Nouvelle alarme": "New alarm",
+    "Durée": "Duration",
+    "Expression": "Expression",
+    "Enregistrer les modifications": "Save changes"
 }

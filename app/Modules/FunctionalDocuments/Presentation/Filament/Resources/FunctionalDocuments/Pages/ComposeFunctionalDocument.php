@@ -293,6 +293,7 @@ class ComposeFunctionalDocument extends Page
     protected function rubricAliasField(int $id, string $section): array
     {
         return [Select::make('display_name')->label(__('Nom affiché'))
+            ->extraFieldWrapperAttributes(['class' => 'document-rubric-display-name'])
             ->placeholder(__('Nom du catalogue'))->searchable()
             ->options(function (Get $get) use ($id, $section): array {
                 $labels = app(WordImportRubricAliases::class)->labels(auth()->id(), $id, $section);

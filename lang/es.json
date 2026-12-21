@@ -616,5 +616,15 @@
     "Placez {condition} à l’endroit où la condition doit apparaître.": "Coloca {condition} donde debe aparecer la condición.",
     "Le texte doit contenir le repère {condition}.": "El texto debe contener el marcador {condition}.",
     "Avec condition": "Con condición",
-    "Sans condition": "Sin condición"
+    "Sans condition": "Sin condición",
+    "Modifier les alarmes": "Editar alarmas",
+    "Unité commune": "Unidad común",
+    "Alarme haute": "Alarma alta",
+    "Alarme basse": "Alarma baja",
+    "Avertissement haut": "Aviso alto",
+    "Avertissement bas": "Aviso bajo",
+    "Nouvelle alarme": "Nueva alarma",
+    "Durée": "Duración",
+    "Expression": "Expresión",
+    "Enregistrer les modifications": "Guardar los cambios"
 }

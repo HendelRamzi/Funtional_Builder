@@ -378,11 +378,21 @@ trait ComposesDocument
 
                 return array_map(function (array $definition) use ($sectionCode): Block {
                     $compiled = app(CompileRubricDefinition::class)->handle($definition);
+                    $alarmEditor = in_array('alarms', array_column($compiled->groups, 'item_format'), true);
+                    $fields = [
+                        ...$this->rubricAliasField((int) $definition['id'], $sectionCode),
+                        ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true),
+                    ];
 
                     return Block::make('rubric_'.$definition['id'])
                         ->label(fn (?array $state): HtmlString => $this->rubricLabel($state, $this->currentRubricLabel((int) $definition['id'], $definition['label'])))
                         ->maxItems(PrototypeRevisions::blockLimit(...))
-                        ->schema([PrototypeRevisions::identity(), Hidden::make('rubric_id')->default($definition['id']), ...$this->rubricAliasField((int) $definition['id'], $sectionCode), ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true)])
+                        ->meta('alarm_editor', $alarmEditor)
+                        ->schema([
+                            PrototypeRevisions::identity(),
+                            Hidden::make('rubric_id')->default($definition['id']),
+                            ...($alarmEditor ? [Group::make($fields)->extraAttributes(['class' => 'document-alarm-editor'])->columnSpanFull()] : $fields),
+                        ])
                         ->preview($this->rubricPreviewView());
                 }, $configuration['rubrics']);
             })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()

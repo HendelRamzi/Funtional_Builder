@@ -616,5 +616,15 @@
     "Placez {condition} à l’endroit où la condition doit apparaître.": "Posa {condition} on ha d’aparèixer la condició.",
     "Le texte doit contenir le repère {condition}.": "El text ha de contenir el marcador {condition}.",
     "Avec condition": "Amb condició",
-    "Sans condition": "Sense condició"
+    "Sans condition": "Sense condició",
+    "Modifier les alarmes": "Edita les alarmes",
+    "Unité commune": "Unitat comuna",
+    "Alarme haute": "Alarma alta",
+    "Alarme basse": "Alarma baixa",
+    "Avertissement haut": "Avís alt",
+    "Avertissement bas": "Avís baix",
+    "Nouvelle alarme": "Alarma nova",
+    "Durée": "Durada",
+    "Expression": "Expressió",
+    "Enregistrer les modifications": "Desa els canvis"
 }

@@ -16,6 +16,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
@@ -32,18 +33,23 @@ final class RubricFormGenerator
     public function generate(RubricDefinition $definition, ?Closure $decorate = null, bool $retainedItems = false): array
     {
         $fields = [];
-        foreach ($definition->groups as $group) {
+        $alarmEditor = $retainedItems && in_array('alarms', array_column($definition->groups, 'item_format'), true);
+        foreach ($definition->groups as $index => $group) {
             $optional = $group['optional'] ?? false;
+            $alarmGroup = $alarmEditor && $group['item_format'] === 'alarms';
+            $compactContent = $alarmEditor && $group['item_format'] === 'text'
+                && in_array($group['allowed_blocks'][0], ['bullet_list', 'numbered_list'], true);
             $label = $group['label'] ?? __('Contenu');
             // Le compilateur garantit un unique format pour chaque groupe.
-            $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems, $group['required'] || $optional);
-            if ($optional) {
+            $block = $this->block(BlockType::from($group['allowed_blocks'][0]), $group['max_depth'], $group['max_text_length'], $group['item_format'], $retainedItems, $group['required'] || $optional, $alarmEditor);
+            if ($optional || $compactContent) {
                 $block->label($label);
             }
             $field = Builder::make('content.'.$group['key'])->label($label)
                 ->meta('optional_group', $optional)->hiddenLabel($optional || blank($group['label']))
-                ->blocks([$block])->blockNumbers(false)->collapsible($group['allowed_blocks'][0] !== BlockType::NestedList->value)
-                ->blockHeaders($optional || $group['allowed_blocks'][0] !== BlockType::NestedList->value)
+                ->blocks([$block])->blockNumbers(false)
+                ->collapsible((! $alarmGroup || $optional) && $group['allowed_blocks'][0] !== BlockType::NestedList->value)
+                ->blockHeaders($optional || (! $alarmGroup && $group['allowed_blocks'][0] !== BlockType::NestedList->value))
                 ->extraAttributes($group['allowed_blocks'][0] === BlockType::NestedList->value ? ['class' => 'document-nested-group'] : [])
                 ->aboveContent($group['allowed_blocks'][0] === BlockType::NestedList->value
                     ? fn (): HtmlString => new HtmlString(view('filament.pages.partials.nested-list-styles')->render()) : null)
@@ -87,6 +93,12 @@ final class RubricFormGenerator
                         }
                     }
                 })->columnSpanFull();
+            if ($alarmGroup) {
+                $field->extraAttributes(['class' => 'document-alarm-group'.($optional ? '' : ' document-alarm-group-fixed').($index === 0 && ! $optional ? ' document-alarm-group-primary' : '')])
+                    ->aboveContent(fn (): HtmlString => new HtmlString(view('filament.pages.partials.document-alarm-editor-styles')->render()));
+            } elseif ($compactContent) {
+                $field->extraAttributes(['class' => 'document-alarm-content-group']);
+            }
             // Le titre du groupe suffit : aucun en-tête technique de bloc supplémentaire.
             $fields[] = ! $optional && $group['allowed_blocks'][0] === BlockType::NestedList->value
                 ? Section::make($group['label'])->key('group_'.$group['key'], isInheritable: false)->schema([$field->hiddenLabel()])->columnSpanFull()
@@ -103,17 +115,22 @@ final class RubricFormGenerator
     }
 
     /** Les schémas sont construits uniquement à partir du catalogue développé. */
-    private function block(BlockType $type, int $depth, int $textLimit, string $itemFormat, bool $retainedItems, bool $required): Block
+    private function block(BlockType $type, int $depth, int $textLimit, string $itemFormat, bool $retainedItems, bool $required, bool $alarmEditor): Block
     {
         $fields = match ($type) {
             BlockType::Paragraph => [Textarea::make('text')->label(__('Texte'))->required()->rows(4)->maxLength($textLimit)],
             BlockType::BulletList => match ($itemFormat) {
-                'alarms' => [TextInput::make('unit')->label(__('Unité commune aux alarmes'))->default('%')->required(fn (Get $get): bool => $required || ! empty($get('alarms')))->maxLength(30)->live(onBlur: true), $this->alarms($retainedItems)],
+                'alarms' => [
+                    TextInput::make('unit')->label(__($alarmEditor ? 'Unité commune' : 'Unité commune aux alarmes'))
+                        ->extraFieldWrapperAttributes(['class' => 'document-alarm-unit'])
+                        ->default('%')->required(fn (Get $get): bool => $required || ! empty($get('alarms')))->maxLength(30)->live(onBlur: true),
+                    $this->alarms($retainedItems, $alarmEditor),
+                ],
                 'parameters' => [$this->structuredItems('P', $textLimit, $required)],
                 'timers' => [$this->structuredItems('T', $textLimit, $required)],
-                default => [$this->listItems($textLimit, $required)],
+                default => [$this->listItems($textLimit, $required, $alarmEditor)],
             },
-            BlockType::NumberedList => [$this->listItems($textLimit, $required)],
+            BlockType::NumberedList => [$this->listItems($textLimit, $required, $alarmEditor)],
             BlockType::NestedList => [$this->nestedItems(1, $depth, $textLimit, $required)],
         };
 
@@ -139,12 +156,20 @@ final class RubricFormGenerator
             });
     }
 
-    private function listItems(int $textLimit, bool $required): Repeater
+    private function listItems(int $textLimit, bool $required, bool $compact = false): Repeater
     {
+        $text = TextInput::make('text')->label(__('Texte'))->maxLength($textLimit);
+        if ($compact) {
+            $text->hiddenLabel()->placeholder(__('Ajouter un élément'))
+                ->prefixIcon(fn (Get $get): ?Heroicon => $get('_placeholder') ? Heroicon::Plus : null);
+        }
+
         return AutomaticListItems::configure(Repeater::make('items')->label(__('Éléments'))->schema([
-            AutomaticListItems::text(TextInput::make('text')->label(__('Texte'))->maxLength($textLimit)),
+            AutomaticListItems::text($text),
             AutomaticListItems::marker(),
-        ])->minItems($required ? 1 : 0));
+        ])->minItems($required ? 1 : 0)
+            ->extraAttributes($compact ? ['class' => 'document-alarm-content'] : [])
+            ->hiddenLabel($compact));
     }
 
     /** Seule la profondeur configurée génère des sous-listes supplémentaires. */
@@ -180,61 +205,81 @@ final class RubricFormGenerator
             ->addBetweenAction(fn (Action $action): Action => $action->hidden()));
     }
 
-    private function alarms(bool $retainedItems): Repeater
+    private function alarms(bool $retainedItems, bool $compact): Repeater
     {
-        return Repeater::make('alarms')->label(__('Alarmas'))->schema([
+        $alarms = Repeater::make('alarms')->label(__($compact ? 'Alarmes' : 'Alarmas'))->schema([
             Select::make('code')->label(__('Type'))->options(['AH' => 'AH', 'AL' => 'AL', 'WH' => 'WH', 'WL' => 'WL'])
-                ->required()->when(! $retainedItems, fn (Select $field): Select => $field->disableOptionsWhenSelectedInSiblingRepeaterItems()),
+                ->required()->live(condition: $compact)->when(! $retainedItems, fn (Select $field): Select => $field->disableOptionsWhenSelectedInSiblingRepeaterItems()),
             TextInput::make('value')->label(__('Valeur'))->numeric()->suffix(fn (Get $get): string => $get('../../unit') ?? '%')->required(),
-            $this->delayFields(),
-            $this->conditionFields(),
-        ])->columns(2)->defaultItems(0)->maxItems(4)->addActionLabel(__('Ajouter une alarme'));
+            $this->delayFields($compact),
+            $this->conditionFields($compact),
+        ])->columns($compact ? ['md' => 2] : 2)->defaultItems(0)->maxItems(4)->addActionLabel(__('Ajouter une alarme'));
+
+        if ($compact) {
+            $alarms->extraFieldWrapperAttributes(['class' => 'document-alarm-list'])
+                ->itemLabel(function (array $state): HtmlString {
+                    $code = $state['code'] ?? null;
+                    $label = match ($code) {
+                        'AH' => __('Alarme haute'),
+                        'AL' => __('Alarme basse'),
+                        'WH' => __('Avertissement haut'),
+                        'WL' => __('Avertissement bas'),
+                        default => __('Nouvelle alarme'),
+                    };
+
+                    return new HtmlString(filled($code) ? '<span class="document-alarm-code">'.e($code).'</span> '.e($label) : e($label));
+                })
+                ->afterLabel(fn (Repeater $component): array => [$component->getAction('add')->icon(Heroicon::Plus)->outlined()])
+                ->addBetweenAction(fn (Action $action): Action => $action->hidden());
+        }
+
+        return $alarms;
     }
 
-    private function delayFields(): Group
+    private function delayFields(bool $compact = false): Group
     {
         return Group::make([
-            Radio::make('delay_enabled')->label(__('Retard d’activation'))
+            ($compact ? Toggle::make('delay_enabled')->inline() : Radio::make('delay_enabled')
                 ->boolean(__('Avec retard d’activation'), __('Sans retard'))
                 ->options([0 => __('Sans retard'), 1 => __('Avec retard d’activation')])
                 ->descriptions([
                     0 => 'L’alarme s’active immédiatement.',
                     1 => 'L’alarme s’active après la durée indiquée ci-dessous.',
-                ])->columns(1)->live()->dehydrated(false)
-                ->afterStateHydrated(fn (Radio $component, Get $get) => $component->state(filled($get('delay'))))
+                ])->columns(1))->label(__('Retard d’activation'))->live()->dehydrated(false)
+                ->afterStateHydrated(fn (Toggle|Radio $component, Get $get) => $component->state(filled($get('delay'))))
                 ->afterStateUpdated(function (bool $state, Set $set): void {
                     if (! $state) {
                         $set('delay', null);
                     }
                 }),
-            TextInput::make('delay')->label(__('Durée du retard'))->numeric()->minValue(1)->suffix('s')
+            TextInput::make('delay')->label(__($compact ? 'Durée' : 'Durée du retard'))->numeric()->minValue(1)->suffix('s')
                 ->meta('conditionally_required', true)
                 ->visible(fn (Get $get): bool => (bool) $get('delay_enabled'))
                 ->required(fn (Get $get): bool => (bool) $get('delay_enabled'))
                 ->dehydratedWhenHidden()
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): mixed => $get('delay_enabled') ? $state : null),
-        ])->columnSpanFull();
+        ])->columnSpan($compact ? 1 : 'full');
     }
 
-    private function conditionFields(): Group
+    private function conditionFields(bool $compact = false): Group
     {
         return Group::make([
-            Radio::make('condition_enabled')->label(__('Conditionado'))
-                ->boolean(__('Avec condition'), __('Sans condition'))
-                ->columns(1)->live()->dehydrated(false)
-                ->afterStateHydrated(fn (Radio $component, Get $get) => $component->state(filled($get('condition'))))
+            ($compact ? Toggle::make('condition_enabled')->inline() : Radio::make('condition_enabled')
+                ->boolean(__('Avec condition'), __('Sans condition'))->columns(1))
+                ->label(__($compact ? 'Condition' : 'Conditionado'))->live()->dehydrated(false)
+                ->afterStateHydrated(fn (Toggle|Radio $component, Get $get) => $component->state(filled($get('condition'))))
                 ->afterStateUpdated(function (bool $state, Set $set): void {
                     if (! $state) {
                         $set('condition', null);
                     }
                 }),
-            TextInput::make('condition')->label(__('Condition'))->trim()->maxLength(255)
+            TextInput::make('condition')->label(__($compact ? 'Expression' : 'Condition'))->trim()->maxLength(255)
                 ->meta('conditionally_required', true)
                 ->visible(fn (Get $get): bool => (bool) $get('condition_enabled'))
                 ->required(fn (Get $get): bool => (bool) $get('condition_enabled'))
                 ->dehydratedWhenHidden()
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): mixed => $get('condition_enabled') ? $state : null),
-        ])->columnSpanFull();
+        ])->columnSpan($compact ? 1 : 'full');
     }
 
     /** Contrôle aussi les sous-listes injectées au-delà des champs rendus. */
