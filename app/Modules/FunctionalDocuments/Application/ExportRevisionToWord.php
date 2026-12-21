@@ -96,15 +96,11 @@ final class ExportRevisionToWord
     private function history(DocumentRevision $revision): array
     {
         $entries = $revision->document->revisions()->where('status', 'published')
-            ->where('id', '<', $revision->id)->orderBy('id')->get()->push($revision);
+            ->where('id', '<', $revision->id)->orderBy('id')->get();
 
         return $entries->map(fn (DocumentRevision $entry): array => [
             'history_revision' => $entry->label,
-            'history_description' => $entry->publication_comment ?? match ($entry->status) {
-                'draft' => __('Brouillon'),
-                'submitted' => __('En attente'),
-                default => '',
-            },
+            'history_description' => $entry->publication_comment ?? '',
         ])->all();
     }
 }

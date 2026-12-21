@@ -128,7 +128,7 @@ class WordExportTest extends TestCase
             $this->assertStringNotContainsString('w:color w:val="FF0000"', $xml);
             $this->assertStringNotContainsString('w:strike w:val="1"', $xml);
             $this->assertStringNotContainsString('XV-202', $xml);
-            $this->assertStringContainsString('Version initiale', $xml);
+            $this->assertStringNotContainsString('Version initiale', $xml);
             $this->assertStringContainsString('Palier 3', $xml);
             $this->assertStringContainsString('Premier point', $xml);
             $this->assertStringContainsString('w:lvlText w:val="%1."', $archive->getFromName('word/numbering.xml'));
@@ -162,7 +162,7 @@ class WordExportTest extends TestCase
     {
         Storage::fake('local');
         $admin = User::factory()->superAdmin()->create();
-        $base = DocumentRevision::factory()->create(['status' => 'published']);
+        $base = DocumentRevision::factory()->create(['status' => 'published', 'publication_comment' => 'Version initiale']);
         $project = $base->document->project;
         app(SaveProjectWordTemplate::class)->save($project, $admin, UploadedFile::fake()->createWithContent('model.docx', $this->template()), null, null);
 
@@ -202,6 +202,8 @@ class WordExportTest extends TestCase
 
         $xpath = new DOMXPath($xml);
         $xpath->registerNamespace('w', self::W);
+        $this->assertSame(1.0, $xpath->evaluate('count(//w:body/w:p[contains(., "Version initiale")])'));
+        $this->assertSame(0.0, $xpath->evaluate('count(//w:body/w:p[contains(., "Brouillon")])'));
         $added = '//w:body/w:p[contains(., "XV-303")]';
         $deleted = '//w:body/w:p[contains(., "XV-202")]';
         foreach ([$added, $deleted] as $heading) {
