@@ -95,12 +95,36 @@
             const key = marker.dataset.documentEquipment;
             card.id = 'document-equipment-' + key;
             card.classList.add('document-equipment-target');
-            const status = marker.dataset.navigationStatus || (card.querySelector('[data-revision]') ? 'modified' : '');
-            return { key, status, tag: marker.dataset.tag || '', description: marker.dataset.description || '', sectionCode: list.dataset.documentEquipmentList, sectionLabel: list.dataset.documentSectionLabel, openComments: Number(marker.dataset.commentsOpen || 0), resolvedComments: Number(marker.dataset.commentsResolved || 0) };
+            return { key, ...this.equipmentIdentity(card, marker), sectionCode: list.dataset.documentEquipmentList, sectionLabel: list.dataset.documentSectionLabel, openComments: Number(marker.dataset.commentsOpen || 0), resolvedComments: Number(marker.dataset.commentsResolved || 0) };
         }).filter(Boolean);
         if (!this.activeItem) this.activeKey = null;
         this.filter();
         this.observeVisible();
+    },
+    equipmentIdentity(card, marker, input = null) {
+        const savedTag = marker.dataset.tag || '';
+        const savedDescription = marker.dataset.description || '';
+        const value = (name, fallback) => {
+            const field = card.querySelector('[data-document-equipment-field=' + name + ']');
+            if (input && field === input) return input.value;
+            const path = field?.dataset.documentEquipmentStatePath;
+            return path ? String(this.$wire.$get(path) ?? fallback) : fallback;
+        };
+        const tag = value('tag', savedTag);
+        const description = value('description', savedDescription);
+        const pending = marker.hasAttribute('data-compare-equipment-identity')
+            && (tag.trim() !== savedTag.trim() || description.trim() !== savedDescription.trim());
+        const status = marker.dataset.navigationStatus || (pending || card.querySelector('[data-revision]') ? 'modified' : '');
+        return { tag, description, status };
+    },
+    syncEquipmentIdentity(input) {
+        const path = input.dataset?.documentEquipmentStatePath;
+        if (!path) return;
+        this.$wire.$set(path, input.value, false);
+        const card = input.closest('.document-equipment-target');
+        const marker = card?.querySelector('[data-document-equipment]');
+        const item = marker && this.items.find(row => row.key === marker.dataset.documentEquipment);
+        if (item) Object.assign(item, this.equipmentIdentity(card, marker, input));
     },
     card(key) { return this.root.querySelector('#' + CSS.escape('document-equipment-' + key)); },
     showView(mode) {

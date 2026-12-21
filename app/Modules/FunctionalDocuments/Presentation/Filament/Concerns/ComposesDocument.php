@@ -148,8 +148,8 @@ trait ComposesDocument
                 PrototypeRevisions::identity(),
                 PrototypeRevisions::collection(Repeater::make('equipments')->hiddenLabel()->schema([
                     PrototypeRevisions::identity(),
-                    PrototypeRevisions::field(TextInput::make('tag')->label(__('Tag'))->required($this->requiresCompleteContent())->live(debounce: 400), neutralText: true),
-                    PrototypeRevisions::field(TextInput::make('description')->label(__('Description'))->required($this->requiresCompleteContent())->live(onBlur: true), neutralText: true),
+                    $this->equipmentIdentityField(TextInput::make('tag')->label(__('Tag'))->live(debounce: 400)),
+                    $this->equipmentIdentityField(TextInput::make('description')->label(__('Description'))->live(onBlur: true)),
                     // Le type est choisi à l'ajout et ne se modifie pas dans la carte.
                     Hidden::make('equipment_type_id')->required()->rules([Rule::in(array_keys($this->configurations))]),
                     $this->rubrics(),
@@ -191,8 +191,10 @@ trait ComposesDocument
                             ])->render()
                             : PrototypeRevisions::line($this, $state, $label, $original, $deleted);
 
+                        $comparesIdentity = $this->showRevisionChanges && $reference !== [] && ! $deleted ? ' data-compare-equipment-identity' : '';
+
                         return new HtmlString(
-                            '<span data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'" data-navigation-status="'.e($navigationStatus ?? '').'">'.$title.'</span>',
+                            '<span'.$comparesIdentity.' data-document-equipment="'.e($key).'" data-tag="'.e($state['tag'] ?? '').'" data-description="'.e($state['description'] ?? '').'" data-comments-open="'.$counts['open'].'" data-comments-resolved="'.$counts['resolved'].'" data-navigation-status="'.e($navigationStatus ?? '').'">'.$title.'</span>',
                         );
                     })
                     ->cloneable()->cloneAction(fn (Action $action): Action => $this->duplicateEquipmentAction($action, $sectionCode))
@@ -241,6 +243,26 @@ trait ComposesDocument
                     ->addable(fn (Builder $component): bool => $component->getBlockPickerBlocks() !== []),
             ])->columnSpanFull(),
         ]);
+    }
+
+    private function equipmentIdentityField(TextInput $field): TextInput
+    {
+        PrototypeRevisions::field($field->required($this->requiresCompleteContent()), neutralText: true);
+
+        if ($this->defersEquipmentIdentity()) {
+            $field->live(condition: false)
+                ->extraInputAttributes(fn (TextInput $component): array => [
+                    'data-document-equipment-field' => $component->getName(),
+                    'data-document-equipment-state-path' => $component->getStatePath(),
+                ], merge: true);
+        }
+
+        return $field;
+    }
+
+    protected function defersEquipmentIdentity(): bool
+    {
+        return false;
     }
 
     /** La copie possède ses propres identités ; les discussions restent sur l'original. */

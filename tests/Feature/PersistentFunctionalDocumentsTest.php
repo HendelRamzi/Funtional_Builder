@@ -27,6 +27,7 @@ use Database\Seeders\DocumentBuilderDemoSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Field;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -479,7 +480,17 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $page->callAction(TestAction::make('add')->schemaComponent($equipments, 'form'), data: ['equipment_type_id' => $type->id])
             ->assertHasNoErrors();
         $new = array_key_last($page->get("data.$equipments"));
-        $page->set("data.$equipments.$new.tag", 'XV-NEW');
+        $page->assertFormFieldExists("$equipments.$new.tag", fn (Field $field): bool => $field->getStateBindingModifiers() === [])
+            ->assertFormFieldExists("$equipments.$new.description", fn (Field $field): bool => $field->getStateBindingModifiers() === []);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $page->set("data.$equipments.$new.tag", 'XV-NEW')
+                ->set("data.$equipments.$new.description", 'Description différée');
+            $this->assertEmpty(array_filter(DB::getQueryLog(), fn (array $query): bool => preg_match('/from [`"]equipments[`"]/i', $query['query'])));
+        } finally {
+            DB::disableQueryLog();
+        }
 
         $rubric = Rubric::factory()->create(['label' => 'Rubrique créée pendant la saisie']);
         app(SyncEquipmentRubrics::class)->handle($type, [...$type->rubrics->modelKeys(), $rubric->id]);
@@ -491,6 +502,7 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $page->call('saveDocument')->assertHasNoErrors();
         $rows = app(RevisionContent::class)->read($draft->fresh())->sections[0]['equipments'];
         $this->assertCount(2, $rows);
+        $this->assertSame('Description différée', collect($rows)->firstWhere('tag', 'XV-NEW')['description']);
         foreach ($rows as $equipment) {
             $this->assertContains($rubric->id, array_column($equipment['type']['rubrics'], 'id'));
             $this->assertContains((string) $rubric->id, array_column($equipment['rubrics'], 'source_key'));

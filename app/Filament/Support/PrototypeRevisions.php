@@ -45,19 +45,26 @@ final class PrototypeRevisions
         return $state;
     }
 
-    /** Snapshot pris après hydratation, conservé dans une propriété Livewire verrouillée. */
-    public static function reference(array $state): array
+    /** La comparaison a besoin des valeurs des lignes et de l’ordre historique des listes. */
+    public static function reference(array $state, bool $comparisonOnly = false): array
     {
         if (NormalizeListInput::isPlaceholder($state)) {
             return [];
         }
         $reference = [];
         if (isset($state['_tracking_id'])) {
-            $reference[$state['_tracking_id']] = $state;
+            $row = $state;
+            if ($comparisonOnly) {
+                $row = array_filter($state, fn (mixed $value): bool => ! is_array($value));
+                if (isset($state['items'])) {
+                    $row['items'] = array_map(fn (string $id): array => ['_tracking_id' => $id], array_column($state['items'], '_tracking_id'));
+                }
+            }
+            $reference[$state['_tracking_id']] = $row;
         }
         foreach ($state as $value) {
             if (is_array($value)) {
-                $reference += self::reference($value);
+                $reference += self::reference($value, $comparisonOnly);
             }
         }
 

@@ -186,9 +186,30 @@ final class RevisionStore
         DB::table('revision_elements')->where('revision_id', $revision->id)->whereNotNull('parent_element_id')->delete();
         DB::table('revision_elements')->where('revision_id', $revision->id)->delete();
         $entries = [];
-        $visit = function (array $nodes, string $kind, ?string $parent = null, string $section = '') use (&$visit, &$entries, $revision, $user): void {
+        $definitions = [];
+        $definitionVersion = function (string $source, array $definition) use (&$definitions, $user): RubricDefinitionVersion {
+            $hash = $this->hash($definition);
+
+            return $definitions[$source][$hash] ??= RubricDefinitionVersion::firstOrCreate(
+                ['source_key' => $source, 'content_hash' => $hash],
+                fn (): array => [
+                    'rubric_id' => Rubric::find($source)?->id,
+                    'version_number' => (RubricDefinitionVersion::where('source_key', $source)->max('version_number') ?? 0) + 1,
+                    'definition' => $definition,
+                    'created_by' => $user->id,
+                ],
+            );
+        };
+        $visit = function (array $nodes, string $kind, ?string $parent = null, string $section = '') use (&$visit, &$entries, $revision, $user, $definitionVersion): void {
             foreach ($nodes as $position => $node) {
-                $element = DocumentElement::firstOrCreate(['id' => $node['id']], ['functional_document_id' => $revision->functional_document_id, 'kind' => $kind, 'source_key' => $node['source_key'] ?? null, 'equipment_type_id' => $kind === 'equipment' ? Equipment::find($node['source_key'])?->id : null, 'rubric_id' => $kind === 'rubric' ? Rubric::find($node['source_key'])?->id : null, 'created_by' => $user->id]);
+                $element = DocumentElement::firstOrCreate(['id' => $node['id']], fn (): array => [
+                    'functional_document_id' => $revision->functional_document_id,
+                    'kind' => $kind,
+                    'source_key' => $node['source_key'] ?? null,
+                    'equipment_type_id' => $kind === 'equipment' ? Equipment::find($node['source_key'])?->id : null,
+                    'rubric_id' => $kind === 'rubric' ? Rubric::find($node['source_key'])?->id : null,
+                    'created_by' => $user->id,
+                ]);
                 if ($element->functional_document_id !== $revision->functional_document_id || $element->kind !== $kind) {
                     throw new \LogicException('Identité documentaire incompatible.');
                 }
@@ -197,20 +218,15 @@ final class RevisionStore
                 }
                 $definitionId = null;
                 if ($kind === 'rubric') {
-                    $hash = $this->hash($node['definition']);
-                    $definition = RubricDefinitionVersion::firstOrCreate(['source_key' => $node['source_key'], 'content_hash' => $hash], ['rubric_id' => Rubric::find($node['source_key'])?->id, 'version_number' => (RubricDefinitionVersion::where('source_key', $node['source_key'])->max('version_number') ?? 0) + 1, 'definition' => $node['definition'], 'created_by' => $user->id]);
-                    $definitionId = $definition->id;
+                    $definitionId = $definitionVersion((string) $node['source_key'], $node['definition'])->id;
                 }
                 $payload = array_diff_key($node, array_flip(['id', 'equipments', 'rubrics', 'definition', 'deleted_at', 'deleted_by', 'deleted_individually']));
                 // Les rubriques sont figées séparément : le type ne recopie pas leurs définitions.
                 if ($kind === 'equipment') {
-                    $payload['type']['rubrics'] = array_map(function (array $rubric) use ($user): array {
-                        $source = (string) $rubric['id'];
-                        $hash = $this->hash($rubric);
-                        $definition = RubricDefinitionVersion::firstOrCreate(['source_key' => $source, 'content_hash' => $hash], ['rubric_id' => Rubric::find($source)?->id, 'version_number' => (RubricDefinitionVersion::where('source_key', $source)->max('version_number') ?? 0) + 1, 'definition' => $rubric, 'created_by' => $user->id]);
-
-                        return ['id' => $rubric['id'], 'definition_version_id' => $definition->id];
-                    }, $payload['type']['rubrics'] ?? []);
+                    $payload['type']['rubrics'] = array_map(fn (array $rubric): array => [
+                        'id' => $rubric['id'],
+                        'definition_version_id' => $definitionVersion((string) $rubric['id'], $rubric)->id,
+                    ], $payload['type']['rubrics'] ?? []);
                 }
                 $payload = $this->compactStatus($payload);
                 $hash = $this->hash(['payload' => $payload, 'definition' => $definitionId]);

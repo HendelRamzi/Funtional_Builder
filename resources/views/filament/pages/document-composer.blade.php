@@ -13,6 +13,7 @@
     {{-- Le filtre ne modifie jamais l'état du formulaire : les cartes restent montées. --}}
     <div x-data="@include('filament.pages.partials.document-navigation-state')" x-on:form-validation-error.window="query = ''"
         x-bind:data-document-view="viewMode" @if (method_exists($this, 'saveDocument') && ! $this->canEdit) data-document-read-only @endif
+        x-on:input="syncEquipmentIdentity($event.target)"
         x-on:document-validation-focus.window="focusValidationIssue($event.detail)" class="document-workspace">
         <style>
             .document-workspace {

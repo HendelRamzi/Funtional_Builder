@@ -29,11 +29,13 @@ use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
+use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Enums\Width;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -114,9 +116,21 @@ class ComposeFunctionalDocument extends Page
         return $revision;
     }
 
-    public function hydrate(): void
+    #[Exposed]
+    public function mountAction(string $name, array $arguments = [], array $context = []): mixed
     {
-        $this->refreshEquipmentCatalogue();
+        $component = $context['schemaComponent'] ?? '';
+        if ($name === 'add' && is_string($component) && Str::endsWith($component, ['.equipments', '.rubrics'])) {
+            Gate::authorize('update', $this->draft());
+            $this->refreshEquipmentCatalogue();
+        }
+
+        return parent::mountAction($name, $arguments, $context);
+    }
+
+    protected function defersEquipmentIdentity(): bool
+    {
+        return true;
     }
 
     private function refreshEquipmentCatalogue(): void
@@ -158,7 +172,7 @@ class ComposeFunctionalDocument extends Page
         $this->revisionDeleted = [];
         $this->form->fill($content->formState($tree, $this->rubricCataloguePositions()));
         $this->revisionReference = $this->showRevisionChanges
-            ? PrototypeRevisions::reference($content->formState(app(RevisionStore::class)->reference($draft)))
+            ? PrototypeRevisions::reference($content->formState(app(RevisionStore::class)->reference($draft)), comparisonOnly: true)
             : [];
         $interface = PrototypeRevisions::reference($this->data);
         foreach ($content->index($tree) as $id => $node) {
@@ -333,7 +347,11 @@ class ComposeFunctionalDocument extends Page
 
     public function refreshDocumentStatus(): void
     {
-        $this->canEdit = $this->draft()->status === 'draft' && auth()->user()->can('update', $this->draft());
+        $draft = $this->draft();
+        $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
+        if ($this->canEdit) {
+            $this->refreshEquipmentCatalogue();
+        }
         $this->refreshComments();
     }
 
