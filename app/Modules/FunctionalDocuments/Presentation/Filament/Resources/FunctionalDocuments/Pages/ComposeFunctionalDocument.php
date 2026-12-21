@@ -294,7 +294,10 @@ class ComposeFunctionalDocument extends Page
     {
         return [Select::make('display_name')->label(__('Nom affiché'))
             ->extraFieldWrapperAttributes(['class' => 'document-rubric-display-name'])
-            ->placeholder(__('Nom du catalogue'))->searchable()
+            ->placeholder(fn (Get $get): string => $this->rubricLabels[$id]
+                ?? $this->frozenRubrics[$get('_tracking_id') ?? '']['label']
+                ?? __('Nom du catalogue'))
+            ->searchable()
             ->options(function (Get $get) use ($id, $section): array {
                 $labels = app(WordImportRubricAliases::class)->labels(auth()->id(), $id, $section);
                 $current = $this->savedRubricNames[$get('_tracking_id') ?? ''] ?? null;

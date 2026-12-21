@@ -217,6 +217,9 @@ class OptionalRubricContentTest extends TestCase
         app(WordImportRubricAliases::class)->remember($actor->id, 'so4', 'motor', 'Setpoint externo', $catalogue->id);
 
         $page->mountAction($edit, arguments: ['item' => $rubric])
+            ->assertMountedActionModalSee('Setpoint courant')
+            ->assertMountedActionModalSee('Setpoint externo')
+            ->assertSet('mountedActions.0.data.display_name', null)
             ->callAction(TestAction::make('add')->schemaComponent('content.externo', 'mountedActionSchema0'), arguments: ['block' => 'nested_list'])
             ->assertHasNoErrors();
         $block = array_key_first($page->get('mountedActions.0.data.content.externo'));
