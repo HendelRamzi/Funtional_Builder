@@ -74,6 +74,8 @@ final class PreviewFunctionalWordImport
             array_unshift($warnings, 'Aucune section du catalogue n’a été reconnue en Heading 01.');
         }
 
+        $state['sections'] = array_values(DocumentSectionType::orderRows($state['sections'], 'type', $sections));
+
         return compact('state', 'warnings', 'sources', 'targets', 'deletionProtection');
     }
 

@@ -70,12 +70,15 @@ final class ImportWordRevision
         $rubrics = Rubric::query()->get(['id', 'label', 'definition'])->mapWithKeys(fn (Rubric $rubric): array => [
             $rubric->id => ['label' => $rubric->label, 'groups' => array_column($rubric->definition['groups'] ?? [], 'label', 'key')],
         ])->all();
-        $this->merge->withLabels(DocumentSectionType::options(), $rubrics);
+        $sections = DocumentSectionType::options();
+        $this->merge->withLabels($sections, $rubrics);
 
         $plan = $this->merge->plan(
             $this->content->formState($base), $this->content->formState($current), $word,
             $deleted, $complete, $matches, $choices, $deletionProtection,
         );
+
+        $plan['state']['sections'] = DocumentSectionType::orderRows($plan['state']['sections'], 'type', $sections);
 
         return [...$plan, 'types' => $this->wordImport->missingTypes($plan['state']), 'draft' => $draft?->label, 'base' => $draft?->baseRevision?->label ?? $reference?->label];
     }

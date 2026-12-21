@@ -11,6 +11,7 @@ use App\Modules\ContentConfiguration\Infrastructure\Eloquent\Rubric;
 use App\Modules\ContentConfiguration\Presentation\Filament\CatalogueRubricBuilder;
 use App\Modules\ContentConfiguration\Presentation\Filament\RubricFormGenerator;
 use App\Modules\FunctionalDocuments\Domain\EquipmentTag;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Builder;
 use Filament\Forms\Components\Builder\Block;
@@ -233,7 +234,10 @@ trait ComposesDocument
                 PrototypeRevisions::collection(Builder::make('sections')->label(__('Sections'))->hiddenLabel(! $showSectionsLabel)->blocks($sections)->blockNumbers(false)
                     ->addBetweenAction(fn (Action $action): Action => $action->hidden())
                     ->collapsible()->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
-                    ->reorderable(false)->minItems(1)->addActionLabel(__('Ajouter une section')))
+                    ->reorderable(false)->minItems(1)->addActionLabel(__('Ajouter une section'))
+                    ->afterStateUpdated(fn (Builder $component): Builder => $component->rawState(
+                        DocumentSectionType::orderRows($component->getRawState() ?? [], 'type', $this->sectionLabels),
+                    )))
                     ->addable(fn (Builder $component): bool => $component->getBlockPickerBlocks() !== []),
             ])->columnSpanFull(),
         ]);

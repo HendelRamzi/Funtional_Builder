@@ -1,25 +1,25 @@
-<x-filament-panels::page class="rubric-order-page">
+<x-filament-panels::page class="catalogue-order-page">
     <style>
-        .rubric-order-page .fi-header .fi-breadcrumbs {
+        .catalogue-order-page .fi-header .fi-breadcrumbs {
             display: block;
         }
 
-        .rubric-order-page .fi-header-subheading {
+        .catalogue-order-page .fi-header-subheading {
             margin-top: .375rem;
             color: var(--gray-500);
             font-size: .875rem;
             line-height: 1.5;
         }
 
-        .dark .rubric-order-page .fi-header-subheading {
+        .dark .catalogue-order-page .fi-header-subheading {
             color: var(--gray-400);
         }
 
-        .rubric-order-page :is(.fi-ta-header-ctn, .fi-ta-reorder-indicator) {
+        .catalogue-order-page :is(.fi-ta-header-ctn, .fi-ta-reorder-indicator) {
             display: none;
         }
 
-        .rubric-order-page .fi-ta-table > thead {
+        .catalogue-order-page .fi-ta-table > thead {
             position: absolute;
             inline-size: 1px;
             block-size: 1px;
@@ -27,19 +27,19 @@
             clip-path: inset(50%);
         }
 
-        .rubric-order-page .fi-ta-row:hover {
+        .catalogue-order-page .fi-ta-row:hover {
             background-color: var(--primary-50);
         }
 
-        .dark .rubric-order-page .fi-ta-row:hover {
+        .dark .catalogue-order-page .fi-ta-row:hover {
             background-color: color-mix(in srgb, var(--primary-500) 12%, transparent);
         }
 
-        .rubric-order-page .fi-ta-reorder-handle > .fi-icon {
+        .catalogue-order-page .fi-ta-reorder-handle > .fi-icon {
             display: none;
         }
 
-        .rubric-order-page .fi-ta-reorder-handle::before {
+        .catalogue-order-page .fi-ta-reorder-handle::before {
             content: '';
             inline-size: 12px;
             block-size: 18px;

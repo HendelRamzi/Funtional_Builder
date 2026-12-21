@@ -11,6 +11,7 @@ use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentChange;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElement;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentElementVersion;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\RubricDefinitionVersion;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -99,13 +100,21 @@ final class RevisionStore
             $tree['sections'] = $merge($tree['sections'], $reference['sections'] ?? [], 'equipments');
         }
 
-        return new DocumentContent($tree['sections'], metadata: $revision->metadata_snapshot);
+        $sections = $tree['sections'];
+        if (count($sections) > 1) {
+            $sections = array_values(DocumentSectionType::orderRows($sections, 'family', DocumentSectionType::options()));
+        }
+
+        return new DocumentContent($sections, metadata: $revision->metadata_snapshot);
     }
 
     public function reference(DocumentRevision $revision): array
     {
         if ($revision->base_revision_id !== null) {
-            return $this->clean($this->read($revision->baseRevision, false)->toArray());
+            return $this->clean($this->manifestTree(
+                $revision->baseRevision->entries()->get()->toArray(),
+                $revision->baseRevision->metadata_snapshot,
+            ));
         }
 
         return $this->manifestTree($revision->initial_reference ?? [], $revision->metadata_snapshot);
@@ -217,7 +226,10 @@ final class RevisionStore
                 }
             }
         };
-        $visit($tree['sections'], 'section');
+        // L’ordre du catalogue est une préférence d’affichage, distincte du journal de la révision.
+        $sections = $tree['sections'];
+        usort($sections, fn (array $left, array $right): int => ($before[$left['id']]->position ?? PHP_INT_MAX) <=> ($before[$right['id']]->position ?? PHP_INT_MAX));
+        $visit($sections, 'section');
         if (! $journal) {
             return;
         }

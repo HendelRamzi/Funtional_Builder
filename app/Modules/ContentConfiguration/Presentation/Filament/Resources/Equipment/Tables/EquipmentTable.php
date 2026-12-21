@@ -20,7 +20,7 @@ class EquipmentTable
                 TextColumn::make('rubrics_count')->counts('rubrics')->label(__('Rubriques')),
             ])
             ->filters([
-                SelectFilter::make('section_code')->label(__('Section'))->options(DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all()),
+                SelectFilter::make('section_code')->label(__('Section'))->options(DocumentSectionType::withTrashed()->inCatalogueOrder()->pluck('label', 'code')->all()),
             ])
             ->recordActions([
                 EditAction::make(),

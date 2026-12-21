@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\FunctionalSectionOrder;
 use App\Filament\Pages\FunctionalSectionSettings;
 use App\Filament\Pages\FunctionalSettings;
 use App\Filament\Pages\Settings;
 use App\Models\User;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
+use App\Modules\FunctionalDocuments\Application\PreviewFunctionalWordImport;
 use App\Modules\FunctionalDocuments\Application\RevisionContent;
 use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
@@ -34,6 +36,8 @@ class FunctionalSectionSettingsTest extends TestCase
         $this->actingAs(User::factory()->engineer()->create());
         Livewire::test(Settings::class)->assertSee(FunctionalSettings::getUrl(), false);
         $settings = Livewire::test(FunctionalSettings::class)
+            ->assertSee('Ordonner les sections')
+            ->assertSee(FunctionalSectionOrder::getUrl(), false)
             ->assertSee('Modifier les sections')
             ->assertSee(FunctionalSectionSettings::getUrl(), false);
         $this->assertSame(
@@ -70,6 +74,55 @@ class FunctionalSectionSettingsTest extends TestCase
 
         $this->get(FunctionalSettings::getUrl(panel: 'admin'))->assertForbidden();
         $this->get(FunctionalSectionSettings::getUrl(panel: 'admin'))->assertForbidden();
+        $this->get(FunctionalSectionOrder::getUrl(panel: 'admin'))->assertForbidden();
+    }
+
+    public function test_shared_order_is_applied_to_the_form_and_rejects_stale_reorders(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->engineer()->create());
+        $this->get(FunctionalSectionOrder::getUrl(panel: 'admin'))->assertOk();
+        DocumentSectionType::where('code', 'indicator')->firstOrFail()->delete();
+        $order = Livewire::test(FunctionalSectionOrder::class)
+            ->assertSeeInOrder(['Valves', 'Moteurs', 'Controladores', 'Otros'])
+            ->assertDontSee('Indicadores');
+        $stale = Livewire::test(FunctionalSectionOrder::class);
+        $ids = $order->get('catalogueIds');
+        $newOrder = [array_pop($ids), ...$ids];
+        $order->call('reorderTable', $newOrder)
+            ->assertNotified('Ordre des sections enregistré')
+            ->assertSeeInOrder(['Otros', 'Valves', 'Moteurs', 'Controladores']);
+        $stale->call('reorderTable', [...$ids, $newOrder[0]])
+            ->assertNotified('Le catalogue a changé')
+            ->assertSeeInOrder(['Otros', 'Valves', 'Moteurs', 'Controladores']);
+
+        $import = app(PreviewFunctionalWordImport::class)->review([
+            ['heading' => 1, 'text' => 'Valves'],
+            ['heading' => 1, 'text' => 'Otros'],
+        ]);
+        $this->assertSame(['otros', 'valve'], array_column($import['state']['sections'], 'type'));
+        $this->assertSame([0 => 'section', 1 => 'section'], $import['sources']);
+
+        $section = DocumentSectionType::factory()->create(['label' => 'Utilidades']);
+        Livewire::test(FunctionalSectionSettings::class)
+            ->assertSeeInOrder(['Otros', 'Valves', 'Moteurs', 'Controladores', 'Utilidades']);
+        $order->call('reorderTable', $newOrder)
+            ->assertNotified('Le catalogue a changé')
+            ->assertSet('catalogueIds', [...$newOrder, (string) $section->id]);
+
+        $this->actingAs($admin = User::factory()->superAdmin()->create());
+        $document = FunctionalDocument::factory()->create();
+        app(RevisionWorkflow::class)->start($document, $admin);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id]);
+        $add = TestAction::make('add')->schemaComponent('sections', 'form');
+        foreach ([$section->code, 'valve', 'otros'] as $code) {
+            $page->callAction($add, arguments: ['block' => $code])->assertHasNoErrors();
+        }
+        $this->assertSame(['otros', 'valve', $section->code], array_column($page->get('data.sections'), 'type'));
+        $page->call('saveDocument')->assertHasNoErrors();
+
+        $reopened = Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id]);
+        $this->assertSame(['otros', 'valve', $section->code], array_column($reopened->get('data.sections'), 'type'));
     }
 
     public function test_a_valve_is_only_selectable_and_accepted_in_its_own_section(): void

@@ -9,9 +9,11 @@ use App\Modules\ContentConfiguration\Application\GetEquipmentConfigurations;
 use App\Modules\ContentConfiguration\Application\SaveEquipment;
 use App\Modules\ContentConfiguration\Application\SaveRubric;
 use App\Modules\FunctionalDocuments\Application\ExportRevisionToWord;
+use App\Modules\FunctionalDocuments\Application\ReorderSectionCatalogue;
 use App\Modules\FunctionalDocuments\Application\RevisionStore;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentExport;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use App\Modules\Projects\Application\DetachProjectWordTemplate;
@@ -92,7 +94,18 @@ class WordExportTest extends TestCase
             'rubric_selection' => [['rubric_id' => $rubric->id]],
         ]);
         $type = app(GetEquipmentConfigurations::class)->all()[$equipment->id];
-        app(RevisionStore::class)->write($published, $this->tree('XV-101', $type), $engineer, journal: false);
+        $historical = $this->tree('XV-101', $type);
+        $historical['sections'][] = [
+            'id' => (string) Str::uuid(), 'family' => 'otros', 'label' => 'Autres historiques', 'equipments' => [],
+        ];
+        app(RevisionStore::class)->write($published, $historical, $engineer, journal: false);
+        $ids = DocumentSectionType::query()->inCatalogueOrder()->pluck('id')->map(strval(...))->all();
+        $reordered = $ids;
+        $firstId = array_pop($reordered);
+        $this->assertTrue(app(ReorderSectionCatalogue::class)->handle($engineer, $ids, [$firstId, ...$reordered]));
+        $this->assertDatabaseHas('revision_elements', [
+            'revision_id' => $published->id, 'element_id' => $historical['sections'][0]['id'], 'position' => 0,
+        ]);
         app(RevisionStore::class)->write($draft, $this->tree('XV-202', $type), $engineer, journal: false);
         $this->actingAs($engineer);
         $this->get(WordExportSettings::getUrl(panel: 'admin'))->assertForbidden();
@@ -110,6 +123,8 @@ class WordExportTest extends TestCase
             $xml = $archive->getFromName('word/document.xml');
             $this->assertStringContainsString('Floculante &amp; historique', $xml);
             $this->assertStringContainsString('XV-101', $xml);
+            $this->assertStringContainsString('Autres historiques', $xml);
+            $this->assertLessThan(strpos($xml, 'XV-101'), strpos($xml, 'Autres historiques'));
             $this->assertStringNotContainsString('w:color w:val="FF0000"', $xml);
             $this->assertStringNotContainsString('w:strike w:val="1"', $xml);
             $this->assertStringNotContainsString('XV-202', $xml);

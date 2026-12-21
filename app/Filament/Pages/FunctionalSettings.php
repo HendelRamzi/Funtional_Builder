@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Filament\Support\Icons\Heroicon;
 
 class FunctionalSettings extends Settings
@@ -25,6 +26,12 @@ class FunctionalSettings extends Settings
                     'description' => __('Ajoutez, renommez ou retirez les sections proposées dans les documents fonctionnels.'),
                     'icon' => Heroicon::OutlinedListBullet,
                     'url' => FunctionalSectionSettings::getUrl(),
+                ],
+                [
+                    'title' => __('Ordonner les sections'),
+                    'description' => __('Définissez l’ordre des sections dans les fonctionnels et les exports Word.'),
+                    'icon' => Heroicon::OutlinedBarsArrowUp,
+                    'url' => DocumentSectionType::query()->exists() ? FunctionalSectionOrder::getUrl() : null,
                 ],
             ],
         ];

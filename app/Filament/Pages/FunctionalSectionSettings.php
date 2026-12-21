@@ -46,8 +46,7 @@ class FunctionalSectionSettings extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(DocumentSectionType::query())
-            ->defaultSort('id')
+            ->query(DocumentSectionType::query()->inCatalogueOrder())
             ->columns([TextColumn::make('label')->label(__('Nom de la section'))->searchable()])
             ->recordTitleAttribute('label')
             ->emptyStateHeading(__('Aucune section dans le catalogue'))

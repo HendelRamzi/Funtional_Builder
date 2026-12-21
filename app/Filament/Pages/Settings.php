@@ -42,6 +42,7 @@ class Settings extends Page
             Settings::getRouteName(),
             FunctionalSettings::getRouteName(),
             FunctionalSectionSettings::getRouteName(),
+            FunctionalSectionOrder::getRouteName(),
             LanguageSettings::getRouteName(),
             WordExportSettings::getRouteName(),
             WordTemplateSettings::getRouteName(),

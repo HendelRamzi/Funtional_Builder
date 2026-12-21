@@ -127,7 +127,7 @@ class FunctionalDocumentResource extends Resource
                 ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                     fn (Builder $query, $manager): Builder => $query->whereRelation('project', 'project_manager_id', $manager))),
             SelectFilter::make('section')->label(__('Section présente'))->multiple()->searchable()
-                ->options(fn (): array => DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all())
+                ->options(fn (): array => DocumentSectionType::withTrashed()->inCatalogueOrder()->pluck('label', 'code')->all())
                 ->query(fn (Builder $query, array $data): Builder => $query->when($data['values'] ?? [],
                     fn (Builder $query, array $sections): Builder => DocumentTableFilters::displayedRevision($query,
                         fn (Builder $revision): Builder => $revision->whereHas('entries', fn (Builder $entry): Builder => $entry

@@ -35,6 +35,9 @@ final class RevisionReview
             ];
         }
 
+        $sectionPositions = array_flip(array_column($current['sections'] ?? [], 'id'));
+        usort($changes, fn (array $left, array $right): int => ($sectionPositions[$left['sectionId']] ?? PHP_INT_MAX) <=> ($sectionPositions[$right['sectionId']] ?? PHP_INT_MAX));
+
         return $changes;
     }
 

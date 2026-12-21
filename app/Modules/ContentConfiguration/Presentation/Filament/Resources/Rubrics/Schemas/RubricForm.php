@@ -57,7 +57,7 @@ class RubricForm
                     ])->columns(1)
                         ->default('all')->required()->live()->in(['all', 'restricted']),
                     CheckboxList::make('sections')->label(__('Choisissez les sections autorisées'))
-                        ->options(DocumentSectionType::withTrashed()->orderBy('id')->pluck('label', 'code')->all())
+                        ->options(DocumentSectionType::withTrashed()->inCatalogueOrder()->pluck('label', 'code')->all())
                         ->columns(['default' => 1, 'sm' => 2])->columnSpanFull()
                         ->visible(fn (Get $get): bool => $get('section_scope') === 'restricted')
                         ->required(fn (Get $get): bool => $get('section_scope') === 'restricted'),

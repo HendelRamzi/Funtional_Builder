@@ -137,7 +137,7 @@ class ComposeFunctionalDocument extends Page
         $this->showRevisionChanges = $draft->hasComparisonReference();
         $this->savedVersion = $draft->save_version;
         $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
-        $this->activeSections = DocumentSectionType::query()->orderBy('id')->pluck('label', 'code')->all();
+        $this->activeSections = DocumentSectionType::options();
         $this->sectionLabels = $this->activeSections;
         $this->savedTargets = array_fill_keys(array_keys($content->index($tree)), true);
         $this->equipmentCopies = [];
