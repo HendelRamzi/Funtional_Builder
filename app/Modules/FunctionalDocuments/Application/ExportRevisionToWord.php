@@ -78,7 +78,7 @@ final class ExportRevisionToWord
                     'created_by' => $actor->id,
                 ]);
 
-                return [$export, Str::limit(Str::slug($title) ?: 'document', 120, '').'-rev-'.$revision->label.'.docx'];
+                return [$export, 'Descriptivo funcional - '.ucfirst(str_replace('-', ' ', Str::limit(Str::slug($title) ?: 'document', 120, ''))).' - Rev'.$revision->label.'.docx'];
             });
         } catch (Throwable $exception) {
             if ($stored) {
