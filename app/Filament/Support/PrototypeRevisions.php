@@ -279,7 +279,9 @@ final class PrototypeRevisions
                 ->action(function (array $arguments, Builder|Repeater $component): void {
                     $row = self::row($component, $component->getRawState()[$arguments['item']]);
                     unset($component->getLivewire()->revisionDeleted[$row['_tracking_id']]);
-                })]);
+                }),
+                ...($component->getName() === 'sections' ? [] : [fn (): Action => self::purgeAction()]),
+            ]);
         if ($component instanceof Builder) {
             $component->rule(fn (Builder $component): Closure => function (string $attribute, mixed $value, Closure $fail) use ($component): void {
                 $types = [];
@@ -350,14 +352,40 @@ final class PrototypeRevisions
     {
         $item = ($component->getRawState() ?? [])[$arguments['item'] ?? ''] ?? null;
 
-        return $item !== null && ! $component->isDisabled() && ! self::deleted($component)
-            && isset($component->getLivewire()->revisionDeleted[self::row($component, $item)['_tracking_id'] ?? '']);
+        if ($item === null || $component->isDisabled() || self::deleted($component)) {
+            return false;
+        }
+
+        $deleted = $component->getLivewire()->revisionDeleted[self::row($component, $item)['_tracking_id'] ?? ''] ?? null;
+
+        return $deleted !== null && ! ($deleted['_permanent_deletion'] ?? false);
+    }
+
+    private static function purgeAction(): Action
+    {
+        $allowed = fn (array $arguments, Builder|Repeater $component): bool => ($component->getLivewire()->canEdit ?? false)
+            && (auth()->user()?->isSuperAdmin() ?? false) && self::canRestore($component, $arguments);
+
+        return Action::make('purgeDeletedContent')->label(__('Supprimer définitivement'))->icon(Heroicon::OutlinedTrash)
+            ->color('danger')->iconButton()->requiresConfirmation()
+            ->modalDescription(__('Enregistrez le brouillon pour appliquer ce retrait définitif.'))
+            ->visible($allowed)->authorize($allowed)
+            ->action(function (array $arguments, Builder|Repeater $component): void {
+                $state = $component->getRawState();
+                $key = $arguments['item'];
+                $id = self::row($component, $state[$key])['_tracking_id'];
+                $page = $component->getLivewire();
+                $page->revisionDeleted[$id]['_permanent_deletion'] = true;
+                unset($page->revisionDeletedLocations[$id], $state[$key]);
+                $component->rawState($state);
+                $component->callAfterStateUpdated();
+            });
     }
 
     /** Les valeurs supprimées sont rétablies même après une mise à jour directe de l'état. */
     public static function protect(array $state, array $deleted): array
     {
-        if (isset($deleted[$state['_tracking_id'] ?? ''])) {
+        if (isset($deleted[$state['_tracking_id'] ?? '']) && ! ($deleted[$state['_tracking_id']]['_permanent_deletion'] ?? false)) {
             return $deleted[$state['_tracking_id']];
         }
         foreach ($state as $key => $value) {

@@ -466,6 +466,8 @@
     "Suppression définitive du fonctionnel et de toutes ses révisions.": "Permanently delete the functional document and all its revisions.",
     "Suppression définitive du fonctionnel, de toutes ses révisions, de leur contenu et de leurs commentaires.": "Permanently delete the functional document, all its revisions, their content and comments.",
     "Suppressions": "Deletions",
+    "Supprimer définitivement": "Permanently delete",
+    "Enregistrez le brouillon pour appliquer ce retrait définitif.": "Save the draft to apply this permanent removal.",
     "Supprimer": "Delete",
     "Supprimer ce message ?": "Delete this message?",
     "Supprimer ce message de l’essai ?": "Delete this test message?",

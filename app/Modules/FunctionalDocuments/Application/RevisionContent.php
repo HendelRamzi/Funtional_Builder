@@ -65,6 +65,13 @@ final class RevisionContent
         $this->owners = DocumentElement::whereIn('id', $ids)->get()->keyBy('id')->all();
         $oldTree = $this->read($draft)->toArray();
         $old = $this->index($oldTree);
+        $purged = self::requestedPurges($deleted);
+        if ($purged !== []) {
+            abort_unless($user->isSuperAdmin(), 403);
+            foreach (array_keys($purged) as $id) {
+                abort_unless(isset($old[$id]) && ! isset($old[$id]['family']), 403);
+            }
+        }
         $this->parents = [];
         foreach ($oldTree['sections'] as $section) {
             foreach ($section['equipments'] as $equipment) {
@@ -192,7 +199,7 @@ final class RevisionContent
             $this->validation->check($activeSections !== [], 'Ajoutez au moins une section active.');
         }
         if ($draft->hasComparisonReference()) {
-            $reference = $this->index(app(RevisionStore::class)->reference($draft));
+            $reference = $this->index(RevisionStore::withoutPurged(app(RevisionStore::class)->reference($draft), $purged));
             foreach (array_keys(array_diff_key($old, $seen)) as $id) {
                 $this->ensure(! isset($reference[$id]), __('Un élément initial absent doit être supprimé explicitement.'));
             }
@@ -201,6 +208,11 @@ final class RevisionContent
         $this->validation->throwIfInvalid();
 
         return new DocumentContent($sections, metadata: $this->metadata($draft));
+    }
+
+    public static function requestedPurges(array $deleted): array
+    {
+        return array_filter($deleted, fn (mixed $row): bool => is_array($row) && ($row['_permanent_deletion'] ?? false) === true);
     }
 
     private function metadata(DocumentRevision $draft): array

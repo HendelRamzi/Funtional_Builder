@@ -100,7 +100,7 @@ final class RevisionStore
             $tree['sections'] = $merge($tree['sections'], $reference['sections'] ?? [], 'equipments');
         }
 
-        $sections = $tree['sections'];
+        $sections = self::withoutPurged($tree, array_fill_keys($revision->purged_element_ids ?? [], true))['sections'];
         if (count($sections) > 1) {
             $sections = array_values(DocumentSectionType::orderRows($sections, 'family', DocumentSectionType::options()));
         }
@@ -110,14 +110,38 @@ final class RevisionStore
 
     public function reference(DocumentRevision $revision): array
     {
-        if ($revision->base_revision_id !== null) {
-            return $this->clean($this->manifestTree(
+        $reference = $revision->base_revision_id !== null
+            ? $this->clean($this->manifestTree(
                 $revision->baseRevision->entries()->get()->toArray(),
                 $revision->baseRevision->metadata_snapshot,
-            ));
+            ))
+            : $this->manifestTree($revision->initial_reference ?? [], $revision->metadata_snapshot);
+
+        return self::withoutPurged($reference, array_fill_keys($revision->purged_element_ids ?? [], true));
+    }
+
+    /** Le retrait s’applique à l’élément et à ses descendants dans cette révision. */
+    public static function withoutPurged(array $tree, array $purged): array
+    {
+        if ($purged === []) {
+            return $tree;
         }
 
-        return $this->manifestTree($revision->initial_reference ?? [], $revision->metadata_snapshot);
+        $list = array_is_list($tree);
+        foreach ($tree as $key => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $id = $row['id'] ?? $row['data']['id'] ?? '';
+            if (isset($purged[$id])) {
+                unset($tree[$key]);
+            } else {
+                $tree[$key] = self::withoutPurged($row, $purged);
+            }
+        }
+
+        return $list ? array_values($tree) : $tree;
     }
 
     /** Une référence est un manifeste léger de versions, sans copie des textes. */

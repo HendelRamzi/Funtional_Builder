@@ -147,6 +147,88 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->assertSet('canEdit', true)->assertActionVisible('save')->assertSeeHtml('class="fi-fo-builder-item-preview-edit-overlay"');
     }
 
+    public function test_a_super_admin_can_permanently_remove_deleted_equipment_rubrics_and_lines_from_a_draft(): void
+    {
+        [$first, $admin, $state] = $this->documentExample();
+        $section = array_key_first($state['sections']);
+        $equipments = &$state['sections'][$section]['data']['equipments'];
+        $extra = (string) Str::uuid();
+        $equipments[$extra] = [
+            ...reset($equipments), '_tracking_id' => $extra, 'tag' => 'XV-A-RETIRER', 'rubrics' => [],
+        ];
+        unset($equipments);
+        $save = app(SaveRevision::class);
+        $workflow = app(RevisionWorkflow::class);
+        $first = $save->handle($first, $admin, 0, $state, []);
+        $first = $workflow->publish($first, $admin, publicationComment: 'Révision validée.');
+        $draft = $workflow->start($first->document, $admin);
+        $store = app(RevisionStore::class);
+        $content = app(RevisionContent::class);
+        $tree = $store->read($draft)->toArray();
+        $kept = collect($tree['sections'][0]['equipments'])->firstWhere('tag', 'XV-101');
+        $listRubric = collect($kept['rubrics'])->first(fn (array $row): bool => isset($row['content']['abrir']));
+        $otherRubric = collect($kept['rubrics'])->first(fn (array $row): bool => $row['id'] !== $listRubric['id']);
+        $line = $listRubric['content']['abrir'][0]['data']['items'][0]['id'];
+        $removed = [$extra, $otherRubric['id'], $line];
+        $draft = $save->handle($draft, $admin, 0, $content->formState($tree), array_fill_keys($removed, true));
+
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        $sectionKey = array_key_first($page->get('data.sections'));
+        $equipmentPath = "sections.$sectionKey.data.equipments";
+        $equipmentRows = collect($page->get('data.'.$equipmentPath));
+        $equipmentKey = $equipmentRows->search(fn (array $row): bool => $row['_tracking_id'] === $kept['id']);
+        $extraKey = $equipmentRows->search(fn (array $row): bool => $row['_tracking_id'] === $extra);
+        $rubricsPath = "$equipmentPath.$equipmentKey.rubrics";
+        $rubrics = collect($page->get('data.'.$rubricsPath));
+        $rubricKey = $rubrics->search(fn (array $row): bool => $row['data']['_tracking_id'] === $listRubric['id']);
+        $otherKey = $rubrics->search(fn (array $row): bool => $row['data']['_tracking_id'] === $otherRubric['id']);
+        $purge = fn (string $path, string $key, string $schema = 'form'): TestAction => TestAction::make('purgeDeletedContent')
+            ->schemaComponent($path, $schema)->arguments(['item' => $key]);
+
+        $page->assertActionHidden($purge($equipmentPath, $equipmentKey))
+            ->callAction($purge($equipmentPath, $extraKey))
+            ->callAction($purge($rubricsPath, $otherKey))
+            ->mountAction(TestAction::make('edit')->schemaComponent($rubricsPath, 'form'), arguments: ['item' => $rubricKey]);
+        $group = array_key_first($page->get('mountedActions.0.data.content.abrir'));
+        $items = "content.abrir.$group.data.items";
+        $lineKey = collect($page->get('mountedActions.0.data.'.$items))->search(fn (array $row): bool => $row['_tracking_id'] === $line);
+        $page->callAction($purge($items, $lineKey, 'mountedActionSchema0'))
+            ->call('callMountedAction')->assertHasNoErrors()
+            ->call('saveDocument')->assertHasNoErrors();
+
+        $draft->refresh();
+        $this->assertEqualsCanonicalizing($removed, $draft->purged_element_ids);
+        foreach ([$store->read($draft)->toArray(), $store->reference($draft)] as $composition) {
+            $this->assertSame([], array_intersect($removed, array_keys($content->index($composition))));
+        }
+        $this->assertEqualsCanonicalizing($removed, array_values(array_intersect($removed, array_keys($content->index($store->read($first)->toArray())))));
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id])->assertDontSee('XV-A-RETIRER');
+    }
+
+    public function test_permanent_removal_rejects_an_engineer_and_cannot_remove_a_section(): void
+    {
+        [$draft, $admin, $state] = $this->documentExample();
+        $save = app(SaveRevision::class);
+        $draft = $save->handle($draft, $admin, 0, $state, []);
+        $engineer = User::factory()->engineer()->create();
+        $draft->document->engineers()->attach($engineer, ['assigned_by' => $admin->id]);
+        $tree = app(RevisionStore::class)->read($draft)->toArray();
+        $section = $tree['sections'][0];
+        $equipment = $section['equipments'][0];
+        $form = app(RevisionContent::class)->formState($tree);
+
+        foreach ([[$engineer, $equipment['id']], [$admin, $section['id']]] as [$actor, $id]) {
+            try {
+                $save->handle($draft, $actor, $draft->save_version, $form, [$id => ['_permanent_deletion' => true]]);
+                $this->fail('Le retrait définitif devait être refusé.');
+            } catch (HttpException $error) {
+                $this->assertSame(403, $error->getStatusCode());
+            }
+        }
+        $this->assertSame($draft->save_version, $draft->fresh()->save_version);
+        $this->assertNull($draft->fresh()->purged_element_ids);
+    }
+
     public function test_empty_automatic_rows_are_not_saved_or_recorded_as_changes(): void
     {
         [$revision, $user, $state] = $this->documentExample();

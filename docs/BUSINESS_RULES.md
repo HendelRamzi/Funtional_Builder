@@ -103,6 +103,10 @@ programmation ; des sections peuvent être ajoutées/supprimées/modifiées.
 -   Un équipement ajouté puis supprimé dans le même brouillon ne constitue
     pas une suppression d'un équipement de la révision de référence.
 -   Le même suivi visuel doit être compatible avec l'export Word.
+-   Un super administrateur peut retirer définitivement du brouillon un
+    équipement, une rubrique ou un élément de son contenu déjà marqué
+    supprimé. La suppression prend effet à l’enregistrement du brouillon.
+
 -   La comparaison de référence, les identifiants stables et l'historique
     auteur/date restent à concevoir ; les statuts du prototype sont temporaires.
 -   Alarmas : choix AH, AL, WH ou WL, valeur obligatoire en %, retard

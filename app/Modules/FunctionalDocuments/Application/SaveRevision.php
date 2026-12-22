@@ -24,7 +24,13 @@ final class SaveRevision
             }
             $revision = $revision->fresh();
             $old = $this->content->index($this->store->read($revision)->toArray());
+            $requested = RevisionContent::requestedPurges($deleted);
+            $purged = array_fill_keys($revision->purged_element_ids ?? [], true) + $requested;
             $tree = $this->content->fromForm($revision, $state, $deleted, $user, copies: $copies, report: $report)->toArray();
+            $tree = RevisionStore::withoutPurged($tree, $purged);
+            if ($requested !== []) {
+                $revision->purged_element_ids = array_keys($purged);
+            }
             foreach ($this->content->index($tree) as $id => $node) {
                 if (($node['deleted_at'] ?? null) && ($old[$id]['deleted_at'] ?? null)) {
                     foreach (['text', 'value', 'description', 'show_bullet', 'delay', 'condition', 'display_name', 'tag', 'code', 'unit'] as $field) {

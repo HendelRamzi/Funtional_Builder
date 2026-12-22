@@ -92,7 +92,7 @@ trait ComposesDocument
     public function protectRevisionDeletions(bool $includeDocument = true): void
     {
         foreach ($this->revisionDeletedLocations as $id => $locations) {
-            if (! isset($this->revisionDeleted[$id])) {
+            if (! isset($this->revisionDeleted[$id]) || ($this->revisionDeleted[$id]['_permanent_deletion'] ?? false)) {
                 continue;
             }
             foreach ($locations as $path) {

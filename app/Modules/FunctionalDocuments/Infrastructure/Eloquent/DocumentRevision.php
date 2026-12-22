@@ -19,7 +19,7 @@ class DocumentRevision extends Model
 
     protected function casts(): array
     {
-        return ['metadata_snapshot' => 'array', 'initial_reference' => 'array', 'published_at' => 'datetime', 'save_version' => 'integer', 'sequence_number' => 'integer'];
+        return ['metadata_snapshot' => 'array', 'initial_reference' => 'array', 'purged_element_ids' => 'array', 'published_at' => 'datetime', 'save_version' => 'integer', 'sequence_number' => 'integer'];
     }
 
     public function document(): BelongsTo
