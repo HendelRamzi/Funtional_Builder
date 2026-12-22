@@ -36,6 +36,11 @@ class FunctionalDocumentPolicy
         return $user->can('documents.update') && $this->view($user, $record);
     }
 
+    public function move(User $user, FunctionalDocument $record): bool
+    {
+        return $this->update($user, $record) && $this->createForProject($user, $record->project);
+    }
+
     public function startRevision(User $user, FunctionalDocument $record): bool
     {
         return $user->can('revisions.create') && $this->update($user, $record);

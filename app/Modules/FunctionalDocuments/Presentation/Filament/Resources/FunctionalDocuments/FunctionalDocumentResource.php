@@ -50,7 +50,22 @@ class FunctionalDocumentResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([Select::make('project_id')->label(__('Projet'))->relationship('project', 'name', modifyQueryUsing: fn (Builder $query) => app(AccessScope::class)->projects($query, auth()->user()))->searchable()->preload()->required()->disabled(fn (string $operation): bool => $operation !== 'create')->dehydrated(fn (string $operation): bool => $operation === 'create'), TextInput::make('title')->label(__('Titre'))->required()->maxLength(255)]);
+        return $schema->components([
+            Select::make('project_id')->label(__('Projet'))
+                ->options(function (?FunctionalDocument $record): array {
+                    $user = auth()->user();
+                    if ($record && ! $user->can('move', $record)) {
+                        return [$record->project_id => $record->project->name];
+                    }
+
+                    return app(AccessScope::class)->projects(Project::query(), $user)
+                        ->when(! $user->isSuperAdmin(), fn (Builder $query): Builder => $query->where('project_manager_id', $user->id))
+                        ->orderBy('name')->pluck('name', 'id')->all();
+                })
+                ->searchable()->preload()->required()
+                ->disabled(fn (?FunctionalDocument $record): bool => $record !== null && ! auth()->user()->can('move', $record)),
+            TextInput::make('title')->label(__('Titre'))->required()->maxLength(255),
+        ]);
     }
 
     public static function table(Table $table): Table

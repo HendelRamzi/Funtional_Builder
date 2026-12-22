@@ -136,6 +136,18 @@ class WordExportTest extends TestCase
             $this->assertLessThan(strpos($xml, 'Condiciones'), strpos($xml, 'Nota directa del equipo.'));
             $this->assertStringNotContainsString('Texte d’équipement', $xml);
             $this->assertStringContainsString('Autres historiques', $xml);
+            $documentXml = new DOMDocument;
+            $this->assertTrue($documentXml->loadXML($xml));
+            $xpath = new DOMXPath($documentXml);
+            $xpath->registerNamespace('w', self::W);
+            $headings = [];
+            foreach ($xpath->query('//w:p[w:pPr/w:pStyle[@w:val="Heading1"]]') as $heading) {
+                $headings[] = $heading->textContent;
+            }
+            $sectionLabels = DocumentSectionType::options();
+            $sectionLabels['valve'] = $historical['sections'][0]['label'];
+            $sectionLabels['otros'] = 'Autres historiques';
+            $this->assertSame(array_values($sectionLabels), $headings);
             $this->assertLessThan(strpos($xml, 'XV-101'), strpos($xml, 'Autres historiques'));
             $this->assertStringNotContainsString('w:color w:val="FF0000"', $xml);
             $this->assertStringNotContainsString('w:strike w:val="1"', $xml);

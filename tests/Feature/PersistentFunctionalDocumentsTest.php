@@ -20,6 +20,7 @@ use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\DocumentRevi
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ComposeFunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\CreateFunctionalDocument;
+use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\EditFunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\Pages\ListFunctionalDocuments;
 use App\Modules\FunctionalDocuments\Presentation\Filament\RubricHistory;
 use App\Modules\Projects\Infrastructure\Eloquent\Project;
@@ -563,6 +564,69 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $this->assertNull($thread->fresh()->resolved_at);
         $this->expectException(HttpException::class);
         $service->deleteMessage($draft, $reviewer, $thread->id, $message->id);
+    }
+
+    public function test_a_new_revision_carries_equipment_and_rubric_discussions(): void
+    {
+        [$revision, $author, $state] = $this->documentExample();
+        $revision = app(SaveRevision::class)->handle($revision, $author, 0, $state, []);
+        $equipment = app(RevisionStore::class)->read($revision)->sections[0]['equipments'][0];
+        $comments = app(DocumentComments::class);
+        $comments->post($revision, $author, $equipment['id'], null, 'Commentaire équipement');
+        $comments->post($revision, $author, $equipment['id'], $equipment['rubrics'][0]['id'], 'Commentaire rubrique');
+        $sourceRubricThread = $revision->threads()->where('element_id', $equipment['rubrics'][0]['id'])->sole();
+        $comments->toggleResolution($revision, $author, $sourceRubricThread->id);
+
+        $workflow = app(RevisionWorkflow::class);
+        $workflow->publish($revision, $author, publicationComment: 'Révision validée.');
+        $next = $workflow->start($revision->document, $author);
+        $this->assertSame(2, $next->threads()->count());
+        $rubricThread = $next->threads()->where('element_id', $sourceRubricThread->element_id)->sole();
+        $this->assertNotSame($sourceRubricThread->id, $rubricThread->id);
+        $this->assertEquals($sourceRubricThread->fresh()->resolved_at, $rubricThread->resolved_at);
+        $this->assertSame($sourceRubricThread->context_version_id, $rubricThread->context_version_id);
+        $message = $rubricThread->messages()->sole();
+        $this->assertSame('Commentaire rubrique', $message->body);
+        $this->assertSame($author->id, $message->author_id);
+        $this->assertEquals($sourceRubricThread->messages()->sole()->created_at, $message->created_at);
+
+        $equipmentThread = $next->threads()->where('element_id', $equipment['id'])->sole();
+        $comments->post($next, $author, $equipment['id'], null, 'Suite dans le brouillon', reply: $equipmentThread->id);
+        $this->assertSame(2, $equipmentThread->messages()->count());
+        $this->assertSame(1, $revision->threads()->where('element_id', $equipment['id'])->sole()->messages()->count());
+    }
+
+    public function test_a_project_manager_can_move_a_document_between_managed_projects(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $manager = User::factory()->projectManager()->create();
+        $this->actingAs($manager);
+        $source = Project::factory()->create(['project_manager_id' => $manager->id, 'code' => 'SOURCE']);
+        $destination = Project::factory()->create(['project_manager_id' => $manager->id, 'code' => 'CIBLE', 'lifecycle' => 'production']);
+        $other = Project::factory()->create();
+        $document = FunctionalDocument::factory()->for($source)->create(['title' => 'Document à transférer']);
+        $published = DocumentRevision::factory()->for($document, 'document')->create([
+            'metadata_snapshot' => $document->revisionMetadata(), 'status' => 'published',
+        ]);
+        $draft = DocumentRevision::factory()->for($document, 'document')->create([
+            'metadata_snapshot' => $document->revisionMetadata(), 'sequence_number' => 1,
+        ]);
+
+        Livewire::test(EditFunctionalDocument::class, ['record' => $document->id])
+            ->assertFormSet(['project_id' => $source->id])
+            ->fillForm(['project_id' => $other->id])->call('save')->assertHasFormErrors(['project_id']);
+        $this->assertSame($source->id, $document->fresh()->project_id);
+
+        Livewire::test(EditFunctionalDocument::class, ['record' => $document->id])
+            ->fillForm(['project_id' => $destination->id])->call('save')->assertHasNoErrors();
+
+        $this->assertSame($destination->id, $document->fresh()->project_id);
+        $this->assertSame($destination->id, $draft->fresh()->metadata_snapshot['project']['id']);
+        $this->assertSame('numeric', $draft->fresh()->numbering_scheme);
+        $this->assertSame(0, $draft->fresh()->sequence_number);
+        $this->assertSame($source->id, $published->fresh()->metadata_snapshot['project']['id']);
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $document->id, 'revision' => $published->id])
+            ->assertSee('Ancien code projet SOURCE');
     }
 
     public function test_document_routes_require_authentication(): void

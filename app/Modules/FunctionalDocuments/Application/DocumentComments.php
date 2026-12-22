@@ -12,6 +12,18 @@ use Illuminate\Support\Facades\Validator;
 /** Discussions enregistrées immédiatement, indépendamment de la sauvegarde du contenu. */
 final class DocumentComments
 {
+    public function carryForward(DocumentRevision $source, DocumentRevision $revision): void
+    {
+        $threads = $source->threads()->whereIn('element_id', $revision->entries()->reorder()->select('element_id'))
+            ->with('messages')->get();
+        foreach ($threads as $thread) {
+            $copy = $revision->threads()->save($thread->replicate(['id']));
+            foreach ($thread->messages as $message) {
+                $copy->messages()->save($message->replicate(['id']));
+            }
+        }
+    }
+
     public function post(DocumentRevision $draft, User $user, ?string $equipmentId, ?string $rubricId, string $body, ?string $reply = null, ?array $editing = null): void
     {
         Gate::forUser($user)->authorize('comment', $draft->fresh());

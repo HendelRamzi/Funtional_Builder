@@ -5,6 +5,7 @@ namespace App\Modules\FunctionalDocuments\Application;
 use App\Models\User;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentExport;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
+use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
@@ -48,7 +49,7 @@ final class ExportRevisionToWord
                 ];
                 $reference = $revision->hasComparisonReference() ? $this->store->reference($revision) : null;
                 $tree = $this->store->read($revision, withDeletions: $reference !== null, reference: $reference);
-                $paragraphs = $this->content->paragraphs($tree, $reference);
+                $paragraphs = $this->content->paragraphs($tree, $reference, DocumentSectionType::options());
                 $checksum = WordExportPackage::withCopy($contents, function (string $temporary) use ($metadata, $revision, $paragraphs, $storage, $path, &$stored): string {
                     $word = new WordExportPackage($temporary);
                     $word->render($temporary, $metadata, $this->history($revision), $paragraphs);

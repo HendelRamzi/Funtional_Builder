@@ -115,6 +115,24 @@ class RevisionWorkflowTest extends TestCase
         $this->assertDatabaseCount('document_element_versions', 1);
     }
 
+    public function test_a_moved_document_retains_its_numeric_history_when_the_new_project_goes_live(): void
+    {
+        [$user, $document] = $this->example();
+        $startProduction = app(StartProduction::class);
+        $startProduction->handle($document->project, $user);
+        $original = $document->fresh()->currentPublishedRevision;
+
+        $destination = Project::factory()->create();
+        $document->project()->associate($destination)->save();
+        $startProduction->handle($destination, $user);
+
+        $current = $document->fresh()->currentPublishedRevision;
+        $this->assertSame($original->id, $current->base_revision_id);
+        $this->assertSame('1', $current->label);
+        $this->assertSame($destination->id, $current->metadata_snapshot['project']['id']);
+        $this->assertSame('0', $original->fresh()->label);
+    }
+
     public function test_submitted_revision_is_read_only_until_rejected_then_can_be_resubmitted_and_approved(): void
     {
         [$user,$document,$revision,$state] = $this->example();

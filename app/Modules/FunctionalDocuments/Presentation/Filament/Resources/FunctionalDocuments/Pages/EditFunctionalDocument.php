@@ -6,6 +6,7 @@ use App\Modules\FunctionalDocuments\Application\DeleteDocument;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
 use App\Modules\FunctionalDocuments\Presentation\Filament\Resources\FunctionalDocuments\FunctionalDocumentResource;
+use App\Modules\Projects\Infrastructure\Eloquent\Project;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
@@ -36,22 +37,41 @@ class EditFunctionalDocument extends EditRecord
 
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        Gate::authorize('update', $record);
-
-        return DB::transaction(function () use ($record, $data) {
-            $draft = $record->draft()->first();
+        $updated = DB::transaction(function () use ($record, $data): FunctionalDocument {
+            $record = FunctionalDocument::query()->lockForUpdate()->findOrFail($record->id);
+            Gate::authorize('update', $record);
+            $draft = $record->draft()->lockForUpdate()->first();
             if ($draft?->status === 'submitted') {
                 throw ValidationException::withMessages(['data.title' => __('La révision est en attente de publication.')]);
+            }
+            $destinationId = (int) ($data['project_id'] ?? $record->project_id);
+            $moved = $destinationId !== (int) $record->project_id;
+            if ($moved) {
+                Gate::authorize('move', $record);
+                $project = Project::findOrFail($destinationId);
+                Gate::authorize('createForProject', [FunctionalDocument::class, $project]);
+                $record->project()->associate($project);
             }
             $record->update(['title' => $data['title'], 'updated_by' => auth()->id()]);
 
             if ($draft) {
-                $metadata = $draft->metadata_snapshot;
-                $metadata['title'] = $data['title'];
-                $draft->update(['metadata_snapshot' => $metadata, 'save_version' => $draft->save_version + 1]);
+                $changes = [
+                    'metadata_snapshot' => [...($draft->metadata_snapshot ?? []), ...$record->revisionMetadata()],
+                    'save_version' => $draft->save_version + 1,
+                ];
+                $scheme = $record->project->lifecycle === 'production' ? 'numeric' : 'alphabetic';
+                if ($moved && $draft->numbering_scheme !== $scheme) {
+                    $changes['numbering_scheme'] = $scheme;
+                    $changes['sequence_number'] = $record->nextRevisionNumber($scheme);
+                }
+                $draft->update($changes);
             }
 
             return $record;
-        });
+        }, 3);
+
+        $record->setRawAttributes($updated->getAttributes(), true)->unsetRelations();
+
+        return $record;
     }
 }

@@ -28,11 +28,11 @@ final class StartProduction
                 if ($base->status === 'draft') {
                     $base = $workflow->publish($base, $actor, productionTransition: true);
                 }
-                if ($base->status !== 'published' || $base->numbering_scheme !== 'alphabetic') {
+                if ($base->status !== 'published') {
                     throw ValidationException::withMessages(['document' => __('Revision incompatible avec la mise en production.')]);
                 }
-                $zero = $workflow->copy($base, $actor, 'numeric', 0);
-                $workflow->publish($zero, $actor, productionTransition: true);
+                $productionRevision = $workflow->copy($base, $actor, 'numeric', $document->nextRevisionNumber('numeric'));
+                $workflow->publish($productionRevision, $actor, productionTransition: true);
             }
         });
     }

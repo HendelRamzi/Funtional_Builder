@@ -24,7 +24,7 @@ final class CreateFunctionalDocument
         return DB::transaction(function () use ($user, $data): FunctionalDocument {
             $document = FunctionalDocument::create([...$data, 'created_by' => $user->id, 'updated_by' => $user->id]);
             $project = $document->project;
-            $document->revisions()->create(['numbering_scheme' => $project->lifecycle === 'production' ? 'numeric' : 'alphabetic', 'sequence_number' => 0, 'status' => 'draft', 'metadata_snapshot' => ['document_id' => $document->id, 'title' => $document->title, 'project' => ['id' => $project->id, 'name' => $project->name, 'code' => $project->code]], 'created_by' => $user->id]);
+            $document->revisions()->create(['numbering_scheme' => $project->lifecycle === 'production' ? 'numeric' : 'alphabetic', 'sequence_number' => 0, 'status' => 'draft', 'metadata_snapshot' => $document->revisionMetadata(), 'created_by' => $user->id]);
 
             return $document;
         });

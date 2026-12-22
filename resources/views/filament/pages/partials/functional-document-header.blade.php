@@ -44,6 +44,11 @@
                     {{ $canEdit ? __('Brouillon') : __('Lecture seule') }}
                 </x-filament::badge>
                 <span>{{ $canEdit ? __('Enregistrement manuel') : __('Commentaires accessibles') }}</span>
+                @if (filled($previousProjectCode))
+                    <x-filament::badge color="warning">
+                        {{ __('Ancien code projet :code', ['code' => $previousProjectCode]) }}
+                    </x-filament::badge>
+                @endif
             </div>
         </div>
 

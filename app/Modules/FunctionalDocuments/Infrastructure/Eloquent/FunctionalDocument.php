@@ -33,6 +33,16 @@ class FunctionalDocument extends Model
         return $this->belongsTo(Project::class);
     }
 
+    public function revisionMetadata(): array
+    {
+        $project = $this->project;
+
+        return [
+            'document_id' => $this->id, 'title' => $this->title,
+            'project' => ['id' => $project->id, 'name' => $project->name, 'code' => $project->code],
+        ];
+    }
+
     public function draft(): HasOne
     {
         return $this->hasOne(DocumentRevision::class)->whereIn('status', ['draft', 'submitted']);
@@ -41,6 +51,11 @@ class FunctionalDocument extends Model
     public function revisions(): HasMany
     {
         return $this->hasMany(DocumentRevision::class);
+    }
+
+    public function nextRevisionNumber(string $scheme): int
+    {
+        return ($this->revisions()->where('numbering_scheme', $scheme)->max('sequence_number') ?? -1) + 1;
     }
 
     public function currentPublishedRevision(): BelongsTo

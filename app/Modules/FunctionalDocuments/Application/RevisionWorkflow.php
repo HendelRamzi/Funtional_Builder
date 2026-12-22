@@ -35,15 +35,14 @@ final class RevisionWorkflow
                 return $document->revisions()->create([
                     'numbering_scheme' => $project->lifecycle === 'production' ? 'numeric' : 'alphabetic',
                     'sequence_number' => 0, 'status' => 'draft', 'created_by' => $actor->id,
-                    'metadata_snapshot' => ['document_id' => $document->id, 'title' => $document->title, 'project' => ['id' => $project->id, 'name' => $project->name, 'code' => $project->code]],
+                    'metadata_snapshot' => $document->revisionMetadata(),
                 ]);
             }
             $base = $document->currentPublishedRevision;
             $this->ensure($base !== null, __('Publiez la premiere revision avant de continuer.'));
             $scheme = $document->project->lifecycle === 'production' ? 'numeric' : 'alphabetic';
-            $number = ($document->revisions()->where('numbering_scheme', $scheme)->max('sequence_number') ?? -1) + 1;
 
-            return $this->copy($base, $actor, $scheme, $number);
+            return $this->copy($base, $actor, $scheme, $document->nextRevisionNumber($scheme));
         });
     }
 
@@ -51,9 +50,11 @@ final class RevisionWorkflow
     {
         Gate::forUser($actor)->authorize('startRevision', $base->document);
         $this->ensure($base->fresh()->status === 'published', __('La référence doit être publiée.'));
-        $revision = DocumentRevision::create(['functional_document_id' => $base->functional_document_id, 'base_revision_id' => $base->id, 'numbering_scheme' => $scheme, 'sequence_number' => $number, 'status' => 'draft', 'metadata_snapshot' => $base->metadata_snapshot, 'created_by' => $actor->id]);
+        $metadata = [...($base->metadata_snapshot ?? []), ...$base->document->revisionMetadata()];
+        $revision = DocumentRevision::create(['functional_document_id' => $base->functional_document_id, 'base_revision_id' => $base->id, 'numbering_scheme' => $scheme, 'sequence_number' => $number, 'status' => 'draft', 'metadata_snapshot' => $metadata, 'created_by' => $actor->id]);
         $store = app(RevisionStore::class);
         $store->write($revision, $store->clean($store->read($base, false)->toArray()), $actor, false);
+        app(DocumentComments::class)->carryForward($base, $revision);
 
         return $revision;
     }

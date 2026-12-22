@@ -6,6 +6,9 @@ points ouverts ne doivent pas être supposés.
 ## Projets et Fonctionnels
 
 -   Chaque Fonctionnel appartient à un seul Projet.
+-   Un chef de projet peut transférer un Fonctionnel entre ses projets.
+    Le brouillon suit le nouveau projet et les révisions publiées
+    conservent leurs métadonnées.
 -   Plusieurs Fonctionnels peuvent partager le même code projet.
 -   Le code projet peut exceptionnellement changer.
 -   En cas de changement, avertir lors de la consultation d'anciennes
@@ -24,6 +27,10 @@ points ouverts ne doivent pas être supposés.
 -   L'ingénieur démarre explicitement une révision.
 -   Les brouillons n'affectent pas la révision publiée/courante.
 -   Export Word du brouillon autorisé avant publication.
+-   L'export Word inclut les sections du catalogue dans l'ordre configuré,
+    y compris les sections vides.
+-   Une nouvelle révision reprend les discussions de sa révision de référence
+    sur les équipements et rubriques conservés.
 -   L'ingénieur peut publier en développement.
 -   Le chef de projet réalise le passage en production.
 -   Une révision non publiée peut être annulée/supprimée ; conserver qui

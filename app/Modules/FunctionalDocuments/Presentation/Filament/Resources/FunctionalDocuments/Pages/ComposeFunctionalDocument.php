@@ -252,12 +252,16 @@ class ComposeFunctionalDocument extends Page
     public function getHeader(): View
     {
         $revision = $this->draft();
-        $title = $revision->metadata_snapshot['title'] ?? $this->getRecord()->title;
+        $document = $this->getRecord();
+        $title = $revision->metadata_snapshot['title'] ?? $document->title;
+        $projectCode = $revision->metadata_snapshot['project']['code'] ?? null;
+        $previousProjectCode = $revision->status === 'published' && $projectCode !== $document->project->code ? $projectCode : null;
 
         return view('filament.pages.partials.functional-document-header', [
             'title' => $title,
             'breadcrumbs' => filament()->hasBreadcrumbs() ? [...$this->getResourceBreadcrumbs(), $title] : [],
             'revisionLabel' => $revision->label,
+            'previousProjectCode' => $previousProjectCode,
             'canEdit' => $this->canEdit,
             'actions' => $this->getCachedHeaderActions(),
         ]);

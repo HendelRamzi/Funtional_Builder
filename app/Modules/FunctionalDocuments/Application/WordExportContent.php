@@ -11,10 +11,10 @@ final class WordExportContent
 {
     public function __construct(private AlarmDelayText $alarmDelayText, private RevisionContent $revisionContent) {}
 
-    public function paragraphs(DocumentContent $content, ?array $reference = null): iterable
+    public function paragraphs(DocumentContent $content, ?array $reference = null, array $sectionCatalogue = []): iterable
     {
         $reference = $reference === null ? null : $this->revisionContent->index($reference);
-        foreach ($this->trackedRows($content->sections, $reference) as [$section, $sectionChange, $oldSection]) {
+        foreach ($this->sections($content, $reference, $sectionCatalogue) as [$section, $sectionChange, $oldSection]) {
             yield $this->paragraph('section', ['section_name' => $section['label']], $sectionChange, ['section_name' => $oldSection['label'] ?? $section['label']]);
             foreach ($this->trackedRows($section['equipments'], $reference, $sectionChange) as [$equipment, $equipmentChange, $oldEquipment]) {
                 yield $this->paragraph('equipment', $this->equipmentText($equipment), $equipmentChange, $oldEquipment === null ? [] : $this->equipmentText($oldEquipment));
@@ -40,6 +40,22 @@ final class WordExportContent
                     }
                 }
             }
+        }
+    }
+
+    private function sections(DocumentContent $content, ?array $reference, array $catalogue): iterable
+    {
+        $tracked = [];
+        foreach ($this->trackedRows($content->sections, $reference) as $section) {
+            $tracked[$section[0]['family']][] = $section;
+        }
+
+        foreach ($catalogue as $code => $label) {
+            yield from $tracked[$code] ?? [[['label' => $label, 'equipments' => []], null, null]];
+            unset($tracked[$code]);
+        }
+        foreach ($tracked as $sections) {
+            yield from $sections;
         }
     }
 
