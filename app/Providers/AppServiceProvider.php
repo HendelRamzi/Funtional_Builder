@@ -46,7 +46,10 @@ class AppServiceProvider extends ServiceProvider
     {
         Relation::morphMap(['document_revision' => DocumentRevision::class]);
         $this->app->make(RequestWorkflow::class)->register('revision.publish', PublishRevisionRequest::class);
-        Gate::before(function (User $user, string $ability): ?bool {
+        Gate::before(function (User $user, string $ability, array $arguments): ?bool {
+            if ($ability === 'update' && ($arguments[0] ?? null) instanceof DocumentRevision && $arguments[0]->status === 'published') {
+                return false;
+            }
             if (! $user->is_active) {
                 return false;
             }

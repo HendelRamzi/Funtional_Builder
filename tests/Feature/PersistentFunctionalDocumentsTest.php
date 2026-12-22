@@ -105,6 +105,48 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->assertDontSeeHtml('data-revision="added"')->call('saveDocument')->assertHasNoErrors();
     }
 
+    public function test_a_published_revision_blocks_rubric_edits_even_for_a_super_admin(): void
+    {
+        [$revision, $user, $state] = $this->documentExample();
+        $revision = app(SaveRevision::class)->handle($revision, $user, 0, $state, []);
+        $args = ['record' => $revision->functional_document_id, 'revision' => $revision->id];
+        $rubricAction = function ($page, string $action): TestAction {
+            $section = array_key_first($page->get('data.sections'));
+            $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
+            $path = "sections.$section.data.equipments.$equipment.rubrics";
+            $rubric = array_key_first($page->get('data.'.$path));
+
+            return TestAction::make($action)->schemaComponent($path, 'form')->arguments(['item' => $rubric]);
+        };
+
+        $page = Livewire::test(ComposeFunctionalDocument::class, $args);
+        $edit = $rubricAction($page, 'edit');
+        $page->assertActionVisible($edit)->mountAction($edit)->assertActionMounted($edit);
+        $content = app(RevisionContent::class);
+        $before = $content->read($revision)->sections;
+        $published = app(RevisionWorkflow::class)->publish($revision, $user, publicationComment: 'Révision validée.');
+        $this->assertFalse($user->can('update', $published));
+
+        $page->call('callMountedAction')->assertHasNoErrors()->assertSet('canEdit', false)->assertActionNotMounted();
+
+        $publishedPage = Livewire::test(ComposeFunctionalDocument::class, $args);
+        $edit = $rubricAction($publishedPage, 'edit');
+        $history = $rubricAction($publishedPage, 'rubricHistory');
+        $publishedPage->assertSee('Lecture seule')
+            ->assertActionHidden($edit)->assertActionHidden($rubricAction($publishedPage, 'delete'))->assertActionHidden('save')
+            ->assertDontSeeHtml('class="fi-fo-builder-item-preview-edit-overlay"')
+            ->mountAction($history)->assertActionMounted($history)
+            ->unmountAction()->mountAction($edit)->assertForbidden();
+        Livewire::test(ComposeFunctionalDocument::class, $args)->set('data.sections', [])->assertForbidden();
+        Livewire::test(ComposeFunctionalDocument::class, $args)->call('saveDocument')->assertForbidden();
+        $this->assertSame($published->save_version, $revision->fresh()->save_version);
+        $this->assertSame($before, $content->read($published)->sections);
+
+        $next = app(RevisionWorkflow::class)->start($published->document, $user);
+        Livewire::test(ComposeFunctionalDocument::class, ['record' => $next->functional_document_id, 'revision' => $next->id])
+            ->assertSet('canEdit', true)->assertActionVisible('save')->assertSeeHtml('class="fi-fo-builder-item-preview-edit-overlay"');
+    }
+
     public function test_empty_automatic_rows_are_not_saved_or_recorded_as_changes(): void
     {
         [$revision, $user, $state] = $this->documentExample();

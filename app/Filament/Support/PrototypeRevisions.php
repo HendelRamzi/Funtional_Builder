@@ -251,7 +251,7 @@ final class PrototypeRevisions
         if (! $customAddAction) {
             $component->addAction(fn (Action $action): Action => $action
                 ->visible(fn (Builder|Repeater $component): bool => ! $component->getMeta('automatic_text_items'))
-                ->authorize(fn (Builder|Repeater $component): bool => ! self::deleted($component)));
+                ->authorize(fn (Builder|Repeater $component): bool => ! $component->isDisabled() && ! self::deleted($component)));
         }
         $component->minItems(fn (Builder|Repeater $component): ?int => self::deleted($component) ? null : ($minimum === null ? null : $minimum + self::deletedCount($component)))
             ->maxItems(fn (Builder|Repeater $component): ?int => self::deleted($component) ? null : ($maximum === null ? null : $maximum + self::deletedCount($component)))
@@ -339,7 +339,7 @@ final class PrototypeRevisions
     private static function canChange(Builder|Repeater $component, array $arguments): bool
     {
         $item = ($component->getRawState() ?? [])[$arguments['item'] ?? ''] ?? null;
-        if ($item === null || self::deleted($component)) {
+        if ($item === null || $component->isDisabled() || self::deleted($component)) {
             return false;
         }
 
@@ -350,7 +350,7 @@ final class PrototypeRevisions
     {
         $item = ($component->getRawState() ?? [])[$arguments['item'] ?? ''] ?? null;
 
-        return $item !== null && ! self::deleted($component)
+        return $item !== null && ! $component->isDisabled() && ! self::deleted($component)
             && isset($component->getLivewire()->revisionDeleted[self::row($component, $item)['_tracking_id'] ?? '']);
     }
 

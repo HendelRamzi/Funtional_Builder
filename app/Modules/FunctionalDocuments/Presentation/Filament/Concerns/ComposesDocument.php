@@ -203,7 +203,7 @@ trait ComposesDocument
                     ->addActionLabel(__('Ajouter un équipement'))->collapsible()->live()
                     ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
                     ->addAction(fn (Action $action): Action => $action
-                        ->authorize(fn (Repeater $component): bool => ! PrototypeRevisions::deleted($component))
+                        ->authorize(fn (Repeater $component): bool => ! $component->isDisabled() && ! PrototypeRevisions::deleted($component))
                         ->modalHeading(__('Ajouter un équipement — :section', ['section' => $label]))
                         ->modalSubmitActionLabel(__('Ajouter'))
                         ->schema([

@@ -117,6 +117,29 @@ class ComposeFunctionalDocument extends Page
         $this->loadSavedContent();
     }
 
+    public function hydrate(): void
+    {
+        if (! $this->canEdit) {
+            return;
+        }
+
+        $revision = $this->draft();
+        if ($revision->status === 'draft' && auth()->user()->can('update', $revision)) {
+            return;
+        }
+
+        $this->loadSavedContent();
+        $action = $this->getMountedAction();
+        if ($action !== null && ! $this->isMountedActionAvailable($action)) {
+            $this->unmountAction(cancelParentActions: true);
+        }
+    }
+
+    public function updatingData(): void
+    {
+        abort_unless($this->canEdit, 403);
+    }
+
     private function draft(): DocumentRevision
     {
         $revision = $this->getRecord()->revisions()->whereKey($this->revisionId)->firstOrFail();
@@ -219,7 +242,7 @@ class ComposeFunctionalDocument extends Page
 
     public function form(Schema $schema): Schema
     {
-        return $this->composerForm($schema, showSectionsLabel: false)->disabled(! $this->canEdit);
+        return $this->composerForm($schema, showSectionsLabel: false)->disabled(fn (): bool => ! $this->canEdit);
     }
 
     #[Unexposed]
