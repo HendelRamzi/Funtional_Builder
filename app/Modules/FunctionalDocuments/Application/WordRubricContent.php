@@ -8,26 +8,44 @@ use Illuminate\Support\Str;
 /** Produit les blocs attendus par le formulaire à partir des groupes reconnus. */
 final class WordRubricContent
 {
+    private const STRUCTURED_ITEM = '/^\s*[•◦▪]?\s*(?:(?<code>[PT]\d+)\s*[-–—:]\s*)?(?<value>.+?)\s+[-–—:]\s+(?<description>.+)$/ui';
+
+    private const ALARM_ITEM = '/^\s*[•◦▪]?\s*(AH|AL|WH|WL)\s*[-–—:=]?\s*(-?\d+(?:[.,]\d+)?)\s*(.*)$/ui';
+
+    private const ALARM_UNIT = '/^(?:unidad|unit[eé]|unit)\s*:\s*(.+)$/ui';
+
     public function __construct(private AlarmDelayText $timers) {}
 
     public function review(array $groups, array $lines, array $corrections): array
     {
         $matches = self::groupHeadings($groups);
+        $aliases = $this->groupAliases($matches);
         $definitions = array_column($groups, null, 'key');
         $content = $targets = $sources = $warnings = [];
 
-        foreach ($this->splitBlocks($lines, $matches, $sources) as $block) {
+        $formats = array_column($groups, 'item_format');
+        foreach ($this->splitBlocks($lines, $matches, $aliases, $sources) as $block) {
             $index = $block['lines'][0]['index'];
             $nested = max(array_column($block['lines'], 'depth')) > 0;
-            $compatible = array_filter($definitions, function (array $group) use ($block, $nested): bool {
+            $format = $nested ? null : $this->structuredFormat($block['lines'], $formats);
+            $namedGroup = $block['group'];
+            $compatible = array_filter($definitions, function (array $group) use ($block, $nested, $format, $namedGroup): bool {
                 $type = $group['allowed_blocks'][0];
 
-                return $block['kind'] === 'paragraph' ? $type === 'paragraph'
-                    : ($nested ? $type === 'nested_list' : in_array($type, ['nested_list', 'bullet_list'], true));
+                if ($block['kind'] === 'paragraph') {
+                    return $type === 'paragraph' || ($format !== null && $group['item_format'] === $format)
+                        || ($group['key'] === $namedGroup && $group['item_format'] === 'text');
+                }
+
+                return $nested ? $type === 'nested_list' : in_array($type, ['nested_list', 'bullet_list'], true);
             });
-            $namedGroup = $block['title'] === null ? null : ($matches[$block['title']]['key'] ?? null);
+            $structured = $format === null ? [] : array_filter($compatible, fn (array $group): bool => $group['item_format'] === $format);
             $automatic = $namedGroup !== null ? (isset($compatible[$namedGroup]) ? $namedGroup : null)
-                : (count($compatible) === 1 ? array_key_first($compatible) : null);
+                : (count($structured) === 1 ? array_key_first($structured) : (count($compatible) === 1 ? array_key_first($compatible) : null));
+            if ($compatible === [] && $block['kind'] === 'paragraph' && array_intersect($formats, ['alarms', 'timers']) !== []) {
+                $compatible = array_filter($definitions, fn (array $group): bool => $group['item_format'] === 'text'
+                    && in_array($group['allowed_blocks'][0], ['bullet_list', 'nested_list'], true));
+            }
             $key = $corrections[$index] ?? $automatic;
             if ($key !== null && ! isset($compatible[$key])) {
                 throw new \InvalidArgumentException('Le groupe ne correspond pas au type du bloc Word.');
@@ -62,14 +80,42 @@ final class WordRubricContent
         return ['content' => $blocks, 'targets' => $targets, 'sources' => $sources, 'warnings' => $warnings];
     }
 
-    private function splitBlocks(array $lines, array $matches, array &$sources): array
+    private function structuredFormat(array $lines, array $formats): ?string
+    {
+        if (in_array('alarms', $formats, true)) {
+            $thresholds = array_filter($lines, fn (array $line): bool => ! preg_match(self::ALARM_UNIT, $line['text']));
+            if ($thresholds !== [] && array_all($thresholds, fn (array $line): bool => preg_match(self::ALARM_ITEM, $line['text']) === 1)) {
+                return 'alarms';
+            }
+        }
+
+        return in_array('timers', $formats, true) && array_all($lines, $this->isTimerLine(...)) ? 'timers' : null;
+    }
+
+    private function isTimerLine(array $line): bool
+    {
+        [$text] = $this->timers->splitSuffix($line['text']);
+        if (! preg_match(self::STRUCTURED_ITEM, $text, $parts)) {
+            return false;
+        }
+
+        $code = strtoupper($parts['code']);
+
+        return str_starts_with($code, 'T') || ($code === '' && preg_match(
+            '/^\d+(?:[.,]\d+)?\h*(?:ms|s|sec|seg|min|h|segundos?|secondes?|seconds?|minutes?|minutos?|heures?|horas?|hours?)\.?$/iuD',
+            trim($parts['value']),
+        ) === 1);
+    }
+
+    private function splitBlocks(array $lines, array $matches, array $aliases, array &$sources): array
     {
         $blocks = [];
-        $title = $previousList = $current = null;
+        $title = $group = $previousList = $current = null;
         foreach ($lines as $line) {
             $label = self::label($line['text']);
             if ($line['heading'] !== null || ($line['kind'] === 'paragraph' && isset($matches[$label]))) {
                 $title = $label;
+                $group = $matches[$label]['key'] ?? ($line['heading'] === 4 ? ($aliases[$this->groupAlias($label)] ?? null) : null);
                 $current = null;
                 $sources[$line['index']] = 'group';
 
@@ -81,14 +127,28 @@ final class WordRubricContent
                 && $line['list'] !== $previousList && ($line['depth'] ?? 0) === 0;
             if ($current === null || $blocks[$current]['kind'] !== $kind || $newList) {
                 $current = count($blocks);
-                $blocks[] = ['kind' => $kind, 'title' => $title, 'lines' => []];
-                $title = null;
+                $blocks[] = ['kind' => $kind, 'title' => $title, 'group' => $group, 'lines' => []];
             }
             $blocks[$current]['lines'][] = $line;
             $previousList = $line['list'];
         }
 
         return $blocks;
+    }
+
+    private function groupAliases(array $matches): array
+    {
+        $aliases = [];
+        foreach ($matches as $label => $group) {
+            $aliases[$this->groupAlias((string) $label)][$group['key']] = true;
+        }
+
+        return array_map(array_key_first(...), array_filter($aliases, fn (array $groups): bool => count($groups) === 1));
+    }
+
+    private function groupAlias(string $label): string
+    {
+        return implode(' ', array_diff(explode(' ', $label), ['de', 'del']));
     }
 
     public static function groupHeadings(array $groups): array
@@ -131,8 +191,8 @@ final class WordRubricContent
                     [$text, $delay, $condition] = $this->timers->splitSuffix($text);
                     $item += array_filter(['delay' => $delay, 'condition' => $condition], fn (mixed $value): bool => $value !== null);
                 }
-                if (preg_match('/^(?:[PT]\d+\s*[-–—:]\s*)?(.+?)\s+[-–—:]\s+(.+)$/ui', $text, $parts)) {
-                    $item += ['value' => $parts[1], 'description' => $parts[2]];
+                if (preg_match(self::STRUCTURED_ITEM, $text, $parts)) {
+                    $item += ['value' => $parts['value'], 'description' => $parts['description']];
                 } else {
                     $item += ['value' => null, 'description' => $text];
                     $warnings[] = 'Valeur à compléter pour « '.Str::limit($text, 140).' ».';
@@ -170,12 +230,12 @@ final class WordRubricContent
         $alarms = [];
         foreach ($lines as $line) {
             $text = $line['text'];
-            if (preg_match('/^(?:unidad|unit[eé]|unit)\s*:\s*(.+)$/ui', $text, $matches)) {
+            if (preg_match(self::ALARM_UNIT, $text, $matches)) {
                 $unit ??= $matches[1];
 
                 continue;
             }
-            if (! preg_match('/^\s*[•◦▪]?\s*(AH|AL|WH|WL)\s*[-–—:=]?\s*(-?\d+(?:[.,]\d+)?)\s*(.*)$/ui', $text, $parts)) {
+            if (! preg_match(self::ALARM_ITEM, $text, $parts)) {
                 $warnings[] = 'Alarme non reconnue « '.Str::limit($text, 140).' ».';
 
                 continue;

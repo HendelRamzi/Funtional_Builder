@@ -17,6 +17,7 @@ use App\Modules\FunctionalDocuments\Application\RevisionValidationReport;
 use App\Modules\FunctionalDocuments\Application\RevisionWorkflow;
 use App\Modules\FunctionalDocuments\Application\SaveRevision;
 use App\Modules\FunctionalDocuments\Application\WordImportRubricAliases;
+use App\Modules\FunctionalDocuments\Application\WordRubricContent;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentRevision;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\DocumentSectionType;
 use App\Modules\FunctionalDocuments\Infrastructure\Eloquent\FunctionalDocument;
@@ -383,6 +384,75 @@ class FunctionalWordImportTest extends TestCase
         }
     }
 
+    public function test_word_recognises_timer_lists_and_keeps_mixed_lists_for_review(): void
+    {
+        $rubric = Rubric::factory()->create(['label' => 'Alarmas', 'definition' => ['groups' => [
+            ['key' => 'timers', 'label' => 'Temporizadores', 'allowed_blocks' => ['bullet_list'], 'item_format' => 'timers'],
+            ['key' => 'notes', 'label' => 'Notas', 'allowed_blocks' => ['bullet_list'], 'optional' => true],
+        ]]]);
+        app(SaveEquipment::class)->handle([
+            'code' => 'CTRL', 'label' => 'Contrôleur', 'section_code' => 'pid',
+            'rubric_selection' => [['rubric_id' => $rubric->id]],
+        ]);
+        $word = new PhpWord;
+        foreach ([1, 2, 3, 4] as $depth) {
+            $word->addTitleStyle($depth, ['bold' => true]);
+        }
+        $body = $word->addSection();
+        $body->addTitle('Controladores', 1);
+        $body->addTitle('PID-01 Débit', 2);
+        $body->addTitle('Alarmas', 3);
+        $body->addListItem('T01 – 5 s – Marcha', 0);
+        $body->addListItem('2,5 min – Espera', 0);
+        $body->addTitle('Otras condiciones', 4);
+        $body->addListItem('T02 – 3 s – Paro', 0);
+        $body->addListItem('Revisar el nivel.', 0);
+        $body->addTitle('Notas', 4);
+        $body->addListItem('T08 – 4 s – Texte cité', 0);
+        $body->addTitle('Otra expresión', 4);
+        $body->addText('PV > P01');
+
+        $file = tmpfile();
+        try {
+            $path = stream_get_meta_data($file)['uri'];
+            (new Word2007($word))->save($path);
+            $parser = app(PreviewFunctionalWordImport::class);
+            $lines = $parser->read($path);
+            $review = $parser->review($lines);
+            $groups = $review['state']['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content'];
+            $items = $groups['timers'][0]['data']['items'];
+            $this->assertSame(['5 s', '2,5 min'], array_column($items, 'value'));
+            $this->assertSame(['Marcha', 'Espera'], array_column($items, 'description'));
+            $this->assertSame(['T08 – 4 s – Texte cité'], array_column($groups['notes'][0]['data']['items'], 'text'));
+            $this->assertSame([6, 11], array_keys($review['targets']));
+            $this->assertSame(['timers', 'notes'], array_keys($review['targets'][6]['options']));
+            $this->assertSame(['notes'], array_keys($review['targets'][11]['options']));
+
+            $corrected = $parser->review($lines, [6 => 'notes', 11 => 'notes']);
+            $this->assertSame([], $corrected['warnings']);
+            $this->assertSame('corrected', $corrected['sources'][7]);
+        } finally {
+            fclose($file);
+        }
+    }
+
+    public function test_a_standard_alarm_written_as_a_word_paragraph_is_matched_to_a_structured_alarm_group(): void
+    {
+        $result = app(WordRubricContent::class)->review([
+            ['key' => 'alarms', 'label' => null, 'allowed_blocks' => ['bullet_list'], 'item_format' => 'alarms'],
+            ['key' => 'custom', 'label' => 'Notas', 'allowed_blocks' => ['bullet_list'], 'item_format' => 'text', 'optional' => true],
+        ], [
+            ['index' => 202, 'text' => 'WH – 6 bar', 'heading' => null, 'kind' => 'paragraph', 'depth' => null, 'list' => null],
+        ], []);
+
+        $alarm = $result['content']['alarms'][0]['data'];
+        $this->assertSame('WH', $alarm['alarms'][0]['code']);
+        $this->assertSame(6.0, $alarm['alarms'][0]['value']);
+        $this->assertSame('bar', $alarm['unit']);
+        $this->assertSame([202 => 'content'], $result['sources']);
+        $this->assertSame([], $result['targets']);
+    }
+
     public function test_word_blocks_match_named_groups_and_ambiguous_types_require_a_destination(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -391,6 +461,8 @@ class FunctionalWordImportTest extends TestCase
             'label' => 'Setpoint', 'section_scope' => 'all',
             'definition' => ['groups' => [
                 ['key' => 'mode', 'label' => 'Selección de modo', 'allowed_blocks' => ['paragraph']],
+                ['key' => 'calculation', 'label' => 'Cálculo', 'allowed_blocks' => ['paragraph'], 'optional' => true],
+                ['key' => 'external', 'label' => 'Externo', 'allowed_blocks' => ['nested_list'], 'optional' => true],
                 ['key' => 'start', 'label' => 'Condiciones de inicio', 'allowed_blocks' => ['nested_list']],
                 ['key' => 'stop', 'label' => 'Condiciones de paro', 'allowed_blocks' => ['nested_list']],
             ]],
@@ -408,7 +480,7 @@ class FunctionalWordImportTest extends TestCase
         $body->addTitle('Controladores', 1);
         $body->addTitle('PID-01 Commande du débit', 2);
         $body->addTitle('Setpoint', 3);
-        $body->addTitle('Selección de modo', 4);
+        $body->addTitle('Selección modo', 4);
         $body->addText('Modo automático.');
         $body->addTitle('Condiciones de inicio', 4);
         $body->addListItem('Orden de marcha', 0);
@@ -419,6 +491,8 @@ class FunctionalWordImportTest extends TestCase
         $body->addListItem('Parada manual', 0);
         $body->addTitle('Liste à vérifier', 4);
         $body->addListItem('Parada por sobrepresión', 0);
+        $body->addTitle('Externo', 4);
+        $body->addText('Consigne externe autorisée.');
 
         $file = tmpfile();
         try {
@@ -443,10 +517,13 @@ class FunctionalWordImportTest extends TestCase
             $result = $parser->review($lines);
             $rubric = $result['state']['sections'][0]['data']['equipments'][0]['rubrics'][0]['data']['content'];
             $this->assertSame('Modo automático.', $rubric['mode'][0]['data']['text']);
+            $this->assertSame(4, $lines[3]['heading']);
+            $this->assertArrayNotHasKey(4, $result['targets']);
+            $this->assertSame('Consigne externe autorisée.', $rubric['external'][0]['data']['items'][0]['text']);
             $this->assertSame('Confirmación de seguridad', $rubric['start'][0]['data']['items'][0]['children'][0]['text']);
             $this->assertArrayNotHasKey('stop', $rubric);
             $this->assertSame('group', $result['targets'][9]['kind']);
-            $this->assertSame(['start', 'stop'], array_keys($result['targets'][9]['options']));
+            $this->assertSame(['external', 'start', 'stop'], array_keys($result['targets'][9]['options']));
             $upload = (new File('setpoint.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
             $page = Livewire::test(ListFunctionalDocuments::class)
                 ->callAction('importWord', data: ['document' => $upload])
