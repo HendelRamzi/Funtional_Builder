@@ -134,6 +134,49 @@ class PersistentFunctionalDocumentsTest extends TestCase
         $this->assertContains('Autorisation d’ouverture et mode automatique actif', array_column($block['data']['items'], 'text'));
     }
 
+    public function test_rubric_actions_render_only_the_modal_or_the_edited_rubric_collection(): void
+    {
+        [$draft, $user, $state] = $this->documentExample();
+        app(SaveRevision::class)->handle($draft, $user, 0, $state, []);
+        $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+        $section = array_key_first($page->get('data.sections'));
+        $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
+        $path = "sections.$section.data.equipments.$equipment.rubrics";
+        $rubric = collect($page->get('data.'.$path))->search(fn (array $row): bool => isset($row['data']['content']['abrir']));
+        $edit = TestAction::make('edit')->schemaComponent($path, 'form')->arguments(['item' => $rubric]);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $page->mountAction($edit)->assertActionMounted($edit);
+            $sql = array_column(DB::getQueryLog(), 'query');
+            $this->assertSame([], array_values(preg_grep('/\bfrom\s+["`]?equipments\b/i', $sql)));
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+        $this->assertArrayNotHasKey('html', $page->effects);
+        $page->unmountAction()->assertActionNotMounted();
+        $this->assertArrayNotHasKey('html', $page->effects);
+
+        $page->mountAction($edit);
+        $block = array_key_first($page->get('mountedActions.0.data.content.abrir'));
+        $item = array_key_first($page->get("mountedActions.0.data.content.abrir.$block.data.items"));
+        $page->update(
+            calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+            updates: ["mountedActions.0.data.content.abrir.$block.data.items.$item.text" => 'Une seule rubrique réaffichée'],
+        )->assertHasNoErrors();
+        $this->assertArrayNotHasKey('html', $page->effects);
+        $this->assertStringContainsString('Une seule rubrique réaffichée', $page->effects['partials']['schema-component::form.'.$path]);
+
+        $page->mountAction(TestAction::make('comments')->schemaComponent($path, 'form')->arguments(['item' => $rubric]))
+            ->assertDispatched('open-modal', id: 'document-comments');
+        $this->assertArrayNotHasKey('html', $page->effects);
+        $this->assertArrayHasKey('document-comments-panel', $page->effects['partials']);
+        $page->call('saveDocument')->assertHasNoErrors();
+        $this->assertStringContainsString('Une seule rubrique réaffichée', json_encode(app(RevisionStore::class)->read($draft->fresh())->sections, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
     public function test_a_published_revision_blocks_rubric_edits_even_for_a_super_admin(): void
     {
         [$revision, $user, $state] = $this->documentExample();

@@ -1,5 +1,5 @@
 {{-- Prototype de conversation : tous les messages sont échappés et les écritures restent en mémoire. --}}
-<div @if (method_exists($this, 'refreshComments')) wire:poll.visible.10s="refreshComments" @endif style="display: grid; gap: 1.5rem;">
+<div @if (method_exists($this, 'pollComments')) wire:poll.visible.10s="pollComments" @endif style="display: grid; gap: 1.5rem;">
     <x-filament::badge color="gray">{{ method_exists($this, 'saveDocument') ? __('Commentaires enregistrés immédiatement') : __('Essai en mémoire · réinitialisé au rechargement') }}</x-filament::badge>
 
     @forelse ($this->visibleCommentThreads() as $threadId => $thread)

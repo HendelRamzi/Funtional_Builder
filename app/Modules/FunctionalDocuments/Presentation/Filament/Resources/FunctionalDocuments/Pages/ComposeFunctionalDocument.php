@@ -35,6 +35,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Enums\Width;
+use Filament\Support\Livewire\Partials\PartialsComponentHook;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
@@ -51,6 +52,8 @@ class ComposeFunctionalDocument extends Page
         prototypeCommentAction as protected baseCommentAction;
         rubricHeaderActions as protected baseRubricHeaderActions;
         rubricDefinition as protected catalogueRubricDefinition;
+        unmountAction as protected unmountComposerAction;
+        showPrototypeComments as protected showComposerComments;
     }
     use InteractsWithRecord;
 
@@ -74,6 +77,10 @@ class ComposeFunctionalDocument extends Page
 
     #[Locked]
     public array $frozenRubrics = [];
+
+    /** Les cartes d’un même type référencent leurs schémas communs au lieu de les retransmettre. */
+    #[Locked]
+    public array $frozenSchemas = [];
 
     /** Provenance des copies, fixée par une action serveur. */
     #[Locked]
@@ -108,6 +115,8 @@ class ComposeFunctionalDocument extends Page
 
     private ?DocumentRevision $resolvedRevision = null;
 
+    private array $rubricAliasOptions = [];
+
     public function mount(int|string $record, ?int $revision = null): void
     {
         $this->record = $this->resolveRecord($record);
@@ -131,6 +140,7 @@ class ComposeFunctionalDocument extends Page
         }
 
         $this->loadSavedContent($revision);
+        $this->forceRender();
         $action = $this->getMountedAction();
         if ($action !== null && ! $this->isMountedActionAvailable($action)) {
             $this->unmountAction(cancelParentActions: true);
@@ -161,13 +171,75 @@ class ComposeFunctionalDocument extends Page
     public function mountAction(string $name, array $arguments = [], array $context = []): mixed
     {
         $component = $context['schemaComponent'] ?? '';
-        if (is_string($component) && ((in_array($name, ['add', 'addEquipmentText'], true) && Str::endsWith($component, ['.equipments', '.rubrics']))
-            || ($name === 'edit' && Str::endsWith($component, '.rubrics')))) {
-            Gate::authorize('update', $this->draft());
-            $this->refreshEquipmentCatalogue();
+        if (is_string($component) && str_starts_with($component, 'form.')) {
+            if ($name === 'edit' && str_ends_with($component, '.rubrics')) {
+                Gate::authorize('update', $this->draft());
+                $item = $arguments['item'] ?? null;
+                if (is_string($item) || is_int($item)) {
+                    $this->refreshRubricForEditing(Str::after($component, 'form.'), $item);
+                }
+            } elseif (in_array($name, ['add', 'addEquipmentText'], true) && Str::endsWith($component, ['.equipments', '.rubrics'])) {
+                Gate::authorize('update', $this->draft());
+                $this->refreshEquipmentCatalogue();
+            }
         }
 
         return parent::mountAction($name, $arguments, $context);
+    }
+
+    #[Exposed]
+    public function unmountAction(bool|string|null $cancelParentActions = null): void
+    {
+        $onlyClosing = $this->mountedActions !== [] && $this->mountActionNestingLevel === 0 && $this->mountedActionArgumentUpdates === [];
+        $this->unmountComposerAction($cancelParentActions);
+
+        if ($onlyClosing) {
+            app(PartialsComponentHook::class)->skipPartialRender($this);
+        }
+    }
+
+    public function updatedMountedActions(mixed $value = null, ?string $path = null): void
+    {
+        $this->protectRevisionDeletions(includeDocument: false);
+        if ($path === null || ! preg_match('/^\d+\.data(?:\.|$)/', $path)) {
+            return;
+        }
+
+        // Les champs envoyés avec la validation du modal sont couverts par son rendu partiel.
+        app(PartialsComponentHook::class)->renderPartial($this, function (): array {
+            $action = $this->getMountedAction();
+
+            return $action === null ? [] : ["action-modals.{$action->getNestingIndex()}" => $action->renderModal()];
+        });
+    }
+
+    private function refreshRubricForEditing(string $path, string|int $item): void
+    {
+        $equipment = data_get($this->data, Str::beforeLast($path, '.rubrics'), []);
+        $row = $equipment['rubrics'][$item]['data'] ?? null;
+        if ($row === null) {
+            return;
+        }
+
+        $equipmentId = $equipment['_tracking_id'] ?? '';
+        $rubricId = $row['_tracking_id'] ?? '';
+        $configuration = $this->configurationForEquipment($equipmentId, $equipment['equipment_type_id'] ?? null);
+        $definition = $this->frozenSchemas[$this->frozenRubrics[$rubricId] ?? ''] ?? array_column($configuration['rubrics'] ?? [], null, 'id')[$row['rubric_id'] ?? ''] ?? null;
+        if ($definition === null || ! ($current = Rubric::find($definition['id']))) {
+            return;
+        }
+
+        $this->rubricLabels[$current->id] = $current->label;
+        $updated = app(GetEquipmentConfigurations::class)->withNewGroups($definition, $current->compiledDefinition()->toArray());
+        if ($updated === $definition || $configuration === null) {
+            return;
+        }
+
+        $this->frozenRubrics[$rubricId] = $this->rememberFrozenSchema($updated);
+        $rubrics = array_column($configuration['rubrics'], null, 'id');
+        $rubrics[$updated['id']] = $updated;
+        $this->frozenTypes[$equipmentId] = $this->rememberFrozenSchema([...$configuration, 'rubrics' => array_values($rubrics)]);
+        $this->forgetUnusedFrozenSchemas();
     }
 
     protected function defersRubricEditorSchemas(): bool
@@ -185,23 +257,38 @@ class ComposeFunctionalDocument extends Page
         $configurations = app(GetEquipmentConfigurations::class);
         $this->configurations = $this->canEdit ? $configurations->all() : [];
         $this->rubricLabels = Rubric::query()->pluck('label', 'id')->all();
-        if ($this->canEdit) {
-            $definitions = $configurations->rubricDefinitions($this->configurations, array_column($this->frozenRubrics, 'id'));
-            foreach ($this->frozenRubrics as &$rubric) {
-                $rubric = $configurations->withNewGroups($rubric, $definitions[$rubric['id']] ?? null);
+        if ($this->canEdit && $this->frozenSchemas !== []) {
+            $savedRubrics = array_intersect_key($this->frozenSchemas, array_fill_keys($this->frozenRubrics, true));
+            $definitions = $configurations->rubricDefinitions($this->configurations, array_column($savedRubrics, 'id'));
+            $replacements = [];
+            $update = fn (array $rubric): array => $configurations->withNewGroups($rubric, $definitions[$rubric['id']] ?? null);
+            foreach ($this->frozenSchemas as $key => $schema) {
+                $updated = isset($schema['rubrics']) ? [...$schema, 'rubrics' => array_map($update, $schema['rubrics'])] : $update($schema);
+                $replacements[$key] = $this->rememberFrozenSchema($updated);
             }
-            unset($rubric);
-            foreach ($this->frozenTypes as &$type) {
-                $type['rubrics'] = array_map(fn (array $rubric): array => $configurations->withNewGroups(
-                    $rubric, $definitions[$rubric['id']] ?? null,
-                ), $type['rubrics']);
-            }
-            unset($type);
+            $this->frozenTypes = array_map(fn (string $key): string => $replacements[$key], $this->frozenTypes);
+            $this->frozenRubrics = array_map(fn (string $key): string => $replacements[$key], $this->frozenRubrics);
+            $this->forgetUnusedFrozenSchemas();
         }
         $this->catalogueTypeIds = array_keys($this->configurations);
-        foreach ($this->frozenTypes as $type) {
+        foreach (array_unique($this->frozenTypes) as $key) {
+            $type = $this->frozenSchemas[$key];
             $this->configurations[$type['id']] ??= $type;
         }
+    }
+
+    private function rememberFrozenSchema(array $schema): string
+    {
+        $key = hash('sha256', serialize($schema));
+        $this->frozenSchemas[$key] ??= $schema;
+
+        return $key;
+    }
+
+    private function forgetUnusedFrozenSchemas(): void
+    {
+        $keys = array_fill_keys([...array_values($this->frozenTypes), ...array_values($this->frozenRubrics)], true);
+        $this->frozenSchemas = array_intersect_key($this->frozenSchemas, $keys);
     }
 
     private function loadSavedContent(DocumentRevision $draft): void
@@ -222,20 +309,20 @@ class ComposeFunctionalDocument extends Page
         $this->equipmentCopies = [];
         $this->frozenTypes = [];
         $this->frozenRubrics = [];
+        $this->frozenSchemas = [];
         $this->savedRubricNames = [];
         foreach ($tree['sections'] as $section) {
             $this->sectionLabels[$section['family']] ??= $section['label'];
             foreach ($section['equipments'] as $equipment) {
-                $this->frozenTypes[$equipment['id']] = $equipment['type'];
                 $rubrics = array_column($equipment['type']['rubrics'], null, 'id');
                 foreach ($equipment['rubrics'] as $rubric) {
-                    $this->frozenRubrics[$rubric['id']] = $rubric['definition'];
+                    $this->frozenRubrics[$rubric['id']] = $this->rememberFrozenSchema($rubric['definition']);
                     if (isset($rubric['display_name'])) {
                         $this->savedRubricNames[$rubric['id']] = $rubric['display_name'];
                     }
                     $rubrics[$rubric['definition']['id']] = $rubric['definition'];
                 }
-                $this->frozenTypes[$equipment['id']]['rubrics'] = array_values($rubrics);
+                $this->frozenTypes[$equipment['id']] = $this->rememberFrozenSchema([...$equipment['type'], 'rubrics' => array_values($rubrics)]);
             }
         }
         $this->refreshEquipmentCatalogue();
@@ -317,7 +404,7 @@ class ComposeFunctionalDocument extends Page
     protected function configurationForEquipment(string $id, int|string|null $source): ?array
     {
         $current = $this->configurations[$source] ?? null;
-        $snapshot = $this->frozenTypes[$id] ?? null;
+        $snapshot = $this->frozenSchemas[$this->frozenTypes[$id] ?? ''] ?? null;
 
         if ($snapshot === null) {
             return $current;
@@ -336,11 +423,11 @@ class ComposeFunctionalDocument extends Page
         return [Select::make('display_name')->label(__('Nom affiché'))
             ->extraFieldWrapperAttributes(['class' => 'document-rubric-display-name'])
             ->placeholder(fn (Get $get): string => $this->rubricLabels[$id]
-                ?? $this->frozenRubrics[$get('_tracking_id') ?? '']['label']
+                ?? $this->frozenSchemas[$this->frozenRubrics[$get('_tracking_id') ?? ''] ?? '']['label']
                 ?? __('Nom du catalogue'))
             ->searchable()
             ->options(function (Get $get) use ($id, $section): array {
-                $labels = app(WordImportRubricAliases::class)->labels(auth()->id(), $id, $section);
+                $labels = $this->rubricAliasOptions[$section][$id] ??= app(WordImportRubricAliases::class)->labels(auth()->id(), $id, $section);
                 $current = $this->savedRubricNames[$get('_tracking_id') ?? ''] ?? null;
                 if (filled($current) && is_string($current)) {
                     $labels[$current] ??= $current;
@@ -352,7 +439,7 @@ class ComposeFunctionalDocument extends Page
 
     public function rubricDefinition(int $id, ?string $trackingId = null): array
     {
-        return $this->frozenRubrics[$trackingId ?? ''] ?? $this->catalogueRubricDefinition($id, $trackingId);
+        return $this->frozenSchemas[$this->frozenRubrics[$trackingId ?? ''] ?? ''] ?? $this->catalogueRubricDefinition($id, $trackingId);
     }
 
     protected function authorizeEquipmentDuplication(): void
@@ -452,6 +539,7 @@ class ComposeFunctionalDocument extends Page
 
     public function refreshDocumentStatus(): void
     {
+        $before = $this->documentStatusState();
         $draft = $this->draft();
         $this->canEdit = $draft->status === 'draft' && auth()->user()->can('update', $draft);
         if ($this->canEdit) {
@@ -462,6 +550,18 @@ class ComposeFunctionalDocument extends Page
         $this->activeSections = DocumentSectionType::options();
         $this->sectionLabels = $this->activeSections + DocumentSectionType::withTrashed()->pluck('label', 'code')->all() + $this->sectionLabels;
         $this->refreshComments();
+
+        if ($before === $this->documentStatusState()) {
+            app(PartialsComponentHook::class)->skipPartialRender($this);
+        }
+    }
+
+    private function documentStatusState(): array
+    {
+        return [
+            $this->canEdit, $this->configurations, $this->frozenTypes, $this->frozenRubrics,
+            $this->frozenSchemas, $this->catalogueTypeIds, $this->rubricLabels, $this->activeSections, $this->sectionLabels, $this->commentThreads,
+        ];
     }
 
     private function publishRevision(string $comment): void
@@ -551,6 +651,14 @@ class ComposeFunctionalDocument extends Page
             ->maxLength(RevisionWorkflow::PUBLICATION_COMMENT_MAX_LENGTH);
     }
 
+    protected function showPrototypeComments(array $target): void
+    {
+        $this->showComposerComments($target);
+        app(PartialsComponentHook::class)->renderPartial($this, fn (): array => [
+            'document-comments-panel' => view('filament.pages.partials.document-comments-panel', ['composer' => $this]),
+        ]);
+    }
+
     private function storedTarget(array $target): array
     {
         $equipment = $this->findCommentEquipment($target['equipment']);
@@ -603,6 +711,15 @@ class ComposeFunctionalDocument extends Page
         return $component->getRawState()[$arguments['item'] ?? '']['data']['_tracking_id'] ?? '';
     }
 
+    public function pollComments(): void
+    {
+        $before = $this->commentThreads;
+        $this->refreshComments();
+        if ($before === $this->commentThreads) {
+            app(PartialsComponentHook::class)->skipPartialRender($this);
+        }
+    }
+
     public function refreshComments(): void
     {
         $equipmentKeys = [];
@@ -638,9 +755,10 @@ class ComposeFunctionalDocument extends Page
                     'edited_at' => $message->edited_at?->toIso8601String(),
                 ];
             }
+            $definition = $this->frozenSchemas[$this->frozenRubrics[$thread->element_id] ?? ''] ?? [];
             $this->commentThreads[$thread->id] = [
                 'equipment' => $equipment, 'rubric' => $rubric,
-                'title' => ($state['tag'] ?? __('Équipement')).($rubric ? ' · '.($this->savedRubricNames[$thread->element_id] ?? $this->currentRubricLabel((int) ($this->frozenRubrics[$thread->element_id]['id'] ?? 0), $this->frozenRubrics[$thread->element_id]['label'] ?? __('Rubrique'))) : ''),
+                'title' => ($state['tag'] ?? __('Équipement')).($rubric ? ' · '.($this->savedRubricNames[$thread->element_id] ?? $this->currentRubricLabel((int) ($definition['id'] ?? 0), $definition['label'] ?? __('Rubrique'))) : ''),
                 'resolved' => $thread->resolved_at !== null, 'resolved_by' => $resolverNames[$thread->resolved_by] ?? null, 'messages' => $messages,
             ];
         }

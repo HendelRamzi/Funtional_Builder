@@ -247,6 +247,7 @@ final class PrototypeRevisions
         $minimum = $component->getMinItems();
         $maximum = $component->getMaxItems();
         $component->addable(fn (Builder|Repeater $component): bool => ! self::deleted($component))
+            ->partiallyRenderAfterActionsCalled(fn (Builder|Repeater $component): bool => method_exists($component->getLivewire(), 'saveDocument'))
             ->reorderable(fn (Builder|Repeater $component): bool => $reorderable && ! self::deleted($component));
         if (! $customAddAction) {
             $component->addAction(fn (Action $action): Action => $action
@@ -272,6 +273,9 @@ final class PrototypeRevisions
                     $component->rawState($state);
                 }
                 $component->callAfterStateUpdated();
+                if ($component->shouldPartiallyRenderAfterActionsCalled()) {
+                    $component->partiallyRender();
+                }
             }))
             ->extraItemActions([fn (): Action => Action::make('restoreContent')->label(__('Restaurer'))->icon(Heroicon::ArrowUturnLeft)
                 ->visible(fn (array $arguments, Builder|Repeater $component): bool => self::canRestore($component, $arguments))
@@ -279,6 +283,9 @@ final class PrototypeRevisions
                 ->action(function (array $arguments, Builder|Repeater $component): void {
                     $row = self::row($component, $component->getRawState()[$arguments['item']]);
                     unset($component->getLivewire()->revisionDeleted[$row['_tracking_id']]);
+                    if ($component->shouldPartiallyRenderAfterActionsCalled()) {
+                        $component->partiallyRender();
+                    }
                 }),
                 ...($component->getName() === 'sections' ? [] : [fn (): Action => self::purgeAction()]),
             ]);
@@ -379,6 +386,9 @@ final class PrototypeRevisions
                 unset($page->revisionDeletedLocations[$id], $state[$key]);
                 $component->rawState($state);
                 $component->callAfterStateUpdated();
+                if ($component->shouldPartiallyRenderAfterActionsCalled()) {
+                    $component->partiallyRender();
+                }
             });
     }
 

@@ -228,6 +228,9 @@ trait ComposesDocument
                             $component->getChildSchema($key)->fill($item);
                             $component->collapsed(false, shouldMakeComponentCollapsible: false);
                             $component->callAfterStateUpdated();
+                            if ($component->shouldPartiallyRenderAfterActionsCalled()) {
+                                $component->partiallyRender();
+                            }
                         })), customAddAction: true),
             ]);
         }
@@ -321,6 +324,9 @@ trait ComposesDocument
                 $component->getChildSchema($key)->fill($copy);
                 $component->collapsed(false, shouldMakeComponentCollapsible: false);
                 $component->callAfterStateUpdated();
+                if ($component->shouldPartiallyRenderAfterActionsCalled()) {
+                    $component->partiallyRender();
+                }
             });
     }
 

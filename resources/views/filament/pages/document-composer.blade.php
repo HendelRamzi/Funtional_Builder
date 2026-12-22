@@ -201,10 +201,6 @@
         <x-filament::modal id="document-index-mobile" slide-over width="sm" heading="{{ __('Sommaire') }}" icon="heroicon-o-list-bullet">
             @include('filament.pages.partials.document-navigation', ['navigationId' => 'mobile'])
         </x-filament::modal>
-        <x-filament::modal id="document-comments" slide-over width="lg" :heading="__('Commentaires — :title', ['title' => $this->commentTarget['title'] ?? ''])" icon="heroicon-o-chat-bubble-left-right">
-            @if ($this->commentTarget)
-                @include('filament.pages.partials.document-comments')
-            @endif
-        </x-filament::modal>
+        @include('filament.pages.partials.document-comments-panel', ['composer' => $this])
     </div>
 </x-filament-panels::page>

@@ -152,8 +152,9 @@ class OptionalRubricContentTest extends TestCase
         $row = array_key_first($page->get("mountedActions.0.data.content.paro.$block.data.items"));
         $page->call('callMountedAction')->assertHasActionErrors(['content.paro'])
             ->set("mountedActions.0.data.content.paro.$block.data.items.$row.text", 'Arrêt demandé')
-            ->call('callMountedAction')->assertHasNoErrors()->assertSee('Arrêt demandé')
-            ->call('saveDocument')->assertHasNoErrors();
+            ->call('callMountedAction')->assertHasNoErrors();
+        $this->assertStringContainsString('Arrêt demandé', implode('', $page->effects['partials']));
+        $page->call('saveDocument')->assertHasNoErrors();
 
         $workflow = app(RevisionWorkflow::class);
         $workflow->publish($revision->fresh(), $actor, publicationComment: 'Sous-titre validé');
@@ -428,6 +429,9 @@ class OptionalRubricContentTest extends TestCase
         $block = array_key_first($page->get('mountedActions.0.data.content.paro'));
         $row = array_key_first($page->get("mountedActions.0.data.content.paro.$block.data.items"));
         $page->set("mountedActions.0.data.content.paro.$block.data.items.$row.text", 'Arrêt demandé')
-            ->call('callMountedAction')->assertHasNoErrors()->assertSee('Paro (OR)')->assertSee('Arrêt demandé');
+            ->call('callMountedAction')->assertHasNoErrors();
+        $preview = $page->effects['partials']['schema-component::form.'.$path];
+        $this->assertStringContainsString('Paro (OR)', $preview);
+        $this->assertStringContainsString('Arrêt demandé', $preview);
     }
 }
