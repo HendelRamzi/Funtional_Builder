@@ -50,6 +50,11 @@ class ListFunctionalDocuments extends ListRecords
         $this->replaceMountedAction('wordImportCreate');
     }
 
+    protected function wordImportDefaultTypeCodes(): array
+    {
+        return ['motor' => ['Mot'], 'valve' => ['ValvAut', 'VlvAut']];
+    }
+
     protected function getHeaderActions(): array
     {
         return [

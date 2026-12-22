@@ -28,7 +28,7 @@ final class PreviewFunctionalWordImport
         return $this->reader->lines($path);
     }
 
-    public function review(array $lines, array $corrections = [], array $aliases = []): array
+    public function review(array $lines, array $corrections = [], array $aliases = [], array $defaultTypeCodes = []): array
     {
         $sections = DocumentSectionType::options();
         [$parsed, $sources, $warnings, $deletionProtection] = $this->structure($lines, $sections);
@@ -46,6 +46,8 @@ final class PreviewFunctionalWordImport
             }
             $eligible = $rubrics->filter(fn (Rubric $rubric): bool => $rubric->allowsSection($code))
                 ->mapWithKeys(fn (Rubric $rubric): array => [$rubric->id => $compiled[$rubric->id]])->all();
+            $types = $catalogue->get($code, collect())->all();
+            $defaultType = $this->defaultEquipmentType($types, $defaultTypeCodes[$code] ?? []);
             $equipments = [];
             foreach ($rows as $row) {
                 foreach ($row['rubrics'] as $rubric) {
@@ -63,7 +65,7 @@ final class PreviewFunctionalWordImport
                     $tags[$key] = $code;
                 }
                 $equipments[] = $this->equipment(
-                    $row, $code, $sections[$code], $catalogue->get($code, collect())->all(), $eligible, $positions,
+                    $row, $code, $sections[$code], $types, $defaultType, $eligible, $positions,
                     $corrections, $aliases[$code] ?? [], $targets, $sources, $warnings,
                 );
             }
@@ -183,7 +185,7 @@ final class PreviewFunctionalWordImport
         return [$parsed, $sources, $warnings, $deletionProtection];
     }
 
-    private function equipment(array $row, string $section, string $sectionLabel, array $types, array $eligible, array $positions, array $corrections, array $aliases, array &$targets, array &$sources, array &$warnings): array
+    private function equipment(array $row, string $section, string $sectionLabel, array $types, ?array $defaultType, array $eligible, array $positions, array $corrections, array $aliases, array &$targets, array &$sources, array &$warnings): array
     {
         $location = $sectionLabel.' / '.EquipmentTag::label($section, $row['tag'], $row['description']);
         $equipmentId = (string) Str::uuid();
@@ -201,9 +203,11 @@ final class PreviewFunctionalWordImport
         $candidates = $this->compatibleTypes($types, $row['hint'], array_filter($resolved));
         $withText = $row['direct_text'] === [] ? [] : array_filter($candidates,
             fn (array $candidate): bool => in_array(EquipmentText::ID, array_column($candidate['rubrics'], 'id'), true));
-        $importText = $withText !== [];
-        $candidates = $importText ? $withText : $candidates;
-        $type = count($candidates) === 1 ? reset($candidates) : null;
+        $candidates = $withText === [] ? $candidates : $withText;
+        $type = count($candidates) === 1 ? reset($candidates) : $defaultType;
+        $importText = $row['direct_text'] !== [] && ($type === null
+            ? $withText !== []
+            : in_array(EquipmentText::ID, array_column($type['rubrics'], 'id'), true));
         if ($type === null) {
             $warnings[] = $location.' — Type d’équipement à confirmer.';
         }
@@ -310,6 +314,28 @@ final class PreviewFunctionalWordImport
         $alias = $aliases[hash('sha256', $key)] ?? null;
 
         return isset($allowed[$alias]) ? (int) $alias : null;
+    }
+
+    private function defaultEquipmentType(array $types, array $preferredCodes): ?array
+    {
+        if ($preferredCodes === []) {
+            return null;
+        }
+
+        $preferredCodes = array_map(WordRubricContent::label(...), $preferredCodes);
+        foreach (['code', 'label'] as $field) {
+            $byName = [];
+            foreach ($types as $type) {
+                $byName[WordRubricContent::label($type[$field])][] = $type;
+            }
+            foreach ($preferredCodes as $code) {
+                if (count($byName[$code] ?? []) === 1) {
+                    return $byName[$code][0];
+                }
+            }
+        }
+
+        return null;
     }
 
     private function compatibleTypes(array $types, ?string $hint, array $rubrics): array

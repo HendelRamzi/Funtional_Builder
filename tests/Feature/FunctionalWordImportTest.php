@@ -274,6 +274,70 @@ class FunctionalWordImportTest extends TestCase
         }
     }
 
+    public function test_unidentified_motors_and_valves_are_saved_with_catalogue_defaults_without_selecting_types(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $project = Project::factory()->create();
+        $control = Rubric::factory()->create(['label' => 'Control']);
+        $special = Rubric::factory()->create(['label' => 'Información especial']);
+        $motor = Equipment::factory()->forSection('motor')->create(['code' => 'Mot']);
+        $motor->rubrics()->attach($control, ['position' => 0]);
+        $manual = Equipment::factory()->forSection('motor')->create(['code' => 'MotMan']);
+        $manual->rubrics()->attach($special, ['position' => 0]);
+        Equipment::factory()->forSection('motor')->create(['code' => 'MotVar'])->rubrics()->attach($special, ['position' => 0]);
+        $valve = Equipment::factory()->forSection('valve')->create(['code' => 'ValvAut', 'label' => 'Vanne automatique']);
+        $manualValve = Equipment::factory()->forSection('valve')->create(['code' => 'VlvMan']);
+
+        $word = new PhpWord;
+        foreach ([1, 2, 3] as $depth) {
+            $word->addTitleStyle($depth, ['bold' => true]);
+        }
+        $body = $word->addSection();
+        $body->addTitle('Motores', 1);
+        $body->addTitle('P3FO1MP04 Motor', 2);
+        $body->addTitle('Información especial', 3);
+        $body->addText('Verificar antes de arrancar.');
+        $body->addTitle('P3FO1MP05 Motor manual', 2);
+        $body->addText('Tipo: MotMan');
+        $body->addTitle('Válvulas', 1);
+        $body->addTitle('P3FO1XV01 Vanne', 2);
+        $body->addText('Tipo: desconocido');
+        $body->addTitle('P3FO1XV02 Vanne manuelle', 2);
+        $body->addText('Tipo: VlvMan');
+
+        $file = tmpfile();
+        try {
+            (new Word2007($word))->save(stream_get_meta_data($file)['uri']);
+            $upload = (new File('equipements.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+            $page = Livewire::test(ListFunctionalDocuments::class)
+                ->callAction('importWord', data: ['document' => $upload])
+                ->assertActionMounted('wordImportPreview')->assertHasNoErrors();
+
+            $target = array_key_first($page->get('wordImportTargets'));
+            $page->assertSet("wordImportTargets.$target.options", [$control->id => 'Control'])
+                ->call('selectWordImportLine', $target)
+                ->fillForm(['destination' => (string) $control->id])
+                ->callMountedAction()->assertHasNoErrors();
+
+            $page->call('mountAction', 'validateWordImport')
+                ->assertActionMounted('wordImportCreate')
+                ->assertMountedActionModalDontSee('Type d’équipement ·')
+                ->fillForm(['project_id' => $project->id])
+                ->callMountedAction()->assertHasNoErrors();
+
+            $saved = app(RevisionContent::class)->read(DocumentRevision::sole());
+            $equipments = collect($saved->sections)->pluck('equipments')->collapse()->keyBy('tag');
+            $this->assertSame((string) $motor->id, $equipments['P3FO1MP04']['source_key']);
+            $this->assertSame((string) $manual->id, $equipments['P3FO1MP05']['source_key']);
+            $this->assertSame((string) $valve->id, $equipments['P3FO1XV01']['source_key']);
+            $this->assertSame((string) $manualValve->id, $equipments['P3FO1XV02']['source_key']);
+            $this->assertSame('Verificar antes de arrancar.', $equipments['P3FO1MP04']['rubrics'][0]['content']['body'][0]['data']['text']);
+        } finally {
+            fclose($file);
+        }
+    }
+
     public function test_rubric_aliases_keep_unknown_content_out_until_resolved(): void
     {
         Filament::setCurrentPanel(Filament::getPanel('admin'));

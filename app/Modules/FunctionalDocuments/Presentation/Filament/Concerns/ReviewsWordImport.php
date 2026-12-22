@@ -80,6 +80,11 @@ trait ReviewsWordImport
         return __('Valider');
     }
 
+    protected function wordImportDefaultTypeCodes(): array
+    {
+        return [];
+    }
+
     protected function wordImportUploadFields(): array
     {
         return [
@@ -326,14 +331,14 @@ trait ReviewsWordImport
         $aliases = $rules->forTemplate(auth()->id(), $this->wordImportTemplate);
         $import = app(PreviewFunctionalWordImport::class);
         try {
-            $result = $import->review($this->wordImportLines, $corrections + $equivalents, $aliases);
+            $result = $import->review($this->wordImportLines, $corrections + $equivalents, $aliases, $this->wordImportDefaultTypeCodes());
             if ($destination !== 'auto' && ($result['sources'][$source] ?? null) !== 'corrected') {
                 throw new InvalidArgumentException('Cette destination est déjà utilisée pour cet équipement.');
             }
             $applied = array_filter($equivalents, fn (int $index): bool => ($result['sources'][$index] ?? null) === 'corrected', ARRAY_FILTER_USE_KEY);
             $corrections += $applied;
             if ($applied !== $equivalents) {
-                $result = $import->review($this->wordImportLines, $corrections, $aliases);
+                $result = $import->review($this->wordImportLines, $corrections, $aliases, $this->wordImportDefaultTypeCodes());
             }
             $this->applyWordImportReview($result);
         } catch (InvalidArgumentException|UnexpectedValueException $exception) {
@@ -396,7 +401,10 @@ trait ReviewsWordImport
                 throw new UnexpectedValueException('Le texte Word est trop volumineux pour cet aperçu.');
             }
             $rules = app(WordImportRubricAliases::class);
-            $result = $import->review($lines, aliases: $rules->forTemplate(auth()->id(), $this->wordImportTemplate));
+            $result = $import->review(
+                $lines, aliases: $rules->forTemplate(auth()->id(), $this->wordImportTemplate),
+                defaultTypeCodes: $this->wordImportDefaultTypeCodes(),
+            );
             $this->applyWordImportReview($result);
             $rules->restoreTitles(auth()->id(), $this->wordImportTemplate, $result['observedAliases']);
             $this->wordImportLines = $lines;
