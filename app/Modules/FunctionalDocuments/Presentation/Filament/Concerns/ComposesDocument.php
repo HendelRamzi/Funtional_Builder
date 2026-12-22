@@ -378,26 +378,33 @@ trait ComposesDocument
                 }
 
                 return array_map(function (array $definition) use ($sectionCode): Block {
-                    $compiled = app(CompileRubricDefinition::class)->handle($definition);
                     $directText = $definition['id'] === EquipmentText::ID;
-                    $alarmEditor = in_array('alarms', array_column($compiled->groups, 'item_format'), true);
-                    $fields = [
-                        ...($directText ? [] : $this->rubricAliasField((int) $definition['id'], $sectionCode)),
-                        ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true),
-                    ];
+                    $alarmEditor = in_array('alarms', array_column($definition['groups'], 'item_format'), true);
+                    $editorSchema = function () use ($definition, $sectionCode, $directText, $alarmEditor): array {
+                        $compiled = app(CompileRubricDefinition::class)->handle($definition);
+                        $fields = [
+                            ...($directText ? [] : $this->rubricAliasField((int) $definition['id'], $sectionCode)),
+                            ...app(RubricFormGenerator::class)->generate($compiled, $this->decorateRubric(...), retainedItems: true),
+                        ];
 
-                    return Block::make('rubric_'.$definition['id'])
+                        return [
+                            PrototypeRevisions::identity(),
+                            Hidden::make('rubric_id')->default($definition['id']),
+                            ...($alarmEditor ? [Group::make($fields)->extraAttributes(['class' => 'document-alarm-editor'])->columnSpanFull()] : $fields),
+                        ];
+                    };
+
+                    $block = Block::make('rubric_'.$definition['id'])
                         ->label(fn (?array $state): HtmlString => $this->rubricLabel($state, $directText
                             ? __(EquipmentText::LABEL)
                             : $this->currentRubricLabel((int) $definition['id'], $definition['label'])))
                         ->maxItems(PrototypeRevisions::blockLimit(...))
                         ->meta('alarm_editor', $alarmEditor)
-                        ->schema([
-                            PrototypeRevisions::identity(),
-                            Hidden::make('rubric_id')->default($definition['id']),
-                            ...($alarmEditor ? [Group::make($fields)->extraAttributes(['class' => 'document-alarm-editor'])->columnSpanFull()] : $fields),
-                        ])
                         ->preview($this->rubricPreviewView());
+
+                    return $this->defersRubricEditorSchemas()
+                        ? $block->meta('editor_schema', $editorSchema)
+                        : $block->schema($editorSchema());
                 }, $configuration['rubrics']);
             })->blockPreviews()->blockNumbers(false)->reorderable(false)->live()->collapsible()
             ->extraItemActions($this->rubricHeaderActions())
@@ -405,6 +412,11 @@ trait ComposesDocument
             ->collapseAllAction(CollapseActions::collapse(...))->expandAllAction(CollapseActions::expand(...))
             ->addActionLabel(__('Ajouter une rubrique'))->columnSpanFull()
             ->afterStateUpdated(fn (CatalogueRubricBuilder $component) => $component->sortStateByCatalogue()));
+    }
+
+    protected function defersRubricEditorSchemas(): bool
+    {
+        return false;
     }
 
     protected function rubricHeaderActions(): array

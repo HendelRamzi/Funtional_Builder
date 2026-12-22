@@ -25,14 +25,16 @@ final class RevisionStore
         if ($withDeletions && $revision->hasComparisonReference()) {
             $reference ??= $this->reference($revision);
             $events = $revision->changes()->where('operation', 'deleted')->get()->keyBy('element_id');
-            $removedVersions = DocumentElementVersion::whereIn('id', $events->pluck('previous_version_id')->filter())->with('definition')->get()->keyBy('id');
-            $removedDefinitions = $this->typeDefinitions($removedVersions);
-            $merge = function (array $current, array $before, string $children, ?string $removedParent = null) use (&$merge, $events, $removedVersions, $removedDefinitions): array {
+            $removedVersions = $this->versions($events->pluck('previous_version_id')->filter()->all());
+            $removedDefinitions = $this->definitions($removedVersions);
+            $removedByParent = $events->reject(fn (DocumentChange $event): bool => $event->details['deleted_individually'] ?? false)
+                ->groupBy(fn (DocumentChange $event): string => $event->details['previous_parent'] ?? '');
+            $merge = function (array $current, array $before, string $children, ?string $removedParent = null) use (&$merge, $events, $removedVersions, $removedDefinitions, $removedByParent): array {
                 // Un enfant ajoute reste restaurable quand seule la suppression du parent l'a retire.
                 if ($removedParent !== null) {
                     $known = array_column($before, null, 'id');
-                    foreach ($events as $event) {
-                        if (($event->details['previous_parent'] ?? null) !== $removedParent || ($event->details['deleted_individually'] ?? false) || isset($known[$event->element_id])) {
+                    foreach ($removedByParent[$removedParent] ?? [] as $event) {
+                        if (isset($known[$event->element_id])) {
                             continue;
                         }
                         $version = $removedVersions[$event->previous_version_id ?? ''] ?? null;
@@ -40,8 +42,8 @@ final class RevisionStore
                             continue;
                         }
                         $child = ['id' => $event->element_id, ...$version->payload];
-                        if ($version->definition) {
-                            $child['definition'] = $version->definition->definition;
+                        if ($version->definition_version_id !== null) {
+                            $child['definition'] = $removedDefinitions[$version->definition_version_id]->definition;
                         }
                         if (isset($child['type'])) {
                             $child['rubrics'] = [];
@@ -56,8 +58,8 @@ final class RevisionStore
                         $version = $removedVersions[$event?->previous_version_id ?? ''] ?? null;
                         if ($version) {
                             $node = [...$node, ...$version->payload];
-                            if ($version->definition) {
-                                $node['definition'] = $version->definition->definition;
+                            if ($version->definition_version_id !== null) {
+                                $node['definition'] = $removedDefinitions[$version->definition_version_id]->definition;
                             }
                         }
                         if (isset($node['type'])) {
@@ -71,11 +73,11 @@ final class RevisionStore
                         array_splice($current, min($position, count($current)), 0, [$node]);
                     }
                 }
+                $beforeById = $children === '' ? [] : array_column($before, null, 'id');
                 foreach ($current as &$node) {
-                    $old = collect($before)->firstWhere('id', $node['id']) ?? [];
                     if ($children !== '') {
                         $next = $children === 'equipments' ? 'rubrics' : '';
-                        $node[$children] = $merge($node[$children] ?? [], $old[$children] ?? [], $next, ($node['deleted_at'] ?? null) ? $node['id'] : null);
+                        $node[$children] = $merge($node[$children] ?? [], $beforeById[$node['id']][$children] ?? [], $next, ($node['deleted_at'] ?? null) ? $node['id'] : null);
                         if ($node['deleted_at'] ?? null) {
                             $cascade = function (array $rows) use (&$cascade, $node): array {
                                 foreach ($rows as &$row) {
@@ -152,8 +154,8 @@ final class RevisionStore
 
     private function manifestTree(array $manifest, array $metadata): array
     {
-        $versions = DocumentElementVersion::whereIn('id', array_column($manifest, 'element_version_id'))->with('definition')->get()->keyBy('id');
-        $definitions = $this->typeDefinitions($versions);
+        $versions = $this->versions(array_column($manifest, 'element_version_id'));
+        $definitions = $this->definitions($versions);
         $byParent = [];
         foreach ($manifest as $row) {
             $byParent[$row['parent_element_id'] ?? ''][] = $row;
@@ -165,8 +167,8 @@ final class RevisionStore
             foreach ($rows as $row) {
                 $version = $versions[$row['element_version_id']];
                 $node = ['id' => $row['element_id'], ...$version->payload, 'deleted_at' => null, 'deleted_by' => null, 'deleted_individually' => false];
-                if ($version->definition) {
-                    $node['definition'] = $version->definition->definition;
+                if ($version->definition_version_id !== null) {
+                    $node['definition'] = $definitions[$version->definition_version_id]->definition;
                 }
                 if (isset($node['family'])) {
                     $node['equipments'] = $build($node['id']);
@@ -187,10 +189,15 @@ final class RevisionStore
         return ['schema_version' => 1, 'metadata' => $metadata, 'sections' => $build(null)];
     }
 
-    /** Charge une fois les schemas partages de tous les types du manifeste. */
-    private function typeDefinitions(Collection $versions): Collection
+    private function versions(array $ids): Collection
     {
-        $ids = [];
+        return $ids === [] ? collect() : DocumentElementVersion::whereKey(array_values(array_unique($ids)))->get()->keyBy('id');
+    }
+
+    /** Les rubriques et les types d’équipement partagent les mêmes définitions figées. */
+    private function definitions(Collection $versions): Collection
+    {
+        $ids = $versions->pluck('definition_version_id')->filter()->all();
         foreach ($versions as $version) {
             foreach ($version->payload['type']['rubrics'] ?? [] as $definition) {
                 if (isset($definition['definition_version_id'])) {
@@ -199,7 +206,7 @@ final class RevisionStore
             }
         }
 
-        return RubricDefinitionVersion::whereIn('id', array_unique($ids))->get()->keyBy('id');
+        return $ids === [] ? collect() : RubricDefinitionVersion::whereKey(array_values(array_unique($ids)))->get()->keyBy('id');
     }
 
     public function write(DocumentRevision $revision, array $tree, User $user, bool $journal = true, ?string $importedFile = null): void

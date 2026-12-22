@@ -73,6 +73,8 @@ class FunctionalDocumentResource extends Resource
         $composeUrl = fn (FunctionalDocument $record): string => static::getUrl($record->draft !== null || $record->current_published_revision_id !== null ? 'compose' : 'edit', ['record' => $record]);
 
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->select('functional_documents.*')->selectRaw(self::LAST_ACTIVITY.' as last_activity_at'))
             ->columns([
                 TextColumn::make('title')->label(__('Titre'))->searchable(query: fn (Builder $query, string $search): Builder => $query
                     ->whereLike('functional_documents.title', '%'.$search.'%')
@@ -109,8 +111,7 @@ class FunctionalDocumentResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return app(AccessScope::class)->documents(parent::getEloquentQuery(), auth()->user())
-            ->select('functional_documents.*')->selectRaw(self::LAST_ACTIVITY.' as last_activity_at');
+        return app(AccessScope::class)->documents(parent::getEloquentQuery(), auth()->user());
     }
 
     private static function documentFilters(): array

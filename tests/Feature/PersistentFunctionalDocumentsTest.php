@@ -105,6 +105,35 @@ class PersistentFunctionalDocumentsTest extends TestCase
             ->assertDontSeeHtml('data-revision="added"')->call('saveDocument')->assertHasNoErrors();
     }
 
+    public function test_opening_a_draft_reads_each_manifest_once_and_can_open_the_rubric_editor(): void
+    {
+        [$first, $user, $state] = $this->documentExample();
+        $first = app(SaveRevision::class)->handle($first, $user, 0, $state, []);
+        $workflow = app(RevisionWorkflow::class);
+        $workflow->publish($first, $user, publicationComment: 'Révision validée.');
+        $draft = $workflow->start($first->document, $user);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $page = Livewire::test(ComposeFunctionalDocument::class, ['record' => $draft->functional_document_id]);
+            $reads = collect(DB::getQueryLog())->filter(fn (array $entry): bool => preg_match('/\bfrom\s+["`]?revision_elements\b/i', $entry['query']) === 1);
+            $this->assertEqualsCanonicalizing([$first->id, $draft->id], $reads->map(fn (array $entry): int => (int) $entry['bindings'][0])->values()->all());
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+
+        $section = array_key_first($page->get('data.sections'));
+        $equipment = array_key_first($page->get("data.sections.$section.data.equipments"));
+        $path = "sections.$section.data.equipments.$equipment.rubrics";
+        $rubric = collect($page->get('data.'.$path))->search(fn (array $row): bool => isset($row['data']['content']['abrir']));
+        $action = TestAction::make('edit')->schemaComponent($path, 'form')->arguments(['item' => $rubric]);
+        $page->mountAction($action)->assertActionMounted($action);
+        $block = array_values($page->get('mountedActions.0.data.content.abrir'))[0];
+        $this->assertContains('Autorisation d’ouverture et mode automatique actif', array_column($block['data']['items'], 'text'));
+    }
+
     public function test_a_published_revision_blocks_rubric_edits_even_for_a_super_admin(): void
     {
         [$revision, $user, $state] = $this->documentExample();

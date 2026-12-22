@@ -26,12 +26,19 @@ class CatalogueRubricBuilder extends Builder
     public function getAddAction(): Action
     {
         return parent::getAddAction()
+            ->schema(function (array $arguments, CatalogueRubricBuilder $component): array {
+                $block = $component->getBlock($arguments['block'] ?? '');
+
+                return $block?->hasMeta('editor_schema')
+                    ? ($block->getMeta('editor_schema'))()
+                    : ($block?->getClone()->getDefaultChildComponents() ?? []);
+            })
             ->visible(fn (CatalogueRubricBuilder $component): bool => $component->isAddable() && $component->getBlockPickerBlocks() !== []);
     }
 
     private function getAddEquipmentTextAction(): Action
     {
-        return parent::getAddAction()
+        return $this->getAddAction()
             ->name('addEquipmentText')->arguments(['block' => EquipmentText::BLOCK])
             ->label(__('Ajouter un texte'))->icon(Heroicon::OutlinedDocumentText)
             ->modalHeading(__('Ajouter un texte d’équipement'))
@@ -73,6 +80,22 @@ class CatalogueRubricBuilder extends Builder
     public function getEditAction(): Action
     {
         return parent::getEditAction()
+            ->fillForm(function (array $arguments, CatalogueRubricBuilder $component): array {
+                $item = $component->getRawState()[$arguments['item']] ?? [];
+                if ($component->getBlock($item['type'] ?? '')?->hasMeta('editor_schema')) {
+                    return $item['data'] ?? [];
+                }
+
+                return $component->getState()[$arguments['item']]['data'] ?? [];
+            })
+            ->schema(function (array $arguments, CatalogueRubricBuilder $component): array {
+                $type = $component->getRawState()[$arguments['item']]['type'] ?? '';
+                $block = $component->getBlock($type);
+
+                return $block?->hasMeta('editor_schema')
+                    ? ($block->getMeta('editor_schema'))()
+                    : ($component->getChildSchema($arguments['item'])?->getClone()->getComponents(withHidden: true) ?? []);
+            })
             ->modalHeading(fn (array $arguments): string => $this->usesAlarmEditor($arguments)
                 ? __('Modifier les alarmes')
                 : __('filament-forms::components.builder.actions.edit.modal.heading'))
