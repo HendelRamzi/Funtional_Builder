@@ -436,6 +436,27 @@ class FunctionalWordImportTest extends TestCase
         }
     }
 
+    public function test_unnamed_import_groups_display_their_localized_format_and_sequence(): void
+    {
+        app()->setLocale('es');
+        $groups = [
+            ['key' => 'group_01', 'label' => null, 'allowed_blocks' => ['bullet_list'], 'item_format' => 'timers'],
+            ['key' => 'group_02', 'label' => null, 'allowed_blocks' => ['bullet_list'], 'item_format' => 'text'],
+            ['key' => 'group_03', 'label' => ' ', 'allowed_blocks' => ['bullet_list'], 'item_format' => 'text'],
+            ['key' => 'group_04', 'label' => 'Consigna', 'allowed_blocks' => ['nested_list'], 'item_format' => 'text', 'max_depth' => 2],
+        ];
+        $lines = [['index' => 4, 'text' => 'PV > P01', 'heading' => null, 'kind' => 'list', 'depth' => 0, 'list' => null]];
+        $parser = app(WordRubricContent::class);
+
+        $this->assertSame([
+            'group_01' => 'Temporizadores',
+            'group_02' => 'Lista libre (1)',
+            'group_03' => 'Lista libre (2)',
+            'group_04' => 'Consigna · Lista anidada',
+        ], $parser->review($groups, $lines, [])['targets'][4]['options']);
+        $this->assertSame('PV > P01', $parser->review($groups, $lines, [4 => 'group_03'])['content']['group_03'][0]['data']['items'][0]['text']);
+    }
+
     public function test_a_standard_alarm_written_as_a_word_paragraph_is_matched_to_a_structured_alarm_group(): void
     {
         $result = app(WordRubricContent::class)->review([
@@ -523,7 +544,11 @@ class FunctionalWordImportTest extends TestCase
             $this->assertSame('Confirmación de seguridad', $rubric['start'][0]['data']['items'][0]['children'][0]['text']);
             $this->assertArrayNotHasKey('stop', $rubric);
             $this->assertSame('group', $result['targets'][9]['kind']);
-            $this->assertSame(['external', 'start', 'stop'], array_keys($result['targets'][9]['options']));
+            $this->assertSame([
+                'external' => 'Externo · Liste imbriquée',
+                'start' => 'Condiciones de inicio · Liste imbriquée',
+                'stop' => 'Condiciones de paro · Liste imbriquée',
+            ], $result['targets'][9]['options']);
             $upload = (new File('setpoint.docx', $file))->mimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
             $page = Livewire::test(ListFunctionalDocuments::class)
                 ->callAction('importWord', data: ['document' => $upload])

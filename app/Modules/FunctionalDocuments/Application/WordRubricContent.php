@@ -3,6 +3,7 @@
 namespace App\Modules\FunctionalDocuments\Application;
 
 use App\Modules\ContentConfiguration\Application\AlarmDelayText;
+use App\Modules\ContentConfiguration\Domain\BlockType;
 use Illuminate\Support\Str;
 
 /** Produit les blocs attendus par le formulaire à partir des groupes reconnus. */
@@ -22,6 +23,7 @@ final class WordRubricContent
         $aliases = $this->groupAliases($matches);
         $definitions = array_column($groups, null, 'key');
         $content = $targets = $sources = $warnings = [];
+        $optionLabels = null;
 
         $formats = array_column($groups, 'item_format');
         foreach ($this->splitBlocks($lines, $matches, $aliases, $sources) as $block) {
@@ -51,8 +53,9 @@ final class WordRubricContent
                 throw new \InvalidArgumentException('Le groupe ne correspond pas au type du bloc Word.');
             }
             if ($automatic === null || isset($corrections[$index])) {
+                $optionLabels ??= $this->groupOptionLabels($definitions);
                 $targets[$index] = [
-                    'options' => array_map(fn (array $group): string => $group['label'] ?? $group['key'], $compatible),
+                    'options' => array_intersect_key($optionLabels, $compatible),
                     'title' => $block['title'],
                 ];
             }
@@ -78,6 +81,35 @@ final class WordRubricContent
         }
 
         return ['content' => $blocks, 'targets' => $targets, 'sources' => $sources, 'warnings' => $warnings];
+    }
+
+    private function groupOptionLabels(array $groups): array
+    {
+        $labels = [];
+        foreach ($groups as $key => $group) {
+            $type = BlockType::tryFrom($group['allowed_blocks'][0]);
+            $format = __(match ($group['item_format']) {
+                'alarms' => 'Alarmas',
+                'parameters' => 'Parámetros',
+                'timers' => 'Timers',
+                default => $type === BlockType::BulletList ? 'Liste libre' : ($type?->label() ?? 'Groupe de contenu'),
+            });
+            $title = trim($group['label'] ?? '');
+            $labels[$key] = $title === '' || self::label($title) === self::label($format)
+                ? $format
+                : $title.' · '.$format;
+        }
+
+        $counts = array_count_values($labels);
+        $positions = [];
+        foreach ($labels as $key => $label) {
+            if ($counts[$label] > 1) {
+                $positions[$label] = ($positions[$label] ?? 0) + 1;
+                $labels[$key] = $label.' ('.$positions[$label].')';
+            }
+        }
+
+        return $labels;
     }
 
     private function structuredFormat(array $lines, array $formats): ?string
