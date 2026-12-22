@@ -33,6 +33,7 @@ class EquipmentForm
                     })
                     ->columnSpanFull(),
                 Toggle::make('allows_equipment_text')->label(__('Autoriser le texte d’équipement'))
+                    ->default(true)
                     ->helperText(__('Permet d’ajouter un texte sous le tag, avant les rubriques.'))->columnSpanFull(),
                 CheckboxList::make('rubric_selection')->label(__('Rubriques proposées'))
                     ->helperText(__('Les rubriques cochées s’ajoutent dans l’ordre de sélection.'))

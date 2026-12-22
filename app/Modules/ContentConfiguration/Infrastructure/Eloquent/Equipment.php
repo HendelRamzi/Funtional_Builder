@@ -23,6 +23,8 @@ class Equipment extends Model
 
     protected $table = 'equipments';
 
+    protected $attributes = ['allows_equipment_text' => true];
+
     protected function casts(): array
     {
         return ['allows_equipment_text' => 'boolean'];

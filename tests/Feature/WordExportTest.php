@@ -388,14 +388,16 @@ class WordExportTest extends TestCase
 
     private function tree(string $tag, array $type): array
     {
+        $rubric = collect($type['rubrics'])->first(fn (array $rubric): bool => $rubric['id'] !== EquipmentText::ID);
+
         return ['sections' => [[
             'id' => (string) Str::uuid(), 'family' => 'valve', 'label' => 'Válvulas',
             'equipments' => [[
                 'id' => (string) Str::uuid(), 'source_key' => (string) $type['id'],
                 'tag' => $tag, 'description' => 'Válvula de test', 'type' => $type,
                 'rubrics' => [[
-                    'id' => (string) Str::uuid(), 'source_key' => (string) $type['rubrics'][0]['id'],
-                    'definition' => $type['rubrics'][0],
+                    'id' => (string) Str::uuid(), 'source_key' => (string) $rubric['id'],
+                    'definition' => $rubric,
                     'content' => [
                         'paragraph' => [['type' => 'paragraph', 'data' => ['id' => (string) Str::uuid(), 'text' => "A < B\nRetour"]]],
                         'ordered' => [['type' => 'numbered_list', 'data' => ['id' => (string) Str::uuid(), 'items' => [[

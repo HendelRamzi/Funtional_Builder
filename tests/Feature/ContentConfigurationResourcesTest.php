@@ -205,9 +205,9 @@ class ContentConfigurationResourcesTest extends TestCase
         $this->signIn();
         $rubrics = Rubric::factory()->count(2)->create();
 
-        Livewire::test(CreateEquipment::class)->fillForm([
+        Livewire::test(CreateEquipment::class)->assertFormSet(['allows_equipment_text' => true])->fillForm([
             'code' => 'ValvAn', 'label' => 'Vanne analogique', 'section_code' => 'valve',
-            'rubric_selection' => [$rubrics[1]->id, $rubrics[0]->id], 'allows_equipment_text' => true,
+            'rubric_selection' => [$rubrics[1]->id, $rubrics[0]->id],
         ])->call('create')->assertHasNoFormErrors();
 
         $equipment = Equipment::where('code', 'ValvAn')->firstOrFail();

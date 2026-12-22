@@ -51,10 +51,10 @@ class FunctionalWordImportTest extends TestCase
         $rubric = Rubric::factory()->create(['label' => 'Control']);
         $type = app(SaveEquipment::class)->handle([
             'code' => 'PB', 'label' => 'Pulsador', 'section_code' => 'otros',
-            'allows_equipment_text' => true, 'rubric_selection' => [['rubric_id' => $rubric->id]],
+            'rubric_selection' => [['rubric_id' => $rubric->id]],
         ]);
         app(SaveEquipment::class)->handle([
-            'code' => 'STANDARD', 'label' => 'Standard', 'section_code' => 'otros',
+            'code' => 'STANDARD', 'label' => 'Standard', 'section_code' => 'otros', 'allows_equipment_text' => false,
             'rubric_selection' => [['rubric_id' => $rubric->id]],
         ]);
 

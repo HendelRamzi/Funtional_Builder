@@ -57,6 +57,8 @@ programmation ; des sections peuvent être ajoutées/supprimées/modifiées.
 
 -   Types d'équipements configurables (Vanne, Moteur, PID,
     Indicateur...).
+-   Le texte d’équipement est autorisé par défaut et peut être désactivé
+    dans la configuration de chaque type.
 -   Rubriques distinctes et réutilisables (Alarmes, Enclavements,
     Contrôle, Conditions marche/arrêt, Généralités...).
 -   Une rubrique peut être liée à plusieurs types d'équipements.
